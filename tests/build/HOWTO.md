@@ -24,7 +24,7 @@
 - write the test itself
 
 ## Compilation
-- in this file (that is tests/build/), run `cmake ..`
+- in this directory (that is tests/build/), run `cmake ..`
 - afterward, compile using `make [module_name]_test`
 - then, run `./[module_name]_test` and see the results
 - to compile all available tests, simply compile using `make`
