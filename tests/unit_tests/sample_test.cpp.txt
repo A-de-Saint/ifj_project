@@ -1,0 +1,13 @@
+/* THIS IS JUST A SAMPLE GOOGLE_TEST SETUP */
+// TODO remove this after all unit tests are finished
+
+// crucial includes
+#include <gtest/gtest.h>
+#include "../../src/[module].h"
+
+// simple test
+TEST(AddTest, ZeroOne)
+{
+    int res = add_numbers(0, 1);
+    ASSERT_EQ(res, 1);
+}

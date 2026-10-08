@@ -55,7 +55,7 @@ foreach(TST ${TESTS})
 
     if (EXISTS ${C_SRC})
         # add as static lib
-        add_library(lib_${ACT_NAME} STATIC ${C_SRC})
+        add_library(lib${ACT_NAME} STATIC ${C_SRC})
 
         # include header and deps
         target_include_directories(lib${ACT_NAME} PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../src")
@@ -64,7 +64,7 @@ foreach(TST ${TESTS})
         add_executable(${TEST_NAME} ${TST})
 
         #link to gtest
-        target_link_libraries(${TEST_NAME} PRIVATE lib_${ACT_NAME} gtest gtest_main)
+        target_link_libraries(${TEST_NAME} PRIVATE lib${ACT_NAME} gtest gtest_main)
         gtest_discover_tests(${TEST_NAME})
     else()
         message(WARNING "Can't find ${C_SRC} for ${TST}. Consider renaming the .cpp file")
