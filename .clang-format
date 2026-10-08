@@ -1,0 +1,52 @@
+# Config for clang-format
+# Author: Antonín Hrnčíř [xhrncia00]
+# Tested on clang-format version 22.1.8
+
+# Based on LLVM (kind of the default)
+BasedOnStyle: LLVM
+Language: C
+
+# Main settings - 4 space indent, max line length = 100
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ColumnLimit: 120
+
+# Pointers aligned to the right (void *ptr)
+DerivePointerAlignment: false
+PointerAlignment: Right
+
+# Multi-line alignments
+AlignAfterOpenBracket: Align
+AlignConsecutiveAssignments: Consecutive
+AlignConsecutiveMacros: Consecutive
+AlignEscapedNewlines: LeftWithLastLine
+AlignOperands: Align
+AlignTrailingComments:
+  Kind: Always
+  OverEmptyLines: 0
+
+# Disallowing stuff (mostly single-line shorthand)
+AllowAllArgumentsOnNextLine: false
+AllowAllParametersOfDeclarationOnNextLine: false
+AllowShortBlocksOnASingleLine: Never
+AllowShortCaseLabelsOnASingleLine: false
+AllowShortEnumsOnASingleLine: false
+AllowShortFunctionsOnASingleLine: None
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+
+# Braces breaking - everything except structs, enums and unions should be multi-line
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterEnum: false
+  AfterStruct: false
+  AfterUnion: false
+  AfterExternBlock: true
+  AfterFunction: true
+  AfterControlStatement: true
+  BeforeElse: true
+  BeforeWhile: true
+BreakStringLiterals: true
+
+

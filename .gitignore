@@ -1,1 +1,13 @@
+# optional directory for custom plans, tests, files...
 .unused
+
+# we don't really use vscode config, so in case it gets created
+.vscode
+
+# generated directories
+.pre-format
+obj
+doc
+
+# final binary
+ifj26_compiler
