@@ -11,3 +11,7 @@ doc
 
 # final binary
 ifj26_compiler
+
+# cmake junk inside of tests
+tests/build/*
+!tests/build/HOWTO.md
