@@ -33,6 +33,16 @@ typedef struct {
 bool dynamic_buffer_init(dynamic_buffer_t *db, size_t start_capacity);
 
 /**
+ * @brief Reallocates the dynamic buffer to new_capacity
+ *
+ * @param db pointer to the buffer
+ * @param new_capacity requested new capacity
+ * @return false if reallocation failed
+ * @pre new_capacity >= db.size
+ */
+bool dynamic_buffer_realloc(dynamic_buffer_t *db, size_t new_capacity);
+
+/**
  * @brief Adds a single character to the dynamic buffer
  *
  * @param db pointer to the buffer
@@ -82,7 +92,8 @@ char *dynamic_buffer_export(dynamic_buffer_t *db);
  *
  * @param db pointer to the buffer
  */
-static inline void dynamic_buffer_reset(dynamic_buffer_t *db) {
+static inline void dynamic_buffer_reset(dynamic_buffer_t *db)
+{
     db->data[0] = '\0';
     db->size = 0;
 }
