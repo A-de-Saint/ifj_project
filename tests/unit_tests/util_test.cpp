@@ -99,6 +99,47 @@ TEST(DynamicBuffer, NonEmptyBufferConcat)
     dynamic_buffer_free(&db);
 }
 
+TEST(DynamicBuffer, EmptyBufferStrcmp)
+{
+    size_t capacity = 3;
+    dynamic_buffer_t db;
+    dynamic_buffer_init(&db, capacity);
+
+    char string[3] = {'a', 'b', 'c'};
+
+    ASSERT_TRUE(dynamic_buffer_strcmp(&db, string) < 0);
+
+    dynamic_buffer_free(&db);
+}
+
+TEST(DynamicBuffer, EmptyStringStrcmp)
+{
+    size_t capacity = 3;
+    dynamic_buffer_t db;
+    dynamic_buffer_init(&db, capacity);
+
+    char string[3] = {'a', 'b', 'c'};
+    dynamic_buffer_concat(&db, string);
+
+    ASSERT_TRUE(dynamic_buffer_strcmp(&db, "\0") > 0);
+
+    dynamic_buffer_free(&db);
+}
+
+TEST(DynamicBuffer, IdenticalStrcmp)
+{
+    size_t capacity = 3;
+    dynamic_buffer_t db;
+    dynamic_buffer_init(&db, capacity);
+
+    char string[3] = {'a', 'b', 'c'};
+    dynamic_buffer_concat(&db, string);
+
+    ASSERT_TRUE(dynamic_buffer_strcmp(&db, string) == 0);
+
+    dynamic_buffer_free(&db);
+}
+
 TEST(DynamicBuffer, Export) 
 {
     size_t capacity = 3;

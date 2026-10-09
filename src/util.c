@@ -54,6 +54,11 @@ bool dynamic_buffer_concat(dynamic_buffer_t *db, const char *str)
     return true;
 }
 
+int dynamic_buffer_strcmp(dynamic_buffer_t *db, const char *str)
+{
+    return strcmp(db->data, str);
+}
+
 char *dynamic_buffer_export(dynamic_buffer_t *db)
 {
     char *export = malloc(sizeof(char) * db->size);

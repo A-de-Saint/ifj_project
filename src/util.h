@@ -80,6 +80,15 @@ static inline bool dynamic_buffer_putchar(dynamic_buffer_t *db, char ch)
 bool dynamic_buffer_concat(dynamic_buffer_t *db, const char *str);
 
 /**
+ * @brief Compares the data in dynamic buffer with the string parameter
+ * 
+ * @param db pointer to the buffer
+ * @param str string to compare with
+ * @return 0 if identical, negative number if db->data has smaller ascii value than str and a positive number if not
+ */
+int dynamic_buffer_strcmp(dynamic_buffer_t *db, const char *str);
+
+/**
  * @brief Returns a null-terminated allocated copy of the buffer's current data
  *
  * @param db Pointer to the dynamic buffer
