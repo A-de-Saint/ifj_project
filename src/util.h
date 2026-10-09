@@ -1,6 +1,6 @@
 /**
  * @file util.h
- * @author Antonín Hrnčíř [xhrncia00]
+ * @authors Antonín Hrnčíř [xhrncia00], Michal Česal [xcesalm00]
  * @brief Header for utilities needed for this program
  * @date 2026-10-07
  */
@@ -39,10 +39,24 @@ bool dynamic_buffer_init(dynamic_buffer_t *db, size_t start_capacity);
  * @param ch character to be added
  * @return false if reallocation failed
  * @pre db is initialized
- *
- * @todo make this static inline and define it right here
  */
-bool dynamic_buffer_putchar(dynamic_buffer_t *db, char ch);
+static inline bool dynamic_buffer_putchar(dynamic_buffer_t *db, char ch)
+{
+    // if buffer is filled, realloc and multiply capacity by 2
+    if (db->size + 1 >= db->capacity) // room for '\0'
+    {
+        if (!dynamic_buffer_realloc(db, db->capacity * 2))
+        {
+            return false;
+        }
+    }
+
+    db->data[db->size] = ch;
+    db->size++;
+    db->data[db->size] = '\0';
+
+    return true;
+}
 
 /**
  * @brief Appends str to the buffer's data
@@ -59,7 +73,7 @@ bool dynamic_buffer_concat(dynamic_buffer_t *db, const char *str);
  * @brief Returns a null-terminated allocated copy of the buffer's current data
  *
  * @param db Pointer to the dynamic buffer
- * @return char* allocated copy of the buffer's data
+ * @return char* allocated copy of the buffer's data or NULL if copy failed
  */
 char *dynamic_buffer_export(dynamic_buffer_t *db);
 
@@ -67,10 +81,11 @@ char *dynamic_buffer_export(dynamic_buffer_t *db);
  * @brief Sets the buffer's size to 0 while keeping the data array allocated
  *
  * @param db pointer to the buffer
- *
- * @todo make this static inline and define right here
  */
-void dynamic_buffer_reset(dynamic_buffer_t *db);
+static inline void dynamic_buffer_reset(dynamic_buffer_t *db) {
+    db->data[0] = '\0';
+    db->size = 0;
+}
 
 /**
  * @brief Frees and uninitializes the dynamic buffer
