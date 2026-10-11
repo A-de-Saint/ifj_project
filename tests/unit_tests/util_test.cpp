@@ -140,6 +140,20 @@ TEST(DynamicBuffer, IdenticalStrcmp)
     dynamic_buffer_free(&db);
 }
 
+TEST(DynamicBuffer, Strcmp)
+{
+    size_t capacity = 3;
+    dynamic_buffer_t db;
+    dynamic_buffer_init(&db, capacity);
+
+    char string[3] = {'a', 'b', 'c'};
+    dynamic_buffer_concat(&db, string);
+
+    ASSERT_TRUE(dynamic_buffer_strcmp(&db, "xyz") < 0);
+
+    dynamic_buffer_free(&db);
+}
+
 TEST(DynamicBuffer, Export) 
 {
     size_t capacity = 3;
