@@ -16,6 +16,20 @@
 // TODO maybe could be defined in main or somewhere
 #define PROGRAM_NAME_STRING "ifj26_compiler"
 
+/* -----------------------LINE INFO---------------------------------- */
+
+/**
+ * @brief Number of line that is currently being read
+ */
+static unsigned current_line = 1;
+
+/**
+ * @brief Number of column that is currently being read
+ */
+static unsigned current_column = 1;
+
+/* ------------------------------------------------------------------ */
+
 /* -----------------------ERROR CODES-------------------------------- */
 
 /**
