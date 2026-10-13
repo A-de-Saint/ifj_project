@@ -100,7 +100,7 @@ static void error_report(error_code_t error_code, const char *format, ...)
     switch (error_code)
     {
     case LEXICAL_ERROR:
-        fprintf(stderr, "lexical error");
+        fprintf(stderr, "Line %u Col %u: lexical error", current_line, current_column);
         break;
 
     case SYNTAX_ERROR:
