@@ -20,13 +20,17 @@
 
 /**
  * @brief Number of line that is currently being read
+ * 
+ * @note Should be defined in scanner.c
  */
-static unsigned current_line = 1;
+extern unsigned current_line;
 
 /**
  * @brief Number of column that is currently being read
+ * 
+ * @note Should be defined in scanner.c
  */
-static unsigned current_column = 1;
+extern unsigned current_column;
 
 /* ------------------------------------------------------------------ */
 
