@@ -119,10 +119,8 @@ typedef enum {
     TT_ASSIGNMENT,     /// assignment '='          -> valueless
     TT_OPERATOR,       /// operator                -> value: <operator_t> op
     TT_COMMA,          /// comma ','               -> valueless
-    TT_SEMICOLON,      /// semicolon ';'           -> valueless
     TT_COLON,          /// colon ':'               -> valueless
     TT_INDENT,         /// indent                  -> value: <unsigned> indent
-    TT_NEWLINE,        /// newline '\n'            -> valueless
     TT_EOF,            /// end of file EOF         -> valueless
     TT_BRACKET_OPEN,   /// bracket open '('        -> valueless
     TT_BRACKET_CLOSE,  /// bracket close ')'       -> valueless
@@ -132,9 +130,10 @@ typedef enum {
     TT_BOOL_OPERATOR, /// boolean operator     -> value: <bool_operator_t> bool_op
 
     /* CONTROL extension */
-    TT_GUARD_TO,    /// for guard 'to'       -> valueless
-    TT_GUARD_UNTIL, /// for guard 'from'     -> valueless
-    TT_GUARD_BY,    /// for guard 'by'       -> valueless
+    TT_FOR_ARROW,   /// for assignment arrow '<-' -> valueless
+    TT_FOR_TO,      /// for magic word 'to'       -> valueless
+    TT_FOR_UNTIL,   /// for magic word 'from'     -> valueless
+    TT_FOR_BY,      /// for magic word 'by'       -> valueless
 
     /* VALMEM extension */
     TT_MEMBER_DOT, /// member '.' (smth.toString)   -> valueless
@@ -145,10 +144,12 @@ typedef enum {
     TT_UNDERSCORE, /// '_' meaning default case     -> valueless
 
     /* INTERPOLATEDS extension */
+    TT_IPS_START,            /// start of an interpolated string 's"'          -> valueless
     TT_IPS_STRING_LITERAL,   /// string literal part of an interpolated string -> value: <char*> interps_str_lit
     TT_IPS_IDENTIFIER,       /// interpolated string identifier ("$id$")       -> value: <char*> identifier
     TT_IPS_EXPRESSION_START, /// interpolated string expression start ("${")   -> valueless
-    TT_IPS_EXPRESSION_END    /// interpolated string expression end ("}")      -> valueless
+    TT_IPS_EXPRESSION_END,   /// interpolated string expression end ("}")      -> valueless
+    TT_IPS_END               /// end of an interpolated string '"'             -> valueless
 } token_type_t;
 
 /* ------------------------------------------------------------------ */
