@@ -1,6 +1,6 @@
 /**
  * @file scanner.h
- * @author Antonín Hrncčíř [xhrncia00]
+ * @author Antonín Hrnčíř [xhrncia00]
  * @brief Header for the scanner module
  * @date 2026-10-06
  */

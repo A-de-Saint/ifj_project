@@ -6,3 +6,22 @@
  */
 
 #include "scanner.h"
+
+bool scanner_start()
+{
+    //TODO
+    return false;
+}
+
+scan_report_t get_token(token_t *token, scan_options_t options)
+{
+    //TODO
+    (void)token;
+    (void)options;
+    return REPORT_EMPTY;
+}
+
+void scanner_end()
+{
+    //TODO
+}
