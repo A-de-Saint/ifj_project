@@ -81,7 +81,7 @@ bool dynamic_buffer_concat(dynamic_buffer_t *db, const char *str);
 
 /**
  * @brief Compares the data in dynamic buffer with the string parameter
- * 
+ *
  * @param db pointer to the buffer
  * @param str string to compare with
  * @return 0 if identical, negative number if db->data has smaller ascii value than str and a positive number if not
@@ -104,7 +104,7 @@ char *dynamic_buffer_export(dynamic_buffer_t *db);
 static inline void dynamic_buffer_reset(dynamic_buffer_t *db)
 {
     db->data[0] = '\0';
-    db->size = 0;
+    db->size    = 0;
 }
 
 /**

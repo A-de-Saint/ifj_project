@@ -8,8 +8,8 @@
 #ifndef IFJ26_TOKENS_H
 #define IFJ26_TOKENS_H
 
-#include <stdbool.h>
 #include "util.h"
+#include <stdbool.h>
 
 /*
 AI (LLM) usage:
@@ -132,10 +132,10 @@ typedef enum {
     TT_BOOL_OPERATOR, /// boolean operator     -> value: <bool_operator_t> bool_op
 
     /* CONTROL extension */
-    TT_FOR_ARROW,   /// for assignment arrow '<-' -> valueless
-    TT_FOR_TO,      /// for magic word 'to'       -> valueless
-    TT_FOR_UNTIL,   /// for magic word 'from'     -> valueless
-    TT_FOR_BY,      /// for magic word 'by'       -> valueless
+    TT_FOR_ARROW, /// for assignment arrow '<-' -> valueless
+    TT_FOR_TO,    /// for magic word 'to'       -> valueless
+    TT_FOR_UNTIL, /// for magic word 'from'     -> valueless
+    TT_FOR_BY,    /// for magic word 'by'       -> valueless
 
     /* VALMEM extension */
     TT_MEMBER_DOT, /// member '.' (smth.toString)   -> valueless
@@ -162,13 +162,13 @@ typedef enum {
  * @brief Union of all possible values of a token
  */
 typedef union {
-    dynamic_buffer_t identifier;    /// identifier string                       (struct)<dynamic_buffer_t>
-    unsigned indent;                /// number of spaces used on indentation    <unsigned>
-    literal_t literal;              /// literal of some type                    (struct)<literal_t>
-    keyword_t keyword;              /// keyword                                 (enum)<keyword_t>
-    operator_t op;                  /// operator                                (enum)<operator_t>
-    bool_operator_t bool_op;        /// boolean operator                        (enum)<bool_operator_t>
-    char *interps_str_lit;          /// interpolated string literal part        <char *>
+    dynamic_buffer_t identifier; /// identifier string                       (struct)<dynamic_buffer_t>
+    unsigned indent;             /// number of spaces used on indentation    <unsigned>
+    literal_t literal;           /// literal of some type                    (struct)<literal_t>
+    keyword_t keyword;           /// keyword                                 (enum)<keyword_t>
+    operator_t op;               /// operator                                (enum)<operator_t>
+    bool_operator_t bool_op;     /// boolean operator                        (enum)<bool_operator_t>
+    char *interps_str_lit;       /// interpolated string literal part        <char *>
 } token_value_t;
 
 /* ------------------------------------------------------------------ */

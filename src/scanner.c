@@ -9,13 +9,13 @@
 
 bool scanner_start()
 {
-    //TODO
+    // TODO
     return false;
 }
 
 scan_report_t get_token(token_t *token, scan_options_t options)
 {
-    //TODO
+    // TODO
     (void)token;
     (void)options;
     return REPORT_EMPTY;
@@ -23,5 +23,5 @@ scan_report_t get_token(token_t *token, scan_options_t options)
 
 void scanner_end()
 {
-    //TODO
+    // TODO
 }
