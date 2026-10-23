@@ -49,14 +49,23 @@ typedef unsigned char scan_options_t;
 #define OPT_SEMICOLON_FORBIDDEN ((scan_options_t)0x10)       /// flag that semicolon is forbidden    (00010000)
 #define OPT_EITHER_REQUIRED     ((scan_options_t)0x20)       /// flag that either is required        (00100000)
 
-// macro returning scan_options_t with both newline and semicolon allowed
+/// macro returning scan_options_t with both newline and semicolon allowed
 #define OPT_ALL_ALLOWED ((scan_options_t)(OPT_NEWLINE_ALLOWED | OPT_SEMICOLON_ALLOWED))
+
+/// macro returning scan_options_t with both newline and semicolon forbidden
+#define OPT_ALL_FORBIDDEN ((scan_options_t)(OPT_NEWLINE_FORBIDDEN | OPT_SEMICOLON_FORBIDDEN))
 
 /// macro returning true if scan_options contains flag that newline is required
 #define OPTIONS_NEWLINE_IS_REQUIRED(scan_options) (((scan_options) & (OPT_NEWLINE_REQUIRED) != 0))
 
-/// macro returning true if scan_options contains scan_flag; scan flag should be one of the flag defining macros
-#define OPTIONS_CONTAINS_FLAG(scan_options, scan_flag) (((scan_options) & (scan_flag)) != 0)
+/// macro returning true if scan_options contains flag that either newline or semicolon is required
+#define OPTIONS_EITHER_IS_REQUIRED(scan_options) (((scan_options) & (OPT_EITHER_REQUIRED) != 0))
+
+/// macro returning true if scan_options contains options_flag; scan flag should be one of the flag defining macros
+#define OPTIONS_CONTAINS_FLAG(scan_options, options_flag) (((scan_options) & (options_flag)) != 0)
+
+/// macro returning scan_options without options_flag
+#define OPTIONS_REMOVE_FLAG(scan_options, options_flag) (scan_options_t)(((scan_options) & (~(options_flag))))
 
 /* ------------------------------------------------------------------ */
 
