@@ -129,22 +129,22 @@ void Phase_1(scan_report_t *report, token_t *Token)
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void Extension(scan_report_t *report, token_t * Token )
+void Extension(scan_report_t *report, token_t *Token)
 {
     NoSemicolon(report, Token);
-    if (Token->type!=TT_BRACKET_OPEN)
+    if (Token->type != TT_BRACKET_OPEN)
     {
         syntax_error("A \"(\"should follow ");
         DIE();
     }
-    NoSemicolon(report,Token);
-    if (Token->type!=TT_IDENTIFIER)
+    NoSemicolon(report, Token);
+    if (Token->type != TT_IDENTIFIER)
     {
         syntax_error("An identifier should follow");
         DIE();
     }
-    
-    ///OF TYPE
+
+    /// OF TYPE
     NoSemicolon(report, Token);
     if (Token->type != TT_COLON)
     {
@@ -154,85 +154,81 @@ void Extension(scan_report_t *report, token_t * Token )
     else
         Of_Type(report, Token);
 
-
-
-
-    if (Token->type!=TT_BRACKET_CLOSE)
+    if (Token->type != TT_BRACKET_CLOSE)
     {
         syntax_error("A \")\" should follow");
         DIE();
     }
 
-    ///Which body of extension will follow
-    NoSemicolon(report,Token);
-    if (REPORT_CONTAINS_FLAG(*report,REPORT_NEWLINE_READ))
+    /// Which body of extension will follow
+    NoSemicolon(report, Token);
+    if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
     {
-        if(Token->type!=TT_INDENT)
+        if (Token->type != TT_INDENT)
         {
             syntax_error("Missing indentation");
             DIE();
         }
         else
         {
-            ///EXTENSION_BODY - indent
-            Extension_Multiple(report,Token);
+            /// EXTENSION_BODY - indent
+            Extension_Multiple(report, Token);
         }
     }
     else
     {
-        if(Token->type==TT_INDENT)
+        if (Token->type == TT_INDENT)
         {
-           ///This cant happen
-
+            /// This cant happen
         }
-        else if(Token->type==TT_KEYWORD && Token->value.keyword==K_DEF)
+        else if (Token->type == TT_KEYWORD && Token->value.keyword == K_DEF)
         {
-            Extension_One_Line(report,Token);
+            Extension_One_Line(report, Token);
         }
         else
         {
             syntax_error("Not allowed token sequence");
-            DIE(); 
+            DIE();
         }
     }
 }
 /**
  * @brief body of extension with indents
- * @todo must contain dedent handling inside 
+ * @todo must contain dedent handling inside
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void Extension_Multiple(scan_report_t * report, token_t * Token)
-{   
+void Extension_Multiple(scan_report_t *report, token_t *Token)
+{
     /// Not def token
-    if (!(Token->type==Token->type==TT_KEYWORD && Token->value.keyword==K_DEF))
+    if (!(Token->type == Token->type == TT_KEYWORD && Token->value.keyword == K_DEF))
     {
         syntax_error("Not allowed token sequence");
-        DIE(); 
+        DIE();
     }
-    Extension_One_Line(report,Token);
+    Extension_One_Line(report, Token);
 
-    if (!(Token->type==Token->type==TT_KEYWORD && Token->value.keyword==K_DEF))
+    if (!(Token->type == Token->type == TT_KEYWORD && Token->value.keyword == K_DEF))
     {
-        if (Token->type!=TT_DEDENT)
-        {   
+        if (Token->type != TT_DEDENT)
+        {
             syntax_error("Expected an end of indentation");
             DIE();
         }
         return;
     }
     else
-        Extension_Multiple(report,Token);
+        Extension_Multiple(report, Token);
 }
 /**
- * @brief body of extension without indents 
+ * @brief body of extension without indents
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  * @pre DEF Token Read
  */
-void Extension_One_Line(scan_report_t * report, token_t * Token)
+void Extension_One_Line(scan_report_t *report, token_t *Token)
 {
-    NoSemicolon(report,Token);
+    NoSemicolon(report, Token);
     if (Token->type != TT_IDENTIFIER)
     {
         syntax_error("Missing an identifier of a function");
@@ -241,28 +237,26 @@ void Extension_One_Line(scan_report_t * report, token_t * Token)
 
     /// No semicolon or nothing allowed??
     NoSemicolon(&report, &Token);
-    if(Token->type==TT_BRACKET_OPEN)
+    if (Token->type == TT_BRACKET_OPEN)
     {
-        //FUN_Brackets
-        Params(report,Token);
+        // FUN_Brackets
+        Params(report, Token);
         NoSemicolon(report, Token);
-
     }
 
-    //Of type is 
-    if (Token->type==TT_COLON)
+    // Of type is
+    if (Token->type == TT_COLON)
     {
-        ///OF TYPE
+        /// OF TYPE
         Of_Type(report, Token);
-        
     }
 
-    if (Token->type!=TT_ASSIGNMENT)
+    if (Token->type != TT_ASSIGNMENT)
     {
         syntax_error("An \"=\" was expected");
         DIE();
     }
-    Body(report,Token);
+    Body(report, Token);
 }
 
 /**
@@ -322,18 +316,15 @@ void Fun_Decl(scan_report_t *report, token_t *Token)
     }
     Params(report, Token);
 
-    ///OF TYPE
-    ///Of type is not forced to exist here
+    /// OF TYPE
+    /// Of type is not forced to exist here
     NoSemicolon(report, Token);
     if (Token->type != TT_COLON)
     {
-
     }
     else
         Of_Type(report, Token);
-    
-    
-    
+
     if (Token->type != TT_ASSIGNMENT)
     {
         syntax_error("A \"=\" must follow");
@@ -344,7 +335,7 @@ void Fun_Decl(scan_report_t *report, token_t *Token)
 /**
  * @brief Parameters of normal function
  * @attention Gets its own Token
- * @attention Steals token with closing bracket . 
+ * @attention Steals token with closing bracket .
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
@@ -366,7 +357,7 @@ void Params(scan_report_t *report, token_t *Token)
  */
 void Parameter(scan_report_t *report, token_t *Token)
 {
-    ///OF Type
+    /// OF Type
     NoSemicolon(report, Token);
     if (Token->type != TT_COLON)
     {
