@@ -203,8 +203,26 @@ void Extension(scan_report_t *report, token_t * Token )
  * @param Token A variable to store current token
  */
 void Extension_Multiple(scan_report_t * report, token_t * Token)
-{
+{   
+    /// Not def token
+    if (!(Token->type==Token->type==TT_KEYWORD && Token->value.keyword==K_DEF))
+    {
+        syntax_error("Not allowed token sequence");
+        DIE(); 
+    }
+    Extension_One_Line(report,Token);
 
+    if (!(Token->type==Token->type==TT_KEYWORD && Token->value.keyword==K_DEF))
+    {
+        if (Token->type!=TT_DEDENT)
+        {   
+            syntax_error("Expected an end of indentation");
+            DIE();
+        }
+        return;
+    }
+    else
+        Extension_Multiple(report,Token);
 }
 /**
  * @brief body of extension without indents 
@@ -214,7 +232,37 @@ void Extension_Multiple(scan_report_t * report, token_t * Token)
  */
 void Extension_One_Line(scan_report_t * report, token_t * Token)
 {
+    NoSemicolon(report,Token);
+    if (Token->type != TT_IDENTIFIER)
+    {
+        syntax_error("Missing an identifier of a function");
+        DIE();
+    }
 
+    /// No semicolon or nothing allowed??
+    NoSemicolon(&report, &Token);
+    if(Token->type==TT_BRACKET_OPEN)
+    {
+        //FUN_Brackets
+        Params(report,Token);
+        NoSemicolon(report, Token);
+
+    }
+
+    //Of type is 
+    if (Token->type==TT_COLON)
+    {
+        ///OF TYPE
+        Of_Type(report, Token);
+        
+    }
+
+    if (Token->type!=TT_ASSIGNMENT)
+    {
+        syntax_error("An \"=\" was expected");
+        DIE();
+    }
+    Body(report,Token);
 }
 
 /**
@@ -274,18 +322,12 @@ void Fun_Decl(scan_report_t *report, token_t *Token)
     }
     Params(report, Token);
 
-    if (Token->type != TT_BRACKET_CLOSE)
-    {
-        error_report(SEMANTIC_ERROR_INVALID_PARAMETERS, "Paramter inside of main function\n");
-        DIE();
-    }
-
     ///OF TYPE
+    ///Of type is not forced to exist here
     NoSemicolon(report, Token);
     if (Token->type != TT_COLON)
     {
-        syntax_error("A \":\" was expected");
-        DIE();
+
     }
     else
         Of_Type(report, Token);
@@ -302,6 +344,7 @@ void Fun_Decl(scan_report_t *report, token_t *Token)
 /**
  * @brief Parameters of normal function
  * @attention Gets its own Token
+ * @attention Steals token with closing bracket . 
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
