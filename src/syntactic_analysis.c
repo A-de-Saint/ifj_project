@@ -115,7 +115,7 @@ void Phase_1(scan_report_t *report, token_t *Token)
     else if (Token->type == TT_AT_MAIN)
         return;
     else if (Token->value.keyword == K_CASE && Token->type == TT_KEYWORD)
-        Case_Class(report, Token);
+        case_class(report, Token);
     else
     {
         syntax_error("Not allowed token sequence");
@@ -123,6 +123,35 @@ void Phase_1(scan_report_t *report, token_t *Token)
     }
 
     Phase_1(report, Token);
+}
+/**
+ * @brief Multiplication of Types declaration
+ * @param report Report file used for checking the options
+ * @param Token A variable to store current token
+ */
+void case_class(scan_report_t * report , token_t * Token)
+{
+    NoSemicolon(report,Token);
+    if (!(Token->type==TT_KEYWORD && Token->value.keyword==K_CLASS))
+    {   
+        syntax_error("Missing \"class\"");
+        DIE();
+    }
+    NoSemicolon(report, Token);
+    if (Token->type!=TT_IDENTIFIER)
+    {
+        syntax_error("An identifier expected after \"class\"");
+        DIE();
+    }
+    //CHeck ME
+    Nothing_Allowed (report,Token);
+    if (Token->type!=TT_BRACKET_OPEN)
+    {
+        syntax_error("Missing \"(\"");
+        DIE();
+    }
+    NoSemicolon(report,Token);
+    Parameter(report,Token);
 }
 /**
  * @brief Unified Type declaration
