@@ -11,5 +11,5 @@
 /**
  * @brief Main function of this modul. Handles scanner. Its combination of LL1 and PSA.
  */
-int Analysis () ;
+int Analysis();
 #endif
