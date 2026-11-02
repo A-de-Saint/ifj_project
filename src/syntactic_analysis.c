@@ -125,6 +125,31 @@ void Phase_1(scan_report_t *report, token_t *Token)
     Phase_1(report, Token);
 }
 /**
+ * @brief Unified Type declaration
+ * @param report Report file used for checking the options
+ * @param Token A variable to store current token
+ */
+void Type(scan_report_t *report, token_t *Token)
+{
+    NoSemicolon(report,Token);
+    if (Token->type!=TT_IDENTIFIER)
+    {   
+        syntax_error("An identifier was expected");
+        DIE();
+    }
+    NoSemicolon(report,Token);
+    if (Token->type!=TT_ASSIGNMENT)
+    {   
+        syntax_error("A \"=\" must follow");
+        DIE();
+    }
+
+    NoSemicolon(report, Token);
+    if (Is_Data_Type(Token))
+        Data_Type(report, Token);
+
+}
+/**
  * @brief Extensions declaration
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
@@ -437,8 +462,7 @@ void Of_Type(scan_report_t *report, token_t *Token)
     }
 }
 /**
- * @brief Allows
- * @attention Does not ask for token. Token is always given
+ * @attention Before calling we have to know we have datatype token
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
