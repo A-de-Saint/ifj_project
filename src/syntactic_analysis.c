@@ -185,7 +185,8 @@ void Extension(scan_report_t *report, token_t *Token)
         DIE();
     }
 
-    /// Which body of extension will follow
+    /// Body of extension 
+    //CHECK ME
     NoSemicolon(report, Token);
     if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
     {
@@ -197,62 +198,95 @@ void Extension(scan_report_t *report, token_t *Token)
         else
         {
             /// EXTENSION_BODY - indent
-            Extension_Multiple(report, Token);
+            NoSemicolon(report,Token);
+            Extension_Multiple_NL(report, Token);
         }
     }
     else
     {
-        if (Token->type == TT_INDENT)
+        NoSemicolon(report, Token);
+
+        /// Not def token
+        if (!(Token->type == Token->type == TT_KEYWORD && Token->value.keyword == K_DEF))
         {
-            /// This cant happen
-        }
-        else if (Token->type == TT_KEYWORD && Token->value.keyword == K_DEF)
-        {
-            Extension_One_Line(report, Token);
-        }
-        else
-        {
-            syntax_error("Not allowed token sequence");
+            syntax_error("Expected def keyword");
             DIE();
         }
+        extension_multiple_one_line_SEMI(report, Token);
     }
 }
 /**
  * @brief body of extension with indents
- * @todo must contain dedent handling inside
+ * @attention Expects new Token
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void Extension_Multiple(scan_report_t *report, token_t *Token)
+void Extension_Multiple_NL(scan_report_t *report, token_t *Token)
 {
+    Extension_One_Line(report, Token);
+
+    //Now it depends on whether Body will end on read token or if i will Have to read it here
+    //FIX ME  //All_Allowed
+
+    if (REPORT_CONTAINS_FLAG(*report,REPORT_NEWLINE_READ) && !(Token->type ==TT_DEDENT))
+    {
+        All_Allowed(report,Token);
+        Extension_Multiple_NL(report, Token);
+        return;
+    }
+    else if (Token->type == TT_DEDENT)
+        return;
+    else 
+    {
+        syntax_error("Expected an end of indentation");
+        DIE();
+    }      
+
+}
+/**
+ * @brief body of extension all on the same line With semicolons 
+ * @attention Doesnt expect Token
+ * @param report Report file used for checking the options
+ * @param Token A variable to store current token
+ */
+void extension_multiple_one_line_SEMI(scan_report_t *report, token_t *Token)
+{
+    Extension_One_Line_no_DEF(report, Token);
+
+    //Now it depends on whether Body will end on read token or if i will Have to read it here
+    //FIX ME  //All_Allowed
+
+    if (Token->type == TT_KEYWORD && Token->value.keyword== K_DEF)
+    {
+        extension_multiple_one_line_SEMI(report, Token);
+    }
+    return;         
+}
+/**
+ * @brief body of extension without indents
+ * @param report Report file used for checking the options
+ * @param Token A variable to store current token
+ * @attention Is expecting new Token
+ */
+void Extension_One_Line(scan_report_t *report, token_t *Token)
+{   
     /// Not def token
     if (!(Token->type == Token->type == TT_KEYWORD && Token->value.keyword == K_DEF))
     {
         syntax_error("Not allowed token sequence");
         DIE();
     }
-    Extension_One_Line(report, Token);
-
-    if (!(Token->type == Token->type == TT_KEYWORD && Token->value.keyword == K_DEF))
-    {
-        if (Token->type != TT_DEDENT)
-        {
-            syntax_error("Expected an end of indentation");
-            DIE();
-        }
-        return;
-    }
-    else
-        Extension_Multiple(report, Token);
+    Extension_One_Line_no_DEF(report,Token);
 }
 /**
  * @brief body of extension without indents
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
- * @pre DEF Token Read
+ * @pre DEF Token
+ * @attention Is not expecting new Token 
  */
-void Extension_One_Line(scan_report_t *report, token_t *Token)
-{
+void Extension_One_Line_no_DEF(scan_report_t *report, token_t *Token)
+{   
     NoSemicolon(report, Token);
     if (Token->type != TT_IDENTIFIER)
     {
@@ -269,7 +303,6 @@ void Extension_One_Line(scan_report_t *report, token_t *Token)
         NoSemicolon(report, Token);
     }
 
-    // Of type is
     if (Token->type == TT_COLON)
     {
         /// OF TYPE
@@ -513,7 +546,7 @@ int Analysis()
         DIE(&report, &Token);
     }
     NoSemicolon(&report, &Token);
-    if (!(strcmp(Token.value.literal.string_val, "ifj26") && (Token.type == TT_LITERAL)))
+    if (!(dynamic_buffer_strcmp( &Token.value.identifier, "ifj26") && (Token.type == TT_IDENTIFIER)))
     {
         /// FIX ME I am string in buffer your strcmp not wokring
         syntax_error("Missing \"ifj26\"");
