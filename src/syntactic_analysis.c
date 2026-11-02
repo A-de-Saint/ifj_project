@@ -1,6 +1,6 @@
 /**
  * @file syntactic_analysis.c
- * @author TBD
+ * @author Jindrich Sedlacek
  * @brief File with definitions of functions for syntactic analysis
  * @date 2026-10-07
  */
@@ -9,7 +9,6 @@
 #include "error.h"
 #include "scanner.h"
 #include "util.h"
-#include <string.h>
 
 #define syntax_error(message) error_report(SYNTAX_ERROR, message "\n")
 
@@ -95,6 +94,34 @@ bool Is_Data_Type(token_t *Token)
         return true;
     else
         return false;
+}
+/**
+ * @brief PSA table insides
+ * @param Token A variable to store current token
+ * @return true if matches
+ * @todo whole thing
+ */
+bool is_PSA_no_identif(token_t *Token)
+{
+    if ((Token->type == TT_KEYWORD && (Token->value.keyword == K_INT || Token->value.keyword == K_BOOLEAN ||
+                                       Token->value.keyword == K_DOUBLE || Token->value.keyword == K_STRING)) ||
+        (Token->type == TT_IDENTIFIER))
+        return true;
+    else
+        return false;
+}
+/**
+ * @brief What can be inside of body on line
+ * @param Token A variable to store current token
+ * @return true if matches
+ */
+bool is_body_on_line(token_t *Token)
+{
+    return (Token->type == TT_IDENTIFIER ||
+            ((Token->type == TT_KEYWORD) && (Token->value.keyword == K_VAL || Token->value.keyword == K_VAR)) ||
+            (Token->type == TT_KEYWORD && Token->value.keyword == K_FOR) ||
+            (Token->type == TT_KEYWORD && Token->value.keyword == K_WHILE) ||
+            (Token->type == TT_KEYWORD && Token->value.keyword == K_IF) || is_PSA_no_identif(Token));
 }
 /**
  * @brief Loop of possible sequences before main function definition
@@ -341,7 +368,7 @@ void Extension_One_Line_no_DEF(scan_report_t *report, token_t *Token)
         syntax_error("An \"=\" was expected");
         DIE();
     }
-    Body(report, Token);
+    body(report, Token);
 }
 
 /**
@@ -415,7 +442,7 @@ void Fun_Decl(scan_report_t *report, token_t *Token)
         syntax_error("A \"=\" must follow");
         DIE();
     }
-    Body(&report, &Token);
+    body(&report, &Token);
 }
 /**
  * @brief Parameters of normal function
@@ -549,8 +576,93 @@ void Data_Type(scan_report_t *report, token_t *Token)
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void Body(scan_report_t *report, token_t *Token)
+void body(scan_report_t *report, token_t *Token)
 {
+    NoSemicolon(report, Token);
+    if (Token->type == TT_INDENT)
+        body_normal(report, Token);
+    else if (is_body_on_line(Token))
+    {
+        body_on_line(report, Token);
+    }
+    else
+    {
+        syntax_error("Unsupported token sequence");
+        DIE();
+    }
+}
+/**
+ * @brief Function representing Body of function with indentation
+ * @param report Report file used for checking the options
+ * @param Token A variable to store current token
+ */
+void body_normal(scan_report_t *report, token_t *Token)
+{
+    ///When not dedent then must be Token, and newline or semicolon betweeen two lines of body
+    while (is_body_on_line(Token) && REPORT_CONTAINS_FLAG(*report,(REPORT_NEWLINE_READ|REPORT_SEMICOLON_READ)))
+    {
+        body_on_line(report, Token);
+        All_Allowed(report, Token);
+    }
+
+    /// dedent
+    if (Token->type != TT_DEDENT)
+    {
+        syntax_error("Expected an end of indentation");
+        DIE();
+    }
+}
+/**
+ * @brief Function representing possible insides of Every Function or of every IF FOR WHILE ... etc.
+ * @param report Report file used for checking the options
+ * @param Token A variable to store current token
+ */
+void body_on_line(scan_report_t *report, token_t *Token)
+{
+    if (Token->type == TT_IDENTIFIER)
+    {
+        // IDENTIF STUFF
+        NoSemicolon(report, Token);
+        if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
+        {
+            /// forced VAR_ASSIGN
+            if (Token->type != TT_ASSIGNMENT)
+            {
+                syntax_error("After newline only value assignment was possible");
+                DIE();
+            }
+            var_assign(report, Token);
+        }
+        else
+        {
+            if (Token->type == TT_ASSIGNMENT)
+            {
+                var_assign(report, Token);
+            }
+            else
+            {
+                // FIX ME
+                identif_tail(report, Token);
+                // Will be solved
+                PSA_rest_first_is_operand(report, Token);
+            }
+        }
+    }
+    else if (((Token->type == TT_KEYWORD) && (Token->value.keyword == K_VAL || Token->value.keyword == K_VAR)))
+    {
+    }
+    else if ((Token->type == TT_KEYWORD && Token->value.keyword == K_FOR))
+    {
+    }
+    else if ((Token->type == TT_KEYWORD && Token->value.keyword == K_WHILE))
+    {
+    }
+    else if (Token->type == TT_KEYWORD && Token->value.keyword == K_IF)
+    {
+    }
+    else if (is_PSA_no_identif(Token))
+    {
+    }
 }
 
 int Analysis()
@@ -645,14 +757,14 @@ int Analysis()
         DIE(&report, &Token);
     }
 
-    Body(&report, &Token);
+    body(&report, &Token);
 
     /// PHASE2 will be checking wheher there isnt a second Main function
     Phase_2(&report, &Token);
 
     if (Token.type == TT_EOF)
     {
-        /// Make the transcript or something?
+        // Make the transcript or something?
     }
 
     /// FREE
