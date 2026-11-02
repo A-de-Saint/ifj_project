@@ -123,6 +123,7 @@ typedef enum {
     TT_COMMA,          /// comma ','               -> valueless
     TT_COLON,          /// colon ':'               -> valueless
     TT_INDENT,         /// indent                  -> value: <unsigned> indent
+    TT_DEDENT,         /// dedent                  -> value: <unsigned> indent
     TT_EOF,            /// end of file EOF         -> valueless
     TT_BRACKET_OPEN,   /// bracket open '('        -> valueless
     TT_BRACKET_CLOSE,  /// bracket close ')'       -> valueless
