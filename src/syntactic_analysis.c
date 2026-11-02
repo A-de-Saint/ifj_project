@@ -13,66 +13,324 @@
 
 #define syntax_error(message)  error_report(SYNTAX_ERROR, message"\n")
 
+/**
+ * @brief Functions thats frees all resources and quits the analysis completely.
+ */
+void DIE()
+{
+    scanner_end;
+    exit(EXIT_FAILURE);
+}
 //FREE insides of TOKEN before asking for next WHO is supposed to do it?
 /**
- * @brief Doesnt allow any semicolon before the next valid token
+ * @brief Get token with flag SEMICOLON_FORBIDDEN
  * @param report Report file used for checking the options 
+ * @param Token A variable to store current token
  */
-
 void NoSemicolon (scan_report_t* report, token_t * Token)
 {
     *(report)=get_token(Token,OPT_NEWLINE_ALLOWED | OPT_SEMICOLON_FORBIDDEN);
     if (!REPORT_IS_OK(*report))
+    {
         ///FIX ME
         error_report(LEXICAL_ERROR,"Wrong character Or whatsoewver\n");
+        DIE(report,Token);
+    }
     if (REPORT_CONTAINS_FLAG(*report,REPORT_SEMICOLON_READ))
+    {
         syntax_error(" semicolon was read where it shouldnt be");
-
+        DIE(report,Token);
+    }
 }
+/**
+ * @brief Get_token with all flags allowed
+ * @param report Report file used for checking the options 
+ * @param Token A variable to store current token
+ */
 void All_Allowed (scan_report_t* report, token_t * Token)
 {
-    *(report)=get_token(Token,All_Allowed);
+    *(report)=get_token(Token,OPT_ALL_ALLOWED);
     if (!REPORT_IS_OK(*report))
+    {
         ///FIX ME
         error_report(LEXICAL_ERROR,"Wrong character Or whatsoewver\n");
-    
+        DIE(report,Token);
+    }
 }
+/**
+ * @brief Get_token with all flags forbidden
+ * @param report Report file used for checking the options 
+ * @param Token A variable to store current token
+ */
 void Nothing_Allowed (scan_report_t* report, token_t * Token)
 {
     *(report)=get_token(Token,OPT_NEWLINE_ALLOWED | OPT_SEMICOLON_FORBIDDEN);
     if (!REPORT_IS_OK(*report))
-        ///FIX ME
+    {
+        ///FIX Me
         error_report(LEXICAL_ERROR,"Wrong character Or whatsoewver\n");
+        DIE(report,Token);
+    }
     if (REPORT_CONTAINS_FLAG(*report,REPORT_SEMICOLON_READ))
+    {
         syntax_error("A semicolon was read, where it shouldnt be");
+        DIE(report,Token);
+    }
     if (REPORT_CONTAINS_FLAG(*report,REPORT_NEWLINE_READ))
+    {
         syntax_error("A newline was read, where it shouldnt be");
-
-
+        DIE(report,Token);
+    }
 }
-
+/**
+ * @brief Datatype or identif are accepted ,identif due to algebdt.
+ * @param Token A variable to store current token
+ * @return true if matches any datatype keyword or is identifier, else false
+ */
+bool Is_Data_Type(token_t* Token)
+{
+    if((Token->type==TT_KEYWORD && (Token->value.keyword == K_INT ||
+        Token->value.keyword == K_BOOLEAN || Token->value.keyword == K_DOUBLE ||
+        Token->value.keyword == K_STRING)) || (Token->type==TT_IDENTIFIER))
+        return true;
+    else    
+        return false;
+}
+/**
+ * @brief Loop of possible sequences before main function definition
+ * @attention never call get_token after this function
+ * @param report Report file used for checking the options 
+ * @param Token A variable to store current token
+ */
 void Phase_1 (scan_report_t* report, token_t * Token)
 {   
-    if(0)
-        NULL;
-    
-    
-    else
-        Phase_1(report,Token);
-}
+    All_Allowed(report,Token);
+    if(Token->value.keyword==K_DEF && Token->type==TT_KEYWORD)
+        Fun_Decl(report,Token);
+    else if (Token->value.keyword==K_EXTENSION && Token->type==TT_KEYWORD)
+        Extension(report,Token);
+    else if(Token->value.keyword==K_TYPE && Token->type==TT_KEYWORD)
+        Type(report,Token);
+    ///This should hopefully break me out of recursion
+    else if (Token->type==TT_AT_MAIN)
+        return;
+    else if (Token->value.keyword==K_CASE && Token->type==TT_KEYWORD)
+        Case_Class(report,Token);
+    else 
+    {
+        syntax_error("Not allowed token sequence");
+        DIE();
+    }
 
+    Phase_1(report,Token);
+}
+/**
+ * @brief Loop of possible sequences after main function definition
+ * @attention never call get_token after this function
+ * @param report Report file used for checking the options 
+ * @param Token A variable to store current token
+ */
 void Phase_2 (scan_report_t* report, token_t * Token)
-{
-    if (Token->type==TT_AT_MAIN)
-        error_report(SEMANTIC_ERROR_INVALID_REDEFINITION,"Too many \"@main\" \n");
-    
-    
-    
-    
-    else
-        Phase_2(report,Token);
-}
+{   
+    All_Allowed(report,Token);
 
+    if (Token->type==TT_AT_MAIN)
+    {
+        error_report(SEMANTIC_ERROR_INVALID_REDEFINITION,"Too many \"@main\" \n");
+        DIE();
+    }
+    
+    if(Token->value.keyword==K_DEF && Token->type==TT_KEYWORD)
+        Fun_Decl(report,Token);
+    else if (Token->value.keyword==K_EXTENSION && Token->type==TT_KEYWORD)
+        Extension(report,Token);
+    else if(Token->value.keyword==K_TYPE && Token->type==TT_KEYWORD)
+        Type(report,Token);
+    else if (Token->value.keyword==K_CASE && Token->type==TT_KEYWORD)
+        Case_Class(report,Token);
+    ///This should hopefully break me out of recursion
+    else if(Token->type==TT_EOF)
+        return;
+
+    else 
+    {
+        syntax_error("Not allowed token sequence");
+        DIE();
+    }
+
+    Phase_2(report,Token);
+}
+/**
+ * @brief Represents declaration of a function
+ * @param report Report file used for checking the options 
+ * @param Token A variable to store current token
+ */
+void Fun_Decl(scan_report_t*report, token_t *Token)
+{
+    NoSemicolon(&report,&Token);
+    if (Token->type!=TT_IDENTIFIER)
+    {
+        syntax_error("Missing an identifier of a function");
+        DIE();
+    }
+    Nothing_Allowed(&report,&Token);
+    if (Token->type!=TT_BRACKET_OPEN)
+    {
+        syntax_error("List of parameters required for a function");
+        DIE();
+    }
+    Params(report,Token);
+
+    if (Token->type!=TT_BRACKET_CLOSE)
+    {
+        error_report(SEMANTIC_ERROR_INVALID_PARAMETERS, "Paramter inside of main function\n");
+        DIE();
+    }
+    Of_Type(report, Token);
+
+    if (Token->type!=TT_ASSIGNMENT)
+    {
+        syntax_error("A \"=\" must follow");
+        DIE();
+    }
+    Body(&report,&Token);
+    
+}
+/**
+ * @brief Parameters of normal function
+ * @attention Gets its own Token
+ * @param report Report file used for checking the options 
+ * @param Token A variable to store current token
+ */
+void Params(scan_report_t*report, token_t *Token)
+{
+    NoSemicolon(report,Token);
+    if (Token->type==TT_IDENTIFIER)
+    {
+        Parameter(report,Token);
+    }
+    else 
+        return;
+}
+/**
+ * @brief Parameters of normal function continuation 1
+ * @attention Does not get its own first token
+ * @param report Report file used for checking the options 
+ * @param Token A variable to store current token
+ */
+void Parameter(scan_report_t*report, token_t *Token)
+{
+
+    Of_Type(report,Token);
+
+    ///PARAM_NEXT
+    if (Token->type==TT_COMMA)
+    {   
+        if (REPORT_CONTAINS_FLAG(*report,REPORT_NEWLINE_READ))
+        {
+            syntax_error("After a parameter comma can follow only on the same row");
+            DIE();
+        }
+
+        //dalsi token
+        NoSemicolon(report,Token);
+        if (REPORT_CONTAINS_FLAG(*report,REPORT_NEWLINE_READ))
+        {
+            if (Token->type==TT_BRACKET_CLOSE)
+                return;
+            else if (Token->type==TT_IDENTIFIER)
+            {
+                Parameter(report,Token);
+            }
+            else
+            {
+                syntax_error("Not allowed token sequence");
+                DIE();                    
+            }
+        }
+        else
+        {
+            if (Token->type==TT_BRACKET_CLOSE)
+            {
+                syntax_error("After trailing comma closing bracket must follow on a new_line");
+                DIE();
+            }
+            else if(Token->type==TT_IDENTIFIER)
+                Parameter(report,Token);
+            else
+            {
+                syntax_error("Not allowed token sequence");
+                DIE();
+            }
+        }
+    }
+    else if(Token->type==TT_BRACKET_CLOSE)
+    {
+        return;
+    }
+    else 
+    {
+        syntax_error("Not allowed token sequence");
+        DIE();
+    }
+
+}
+/**
+ * @brief Type handling for extensions of ifj. ALGEBDT
+ * @attention Gets its own Token
+ * @attention After Of_Type dont ask for token
+ * @param report Report file used for checking the options 
+ * @param Token A variable to store current token
+ */
+void Of_Type(scan_report_t*report,token_t*Token)
+{
+    NoSemicolon(report,Token);
+    if(Token->type!=TT_COLON)
+    {
+        syntax_error("A \":\" was expected");
+        DIE();
+    }
+
+    NoSemicolon(report,Token);
+    if (Is_Data_Type(Token))
+        Data_Type(report,Token);
+    else 
+    {
+        syntax_error("Data type should have followed Double Int ... etc");
+        DIE();
+    }
+}
+/**
+ * @brief Allows 
+ * @attention Does not ask for token. Token is always given
+ * @param report Report file used for checking the options 
+ * @param Token A variable to store current token
+ */
+void Data_Type(scan_report_t * report, token_t * Token)
+{
+    NoSemicolon(report,Token);
+    if (Token->type==TT_UNION_BAR)
+    {   
+        //recursion forced 
+        NoSemicolon(report,Token);
+        if (Is_Data_Type(Token))
+            Data_Type(report, Token);
+        else
+        {
+            syntax_error("After Union bar a Data type must follow");
+            DIE();
+        }
+    }
+    else
+        return;
+
+
+}
+/**
+ * @brief Function representing possible insides of Every Function or of every IF FOR WHILE ... etc.
+ * @param report Report file used for checking the options 
+ * @param Token A variable to store current token
+ */
 void Body (scan_report_t*report, token_t *Token)
 {
 
@@ -82,60 +340,103 @@ int Analysis ()
 {
     ///Incializations of scanner and TOKEN
     if (!scanner_start())
+    {
         error_report(INTERNAL_ERROR, "Allocation of scanner failed\n");
-    
+        ///Can be rewritten to return 1;
+        exit(EXIT_FAILURE);
+    }
     token_t Token;
     scan_report_t report;
     
     ///Prologue
     NoSemicolon(&report,&Token);
-    if(Token.value.keyword!=K_IMPORT)
-        syntax_error("n \"import\" is missing \n");
-    NoSemicolon(&report, &Token);
-    if (!strcmp(Token.value.literal.string_val,"ifj26"))
+    if(!(Token.value.keyword==K_IMPORT && Token.type==TT_KEYWORD))
     {
+        syntax_error("n \"import\" is missing \n");
+        DIE(&report,&Token);
+    }
+    NoSemicolon(&report, &Token);
+    if (!(strcmp(Token.value.literal.string_val,"ifj26") && (Token.type==TT_LITERAL ) ))
+    {
+        ///FIX ME I am string in buffer your strcmp not wokring
         syntax_error("Missing \"ifj26\"");
+        DIE(&report,&Token);
+
     }
     NoSemicolon(&report,&Token);
     if(Token.type!=TT_MEMBER_DOT)
+    {
         syntax_error("Missing \".\" in prologue");
-    NoSemicolon(&report,&Token);
-    if(Token.value.op!=OP_MUL)
+        DIE(&report,&Token);
+    }
+        NoSemicolon(&report,&Token);
+    if(!(Token.value.op==OP_MUL  && Token.type==TT_OPERATOR ))
+    {
         syntax_error("Missing \".\" in prologue");
-    
+        DIE(&report,&Token);
+    }
+
 
     Phase_1(&report,&Token);
     
     ///@main
-    All_Allowed(&report, &Token);
     if (Token.type!=TT_AT_MAIN)
+    {
         error_report(SEMANTIC_ERROR_UNDEFINED_USAGE,"Missing \"@main\"");
-    NoSemicolon(&report,&Token);
+        DIE(&report,&Token);
+    }
+        NoSemicolon(&report,&Token);
     if (Token.type!=K_DEF)
+    {
         syntax_error("Definition of function required after \"@main\"");
-    NoSemicolon(&report,&Token);
+        DIE(&report,&Token);
+    }
+        NoSemicolon(&report,&Token);
     if (Token.type!=TT_IDENTIFIER)
+    {
         syntax_error("Missing an identifier of a function");
-    Nothing_Allowed(&report,&Token);
+        DIE(&report,&Token);
+    }
+        Nothing_Allowed(&report,&Token);
     if (Token.type!=TT_BRACKET_OPEN)
+    {
         syntax_error("List of parameters required for a function");
-    NoSemicolon(&report,&Token);
+        DIE(&report,&Token);
+    }
+        NoSemicolon(&report,&Token);
     if (Token.type!=TT_BRACKET_CLOSE)
+    {
         error_report(SEMANTIC_ERROR_INVALID_PARAMETERS, "Paramter inside of main function\n");
+        DIE(&report,&Token);
+    }
+        ///DVOJTECKA
     NoSemicolon(&report,&Token);
-    if (Token.value.keyword!=K_UNIT)
-        error_report(SEMANTIC_ERROR_INVALID_DATATYPE, "Invalid datatype of main function\n");
-    NoSemicolon(&report,&Token);
-    if (Token.type!=TT_ASSIGNMENT)
-        syntax_error("A \"=\" must follow");
+    if (Token.type!=TT_COLON)
+    {
+        syntax_error("\":\"required for main function");
+        DIE(&report,&Token);
+    }
+
     
+    NoSemicolon(&report,&Token);
+    if (!(Token.value.keyword==K_UNIT && Token.type==TT_KEYWORD))
+    {
+        error_report(SEMANTIC_ERROR_INVALID_DATATYPE, "Invalid datatype of main function\n");
+        DIE(&report,&Token);
+    }
+        NoSemicolon(&report,&Token);
+    if (Token.type!=TT_ASSIGNMENT)
+    {
+        syntax_error("A \"=\" must follow");
+        DIE(&report,&Token);
+    }
+
     Body(&report,&Token);
 
     
     ///PHASE2 will be checking wheher there isnt a second Main function
     Phase_2(&report,&Token);
 
-    All_Allowed(&report,&Token);
     if (Token.type==TT_EOF)
     {
         ///Make the transcript or something?
