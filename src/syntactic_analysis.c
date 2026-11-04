@@ -15,15 +15,15 @@
 /*
 AI (LLM) usage:
     * prompt: [this file inserted] "
-Ahoj, Predelej funkce v tomto kodu tak aby vsechny měly deklaraci navrchu, A nad nimi i ty doxygen komentare. Neplati pro funkci analyze, ta ma definici v headeru
-Definice funkce nech jak jsou. Nesahej na nic jineho nez deklarace tech funkci. " [Google Gemini Argon Nejvyšší]
+Ahoj, Predelej funkce v tomto kodu tak aby vsechny měly deklaraci navrchu, A nad nimi i ty doxygen komentare. Neplati
+pro funkci analyze, ta ma definici v headeru Definice funkce nech jak jsou. Nesahej na nic jineho nez deklarace tech
+funkci. " [Google Gemini Argon Nejvyšší]
 */
 
 /**
  * @brief Functions thats frees all resources and quits the analysis completely.
  */
-void DIE( error_code_t A
-    );
+void DIE(error_code_t A);
 
 /**
  * @brief Get token with flag SEMICOLON_FORBIDDEN
@@ -57,7 +57,7 @@ bool Is_Data_Type(token_t *Token);
  * @brief PSA table insides
  * @param Token A variable to store current token
  * @return true if matches
- * @todo whole thing
+ * @todo whole thing FIX ME
  */
 bool is_PSA_no_identif(token_t *Token);
 
@@ -199,17 +199,40 @@ void body_normal(scan_report_t *report, token_t *Token);
  */
 void body_on_line(scan_report_t *report, token_t *Token);
 
+/**
+ * @brief Value is assign into variable
+ * @param report Report file used for checking the options
+ * @param Token A variable to store current token
+ */
+void expression(scan_report_t *report, token_t *Token);
+
+/**
+ * @brief If that can be used in expression. Must have a else branch
+ * @param report Report file used for checking the options
+ * @param Token A variable to store current token
+ */
+void if_forced_else(scan_report_t *report, token_t *Token);
+
+/**
+ * @brief Body to solve dangling else issue in if_forced_else
+ * @param report Report file used for checking the options
+ * @param Token A variable to store current token
+ */
+void body_forced(scan_report_t *report,token_t * Token);
+
 
 
 /// definitions
-void DIE(error_code_t A
-    )
+//-------------------------------------------------------------------------------------------------------//
+
+void DIE(error_code_t A)
 {
     scanner_end;
-    //Should i Rerurn code of the problem in exit?
+    // Should i Rerurn code of the problem in exit?
     exit(A);
 }
 // FREE insides of TOKEN before asking for next WHO is supposed to do it?
+
 void NoSemicolon(scan_report_t *report, token_t *Token)
 {
     *(report) = get_token(Token, OPT_NEWLINE_ALLOWED | OPT_SEMICOLON_FORBIDDEN);
@@ -671,7 +694,8 @@ void body(scan_report_t *report, token_t *Token)
     NoSemicolon(report, Token);
     if (Token->type == TT_INDENT)
         body_normal(report, Token);
-    else if (is_body_on_line(Token))
+    ///newline now is a problem
+    else if (is_body_on_line(Token)&&!REPORT_CONTAINS_FLAG(*report,REPORT_NEWLINE_READ))
     {
         body_on_line(report, Token);
     }
@@ -684,8 +708,9 @@ void body(scan_report_t *report, token_t *Token)
 
 void body_normal(scan_report_t *report, token_t *Token)
 {
-    ///When not dedent then must be Token, and newline or semicolon betweeen two lines of body
-    while (is_body_on_line(Token) && (REPORT_CONTAINS_FLAG(*report,REPORT_NEWLINE_READ)||REPORT_CONTAINS_FLAG(*report,REPORT_SEMICOLON_READ)))
+    /// When not dedent then must be Token, and newline or semicolon betweeen two lines of body
+    while (is_body_on_line(Token) &&
+           (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) || REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ)))
     {
         body_on_line(report, Token);
         All_Allowed(report, Token);
@@ -703,32 +728,22 @@ void body_on_line(scan_report_t *report, token_t *Token)
 {
     if (Token->type == TT_IDENTIFIER)
     {
-        // IDENTIF STUFF
-        NoSemicolon(report, Token);
-        if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
+        //FIX ME NEwline before = is bullshit  FIXED
+
+        /// IDENTIF STUFF
+        Nothing_Allowed(report, Token);
+        if (Token->type == TT_ASSIGNMENT)
         {
-            /// forced VAR_ASSIGN
-            if (Token->type != TT_ASSIGNMENT)
-            {
-                syntax_error("After newline only value assignment was possible");
-                DIE(SYNTAX_ERROR);
-            }
-            var_assign(report, Token);
+            expression(report, Token);
         }
         else
         {
-            if (Token->type == TT_ASSIGNMENT)
-            {
-                var_assign(report, Token);
-            }
-            else
-            {
-                // FIX ME
-                identif_tail(report, Token);
-                // Will be solved
-                PSA_rest_first_is_operand(report, Token);
-            }
+            // FIX ME
+            identif_tail(report, Token);
+            // Will be solved
+            PSA_rest_first_is_operand(report, Token);
         }
+    
     }
     else if (((Token->type == TT_KEYWORD) && (Token->value.keyword == K_VAL || Token->value.keyword == K_VAR)))
     {
@@ -746,6 +761,66 @@ void body_on_line(scan_report_t *report, token_t *Token)
     {
     }
 }
+void body_forced(scan_report_t *report,token_t * Token)
+{
+    NoSemicolon(report, Token);
+    if (Token->type == TT_INDENT)
+        body_normal(report, Token);
+    ///fobidden newline
+    else if (is_body_on_line(Token)&&!REPORT_CONTAINS_FLAG(*report,REPORT_NEWLINE_READ))
+    {
+        body_on_line(report, Token);
+    }
+    else
+    {
+        syntax_error("Unsupported token sequence or an unallowed newline was read");
+        DIE(SYNTAX_ERROR);
+    }
+}
+void expression (scan_report_t *report, token_t * Token)
+{
+    NoSemicolon(report,Token);
+
+    if (Token->type==TT_KEYWORD && Token->value.keyword==K_IF)
+    {
+        if_forced_else(report, Token);
+
+    }
+    else if (1)
+    {
+        ///Maybe jUst else CHECK ME
+        std_expr_PSA(report,Token);
+    }
+    else
+    {
+
+    }
+}
+
+void if_forced_else (scan_report_t *report, token_t *Token)
+{
+    expression(report,Token);
+
+    NoSemicolon(report,Token);
+    if (!(Token->type==TT_KEYWORD&&Token->value.keyword==K_THEN))
+    {
+        syntax_error("After if and expression, \"then\" must follow");
+        DIE(SYNTAX_ERROR);
+    }
+    
+    body_forced(report,Token);
+    ///TOken or not? FIX ME
+
+    ///T else
+    if (!(Token->type==TT_KEYWORD&&Token->value.keyword==K_ELSE))
+    {
+        syntax_error("In an if used as expression a else branch must follow. Missing \"else\"");
+        DIE(SYNTAX_ERROR);
+    }
+    body_forced(report,Token);
+}
+
+
 
 int Analysis()
 {
