@@ -22,7 +22,7 @@ Definice funkce nech jak jsou. Nesahej na nic jineho nez deklarace tech funkci. 
 /**
  * @brief Functions thats frees all resources and quits the analysis completely.
  */
-void DIE(///error_code_t A
+void DIE( error_code_t A
     );
 
 /**
@@ -202,12 +202,12 @@ void body_on_line(scan_report_t *report, token_t *Token);
 
 
 /// definitions
-void DIE(///error_code_t A
+void DIE(error_code_t A
     )
 {
     scanner_end;
     //Should i Rerurn code of the problem in exit?
-    exit(1);
+    exit(A);
 }
 // FREE insides of TOKEN before asking for next WHO is supposed to do it?
 void NoSemicolon(scan_report_t *report, token_t *Token)
@@ -217,12 +217,12 @@ void NoSemicolon(scan_report_t *report, token_t *Token)
     {
         /// FIX ME
         error_report(LEXICAL_ERROR, "Wrong character Or whatsoewver\n");
-        DIE();
+        DIE(LEXICAL_ERROR);
     }
     if (REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
     {
         syntax_error(" semicolon was read where it shouldnt be");
-        DIE();
+        DIE(SYNTAX_ERROR);
     }
 }
 
@@ -233,7 +233,7 @@ void All_Allowed(scan_report_t *report, token_t *Token)
     {
         /// FIX ME
         error_report(LEXICAL_ERROR, "Wrong character Or whatsoewver\n");
-        DIE();
+        DIE(LEXICAL_ERROR);
     }
 }
 
@@ -244,17 +244,17 @@ void Nothing_Allowed(scan_report_t *report, token_t *Token)
     {
         /// FIX Me
         error_report(LEXICAL_ERROR, "Wrong character Or whatsoewver\n");
-        DIE();
+        DIE(LEXICAL_ERROR);
     }
     if (REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
     {
         syntax_error("A semicolon was read, where it shouldnt be");
-        DIE();
+        DIE(SYNTAX_ERROR);
     }
     if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
     {
         syntax_error("A newline was read, where it shouldnt be");
-        DIE();
+        DIE(SYNTAX_ERROR);
     }
 }
 
@@ -304,7 +304,7 @@ void Phase_1(scan_report_t *report, token_t *Token)
     else
     {
         syntax_error("Not allowed token sequence");
-        DIE();
+        DIE(SYNTAX_ERROR);
     }
 
     Phase_1(report, Token);
@@ -316,20 +316,20 @@ void case_class(scan_report_t *report, token_t *Token)
     if (!(Token->type == TT_KEYWORD && Token->value.keyword == K_CLASS))
     {
         syntax_error("Missing \"class\"");
-        DIE();
+        DIE(SYNTAX_ERROR);
     }
     NoSemicolon(report, Token);
     if (Token->type != TT_IDENTIFIER)
     {
         syntax_error("An identifier expected after \"class\"");
-        DIE();
+        DIE(SYNTAX_ERROR);
     }
     // CHeck ME
     Nothing_Allowed(report, Token);
     if (Token->type != TT_BRACKET_OPEN)
     {
         syntax_error("Missing \"(\"");
-        DIE();
+        DIE(SYNTAX_ERROR);
     }
     NoSemicolon(report, Token);
     Parameter(report, Token);
@@ -341,13 +341,13 @@ void Type(scan_report_t *report, token_t *Token)
     if (Token->type != TT_IDENTIFIER)
     {
         syntax_error("An identifier was expected");
-        DIE();
+        DIE(SYNTAX_ERROR);
     }
     NoSemicolon(report, Token);
     if (Token->type != TT_ASSIGNMENT)
     {
         syntax_error("A \"=\" must follow");
-        DIE();
+        DIE(SYNTAX_ERROR);
     }
 
     NoSemicolon(report, Token);
@@ -361,13 +361,13 @@ void Extension(scan_report_t *report, token_t *Token)
     if (Token->type != TT_BRACKET_OPEN)
     {
         syntax_error("A \"(\"should follow ");
-        DIE();
+        DIE(SYNTAX_ERROR);
     }
     NoSemicolon(report, Token);
     if (Token->type != TT_IDENTIFIER)
     {
         syntax_error("An identifier should follow");
-        DIE();
+        DIE(SYNTAX_ERROR);
     }
 
     /// OF TYPE
@@ -375,7 +375,7 @@ void Extension(scan_report_t *report, token_t *Token)
     if (Token->type != TT_COLON)
     {
         syntax_error("A \":\" was expected");
-        DIE();
+        DIE(SYNTAX_ERROR);
     }
     else
         Of_Type(report, Token);
@@ -383,7 +383,7 @@ void Extension(scan_report_t *report, token_t *Token)
     if (Token->type != TT_BRACKET_CLOSE)
     {
         syntax_error("A \")\" should follow");
-        DIE();
+        DIE(SYNTAX_ERROR);
     }
 
     /// Body of extension
@@ -394,7 +394,7 @@ void Extension(scan_report_t *report, token_t *Token)
         if (Token->type != TT_INDENT)
         {
             syntax_error("Missing indentation");
-            DIE();
+            DIE(SYNTAX_ERROR);
         }
         else
         {
@@ -411,7 +411,7 @@ void Extension(scan_report_t *report, token_t *Token)
         if (!(Token->type == Token->type == TT_KEYWORD && Token->value.keyword == K_DEF))
         {
             syntax_error("Expected def keyword");
-            DIE();
+            DIE(SYNTAX_ERROR);
         }
         extension_multiple_one_line_SEMI(report, Token);
     }
@@ -435,7 +435,7 @@ void Extension_Multiple_NL(scan_report_t *report, token_t *Token)
     else
     {
         syntax_error("Expected an end of indentation");
-        DIE();
+        DIE(SYNTAX_ERROR);
     }
 }
 
@@ -459,7 +459,7 @@ void Extension_One_Line(scan_report_t *report, token_t *Token)
     if (!(Token->type == Token->type == TT_KEYWORD && Token->value.keyword == K_DEF))
     {
         syntax_error("Not allowed token sequence");
-        DIE();
+        DIE(SYNTAX_ERROR);
     }
     Extension_One_Line_no_DEF(report, Token);
 }
@@ -470,7 +470,7 @@ void Extension_One_Line_no_DEF(scan_report_t *report, token_t *Token)
     if (Token->type != TT_IDENTIFIER)
     {
         syntax_error("Missing an identifier of a function");
-        DIE();
+        DIE(SYNTAX_ERROR);
     }
 
     /// No semicolon or nothing allowed??
@@ -491,7 +491,7 @@ void Extension_One_Line_no_DEF(scan_report_t *report, token_t *Token)
     if (Token->type != TT_ASSIGNMENT)
     {
         syntax_error("An \"=\" was expected");
-        DIE();
+        DIE(SYNTAX_ERROR);
     }
     body(report, Token);
 }
@@ -503,7 +503,7 @@ void Phase_2(scan_report_t *report, token_t *Token)
     if (Token->type == TT_AT_MAIN)
     {
         error_report(SEMANTIC_ERROR_INVALID_REDEFINITION, "Too many \"@main\" \n");
-        DIE();
+        DIE(SEMANTIC_ERROR_INVALID_REDEFINITION);
     }
 
     if (Token->value.keyword == K_DEF && Token->type == TT_KEYWORD)
@@ -521,7 +521,7 @@ void Phase_2(scan_report_t *report, token_t *Token)
     else
     {
         syntax_error("Not allowed token sequence");
-        DIE();
+        DIE(SYNTAX_ERROR);
     }
 
     Phase_2(report, Token);
@@ -533,13 +533,13 @@ void Fun_Decl(scan_report_t *report, token_t *Token)
     if (Token->type != TT_IDENTIFIER)
     {
         syntax_error("Missing an identifier of a function");
-        DIE();
+        DIE(SYNTAX_ERROR);
     }
     Nothing_Allowed(&report, &Token);
     if (Token->type != TT_BRACKET_OPEN)
     {
         syntax_error("List of parameters required for a function");
-        DIE();
+        DIE(SYNTAX_ERROR);
     }
     Params(report, Token);
 
@@ -555,7 +555,7 @@ void Fun_Decl(scan_report_t *report, token_t *Token)
     if (Token->type != TT_ASSIGNMENT)
     {
         syntax_error("A \"=\" must follow");
-        DIE();
+        DIE(SYNTAX_ERROR);
     }
     body(&report, &Token);
 }
@@ -578,7 +578,7 @@ void Parameter(scan_report_t *report, token_t *Token)
     if (Token->type != TT_COLON)
     {
         syntax_error("A \":\" was expected");
-        DIE();
+        DIE(SYNTAX_ERROR);
     }
     else
         Of_Type(report, Token);
@@ -589,7 +589,7 @@ void Parameter(scan_report_t *report, token_t *Token)
         if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
         {
             syntax_error("After a parameter comma can follow only on the same row");
-            DIE();
+            DIE(SYNTAX_ERROR);
         }
 
         // dalsi token
@@ -605,7 +605,7 @@ void Parameter(scan_report_t *report, token_t *Token)
             else
             {
                 syntax_error("Not allowed token sequence");
-                DIE();
+                DIE(SYNTAX_ERROR);
             }
         }
         else
@@ -613,14 +613,14 @@ void Parameter(scan_report_t *report, token_t *Token)
             if (Token->type == TT_BRACKET_CLOSE)
             {
                 syntax_error("After trailing comma closing bracket must follow on a new_line");
-                DIE();
+                DIE(SYNTAX_ERROR);
             }
             else if (Token->type == TT_IDENTIFIER)
                 Parameter(report, Token);
             else
             {
                 syntax_error("Not allowed token sequence");
-                DIE();
+                DIE(SYNTAX_ERROR);
             }
         }
     }
@@ -631,7 +631,7 @@ void Parameter(scan_report_t *report, token_t *Token)
     else
     {
         syntax_error("Not allowed token sequence");
-        DIE();
+        DIE(SYNTAX_ERROR);
     }
 }
 
@@ -643,7 +643,7 @@ void Of_Type(scan_report_t *report, token_t *Token)
     else
     {
         syntax_error("Data type should have followed Double Int ... etc");
-        DIE();
+        DIE(SYNTAX_ERROR);
     }
 }
 
@@ -659,7 +659,7 @@ void Data_Type(scan_report_t *report, token_t *Token)
         else
         {
             syntax_error("After Union bar a Data type must follow");
-            DIE();
+            DIE(SYNTAX_ERROR);
         }
     }
     else
@@ -678,7 +678,7 @@ void body(scan_report_t *report, token_t *Token)
     else
     {
         syntax_error("Unsupported token sequence");
-        DIE();
+        DIE(SYNTAX_ERROR);
     }
 }
 
@@ -695,7 +695,7 @@ void body_normal(scan_report_t *report, token_t *Token)
     if (Token->type != TT_DEDENT)
     {
         syntax_error("Expected an end of indentation");
-        DIE();
+        DIE(SYNTAX_ERROR);
     }
 }
 
@@ -711,7 +711,7 @@ void body_on_line(scan_report_t *report, token_t *Token)
             if (Token->type != TT_ASSIGNMENT)
             {
                 syntax_error("After newline only value assignment was possible");
-                DIE();
+                DIE(SYNTAX_ERROR);
             }
             var_assign(report, Token);
         }
@@ -764,26 +764,26 @@ int Analysis()
     if (!(Token.value.keyword == K_IMPORT && Token.type == TT_KEYWORD))
     {
         syntax_error("n \"import\" is missing \n");
-        DIE(&report, &Token);
+        DIE(SYNTAX_ERROR);
     }
     NoSemicolon(&report, &Token);
     if (!(dynamic_buffer_strcmp(&Token.value.identifier, "ifj26") && (Token.type == TT_IDENTIFIER)))
     {
         /// FIX ME I am string in buffer your strcmp not wokring
         syntax_error("Missing \"ifj26\"");
-        DIE(&report, &Token);
+        DIE(SYNTAX_ERROR);
     }
     NoSemicolon(&report, &Token);
     if (Token.type != TT_MEMBER_DOT)
     {
         syntax_error("Missing \".\" in prologue");
-        DIE(&report, &Token);
+        DIE(SYNTAX_ERROR);
     }
     NoSemicolon(&report, &Token);
     if (!(Token.value.op == OP_MUL && Token.type == TT_OPERATOR))
     {
         syntax_error("Missing \".\" in prologue");
-        DIE(&report, &Token);
+        DIE(SYNTAX_ERROR);
     }
 
     Phase_1(&report, &Token);
@@ -792,51 +792,51 @@ int Analysis()
     if (Token.type != TT_AT_MAIN)
     {
         error_report(SEMANTIC_ERROR_UNDEFINED_USAGE, "Missing \"@main\"");
-        DIE(&report, &Token);
+        DIE(SEMANTIC_ERROR_UNDEFINED_USAGE);
     }
     NoSemicolon(&report, &Token);
     if (Token.type != K_DEF)
     {
         syntax_error("Definition of function required after \"@main\"");
-        DIE(&report, &Token);
+        DIE(SYNTAX_ERROR);
     }
     NoSemicolon(&report, &Token);
     if (Token.type != TT_IDENTIFIER)
     {
         syntax_error("Missing an identifier of a function");
-        DIE(&report, &Token);
+        DIE(SYNTAX_ERROR);
     }
     Nothing_Allowed(&report, &Token);
     if (Token.type != TT_BRACKET_OPEN)
     {
         syntax_error("List of parameters required for a function");
-        DIE(&report, &Token);
+        DIE(SYNTAX_ERROR);
     }
     NoSemicolon(&report, &Token);
     if (Token.type != TT_BRACKET_CLOSE)
     {
         error_report(SEMANTIC_ERROR_INVALID_PARAMETERS, "Paramter inside of main function\n");
-        DIE(&report, &Token);
+        DIE(SEMANTIC_ERROR_INVALID_PARAMETERS);
     }
     /// DVOJTECKA
     NoSemicolon(&report, &Token);
     if (Token.type != TT_COLON)
     {
         syntax_error("\":\"required for main function");
-        DIE(&report, &Token);
+        DIE(SYNTAX_ERROR);
     }
 
     NoSemicolon(&report, &Token);
     if (!(Token.value.keyword == K_UNIT && Token.type == TT_KEYWORD))
     {
         error_report(SEMANTIC_ERROR_INVALID_DATATYPE, "Invalid datatype of main function\n");
-        DIE(&report, &Token);
+        DIE(SEMANTIC_ERROR_INVALID_DATATYPE);
     }
     NoSemicolon(&report, &Token);
     if (Token.type != TT_ASSIGNMENT)
     {
         syntax_error("A \"=\" must follow");
-        DIE(&report, &Token);
+        DIE(SYNTAX_ERROR);
     }
 
     body(&report, &Token);
