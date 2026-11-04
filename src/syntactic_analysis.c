@@ -766,7 +766,8 @@ void body_forced(scan_report_t *report, token_t *Token)
     /// fobidden newline
     else if (is_body_on_line(Token) && !REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
     {
-        body_on_line(report, Token);
+        //new CREATE ME
+        body_on_line_forced(report, Token);
     }
     else
     {
@@ -805,6 +806,36 @@ void if_forced_else(scan_report_t *report, token_t *Token)
 
     body_forced(report, Token);
     /// TOken or not? FIX ME
+
+    if(Token->type==TT_DEDENT)
+    {
+        //bylo body normal nesmi byt ;
+        NoSemicolon(report,Token);
+    }
+    else
+    {
+    
+        All_Allowed(report,Token);
+
+        //FIX ME
+        /// if body ; else OK
+
+        /// IF body /n
+        /// ;else NOK
+
+        /// IF body; /n
+        /// else NOK
+        if(REPORT_CONTAINS_FLAG(*report,REPORT_NEWLINE_READ|REPORT_SEMICOLON_READ))
+        {
+            syntax_error("After body, of one_line_if_forced_else, semicolon and newline occured");
+            DIE(SYNTAX_ERROR);
+        }
+
+
+        /// if body\n
+        /// /n
+        ///else OK
+    }
 
     /// T else
     if (!(Token->type == TT_KEYWORD && Token->value.keyword == K_ELSE))
