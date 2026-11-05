@@ -26,6 +26,17 @@
     }                                     \
     while (0)
 
+#define ARGUMENTS                                                                                         \
+    do                                                                                                    \
+    {                                                                                                     \
+        NoSemicolon(report, Token);                                                                       \
+        if ((Token->type == TT_KEYWORD && Token->value.keyword == K_IF) || is_standard_expression(Token)) \
+        {                                                                                                 \
+            argument(report, Token);                                                                      \
+        }                                                                                                 \
+    }                                                                                                     \
+    while (0)
+
 /*
 AI (LLM) usage:
     * prompt: [this file inserted] "
@@ -81,7 +92,12 @@ bool is_PSA_no_identif(token_t *Token);
  * @return true if matches
  */
 bool is_body_on_line(token_t *Token);
-
+/**
+ * @brief TOKENS inside expression.
+ * @param Token A variable to store current token
+ * @return true if matches
+ */
+bool is_standard_expression(token_t *Token);
 /**
  * @brief Loop of possible sequences before main function definition
  * @attention never call get_token after this function
@@ -225,15 +241,20 @@ void body_forced(scan_report_t *report, token_t *Token);
  */
 void identif_tail(scan_report_t *report, token_t *Token);
 
-bool have_seen_main = false; 
+/**
+ * @brief Parameters inside of a call of a function
+ * @param report Report file used for checking the options
+ * @param Token A variable to store current token
+ */
+void argument(scan_report_t *report, token_t *Token);
 
+bool have_seen_main = false;
 /// definitions
 //-------------------------------------------------------------------------------------------------------//
 
 void DIE(error_code_t A)
 {
     scanner_end();
-    // Should i Rerurn code of the problem in exit?
     exit(A);
 }
 // FREE insides of TOKEN before asking for next WHO is supposed to do it?
@@ -295,7 +316,8 @@ bool Is_Data_Type(token_t *Token)
     else
         return false;
 }
-
+/// COmpletely not filled
+//FIX ME
 bool is_PSA_no_identif(token_t *Token)
 {
     if ((Token->type == TT_KEYWORD && (Token->value.keyword == K_INT || Token->value.keyword == K_BOOLEAN ||
@@ -304,6 +326,11 @@ bool is_PSA_no_identif(token_t *Token)
         return true;
     else
         return false;
+}
+//FIX ME
+bool is_standard_expression(token_t *Token)
+{
+
 }
 
 bool is_body_on_line(token_t *Token)
@@ -318,8 +345,8 @@ bool is_body_on_line(token_t *Token)
 void Phase_1(scan_report_t *report, token_t *Token)
 {
     All_Allowed(report, Token);
-    ///Phase2
-    if (have_seen_main &&Token->type == TT_AT_MAIN)
+    /// Phase2
+    if (have_seen_main && Token->type == TT_AT_MAIN)
     {
         error_report(SEMANTIC_ERROR_INVALID_REDEFINITION, "Too many \"@main\" \n");
         DIE(SEMANTIC_ERROR_INVALID_REDEFINITION);
@@ -454,7 +481,7 @@ void Extension_Multiple_NL(scan_report_t *report, token_t *Token)
 {
     Extension_One_Line(report, Token);
 
-    All_Allowed(report,Token);
+    All_Allowed(report, Token);
 
     if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) && !(Token->type == TT_DEDENT))
     {
@@ -475,7 +502,7 @@ void extension_multiple_one_line_SEMI(scan_report_t *report, token_t *Token)
 {
     Extension_One_Line_no_DEF(report, Token);
 
-    All_Allowed(report,Token);
+    All_Allowed(report, Token);
 
     if (Token->type == TT_KEYWORD && Token->value.keyword == K_DEF)
     {
@@ -526,7 +553,6 @@ void Extension_One_Line_no_DEF(scan_report_t *report, token_t *Token)
     }
     body(report, Token);
 }
-
 
 void Fun_Decl(scan_report_t *report, token_t *Token)
 {
@@ -625,6 +651,52 @@ void Parameter(scan_report_t *report, token_t *Token)
     }
 }
 
+void argument(scan_report_t *report, token_t *Token)
+{
+    expression(report, Token);
+
+    /// ARGUMENT LOOP
+    if (Token->type == TT_COMMA)
+    {
+        if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
+        {
+            syntax_error("After a parameter comma can follow only on the same row");
+            DIE(SYNTAX_ERROR);
+        }
+
+        // dalsi token
+        NoSemicolon(report, Token);
+        if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
+        {
+            if (Token->type == TT_BRACKET_CLOSE)
+                return;
+            else
+            {
+                argument(report, Token);
+            }
+        }
+        else
+        {
+            if (Token->type == TT_BRACKET_CLOSE)
+            {
+                syntax_error("After trailing comma closing bracket must follow on a new_line");
+                DIE(SYNTAX_ERROR);
+            }
+            else
+                argument(report, Token);
+        }
+    }
+    else if (Token->type == TT_BRACKET_CLOSE)
+    {
+        return;
+    }
+    else
+    {
+        syntax_error("Not allowed token sequence");
+        DIE(SYNTAX_ERROR);
+    }
+}
+
 void Of_Type(scan_report_t *report, token_t *Token)
 {
     NoSemicolon(report, Token);
@@ -675,6 +747,9 @@ void body(scan_report_t *report, token_t *Token)
 
 void body_normal(scan_report_t *report, token_t *Token)
 {
+    //   a:   =
+    //   INDENT  g
+    Nothing_Allowed(report, Token);
     /// When not dedent then must be Token, and newline or semicolon betweeen two lines of body
     while (is_body_on_line(Token) &&
            (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) || REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ)))
@@ -731,15 +806,27 @@ void body_on_line(scan_report_t *report, token_t *Token)
 }
 void identif_tail(scan_report_t *report, token_t *Token)
 {
+
     /// CALL PART EXCL
+    All_Allowed(report, Token);
+    if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) || REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
+    {
+        // I Could call new body of something. Depending on where i was called. so some bool should be present maybe
 
-    ////PROBLEM IN HERE WHAT if a;a what shall i call if semicolon and next identifier.
-    /// newline or semicolon means new body on line
-    //I Could call new body of something. Depending on where i was called. so some bool should be present maybe
-
-    // FIX ME
-    ///
-    dot_func_call_part();
+        /// CHOOSE WHICH bodY SHould follow
+        // FIX ME
+    }
+    else
+    {
+        if (Token->type == TT_BRACKET_OPEN)
+        {
+            /// So arguments can be empty
+            ARGUMENTS; // make that makro
+        }
+        if (Token->type == TT_MEMBER_DOT)
+            // FIX ME
+            dot_func_call_part();
+    }
 }
 
 void body_forced(scan_report_t *report, token_t *Token)
@@ -767,13 +854,10 @@ void expression(scan_report_t *report, token_t *Token)
     {
         if_forced_else(report, Token);
     }
-    else if (1)
+    else
     {
         /// Maybe jUst else CHECK ME
         std_expr_PSA(report, Token);
-    }
-    else
-    {
     }
 }
 
@@ -922,8 +1006,9 @@ int Analysis()
     }
 
     body(&report, &Token);
-    have_seen_main=true;
-    /// PHASE2 will be checking wheher there isnt a second Main function
+    have_seen_main = true;
+
+    /// PHASE will be checking wheher there isnt a second Main function
     Phase_1(&report, &Token);
 
     if (Token.type == TT_EOF)
