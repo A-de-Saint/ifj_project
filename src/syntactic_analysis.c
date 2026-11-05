@@ -11,6 +11,20 @@
 #include "util.h"
 
 #define syntax_error(message) error_report(SYNTAX_ERROR, message "\n")
+#define PARAMS                            \
+    do                                    \
+    {                                     \
+        NoSemicolon(report, Token);       \
+        if (Token->type != TT_IDENTIFIER) \
+        {                                 \
+        }                                 \
+        else                              \
+        {                                 \
+            Parameter(report, Token);     \
+            NoSemicolon(report, Token);   \
+        }                                 \
+    }                                     \
+    while (0)
 
 /*
 AI (LLM) usage:
@@ -146,17 +160,9 @@ void Phase_2(scan_report_t *report, token_t *Token);
 void Fun_Decl(scan_report_t *report, token_t *Token);
 
 /**
- * @brief Parameters of normal function
- * @attention Gets its own Token
- * @attention Steals token with closing bracket .
- * @param report Report file used for checking the options
- * @param Token A variable to store current token
- */
-void Params(scan_report_t *report, token_t *Token);
-
-/**
  * @brief Parameters of normal function continuation 1
- * @attention Does not get its own first token
+ * @attention Gets its own first token. Is providing read token after its end
+ * @attention Consumes the last bracket after last parameter.
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
@@ -220,12 +226,19 @@ void if_forced_else(scan_report_t *report, token_t *Token);
  */
 void body_forced(scan_report_t *report, token_t *Token);
 
+/**
+ * @brief Dot function and function calls in Expressions
+ * @param report Report file used for checking the options
+ * @param Token A variable to store current token
+ */
+void identif_tail(scan_report_t *report, token_t *Token);
+
 /// definitions
 //-------------------------------------------------------------------------------------------------------//
 
 void DIE(error_code_t A)
 {
-    scanner_end;
+    scanner_end();
     // Should i Rerurn code of the problem in exit?
     exit(A);
 }
@@ -233,7 +246,7 @@ void DIE(error_code_t A)
 
 void NoSemicolon(scan_report_t *report, token_t *Token)
 {
-    *(report) = get_token(Token, OPT_NEWLINE_ALLOWED | OPT_SEMICOLON_FORBIDDEN);
+    *(report) = get_token(Token, OPT_NEWLINE_FORBIDDEN | OPT_SEMICOLON_FORBIDDEN);
     if (!REPORT_IS_OK(*report))
     {
         /// FIX ME
@@ -260,7 +273,7 @@ void All_Allowed(scan_report_t *report, token_t *Token)
 
 void Nothing_Allowed(scan_report_t *report, token_t *Token)
 {
-    *(report) = get_token(Token, OPT_NEWLINE_ALLOWED | OPT_SEMICOLON_FORBIDDEN);
+    *(report) = get_token(Token, OPT_NEWLINE_FORBIDDEN | OPT_SEMICOLON_FORBIDDEN);
     if (!REPORT_IS_OK(*report))
     {
         /// FIX Me
@@ -321,6 +334,7 @@ void Phase_1(scan_report_t *report, token_t *Token)
     else if (Token->type == TT_AT_MAIN)
         return;
     else if (Token->value.keyword == K_CASE && Token->type == TT_KEYWORD)
+
         case_class(report, Token);
     else
     {
@@ -352,7 +366,6 @@ void case_class(scan_report_t *report, token_t *Token)
         syntax_error("Missing \"(\"");
         DIE(SYNTAX_ERROR);
     }
-    NoSemicolon(report, Token);
     Parameter(report, Token);
 }
 
@@ -426,10 +439,8 @@ void Extension(scan_report_t *report, token_t *Token)
     }
     else
     {
-        NoSemicolon(report, Token);
-
         /// Not def token
-        if (!(Token->type == Token->type == TT_KEYWORD && Token->value.keyword == K_DEF))
+        if (!(Token->type == TT_KEYWORD && Token->value.keyword == K_DEF))
         {
             syntax_error("Expected def keyword");
             DIE(SYNTAX_ERROR);
@@ -477,7 +488,7 @@ void extension_multiple_one_line_SEMI(scan_report_t *report, token_t *Token)
 void Extension_One_Line(scan_report_t *report, token_t *Token)
 {
     /// Not def token
-    if (!(Token->type == Token->type == TT_KEYWORD && Token->value.keyword == K_DEF))
+    if (!(Token->type == TT_KEYWORD && Token->value.keyword == K_DEF))
     {
         syntax_error("Not allowed token sequence");
         DIE(SYNTAX_ERROR);
@@ -499,8 +510,8 @@ void Extension_One_Line_no_DEF(scan_report_t *report, token_t *Token)
     if (Token->type == TT_BRACKET_OPEN)
     {
         // FUN_Brackets
-        Params(report, Token);
-        NoSemicolon(report, Token);
+
+        PARAMS;
     }
 
     if (Token->type == TT_COLON)
@@ -516,6 +527,8 @@ void Extension_One_Line_no_DEF(scan_report_t *report, token_t *Token)
     }
     body(report, Token);
 }
+
+// Can get rido fo it by a gloal bool DO ME
 
 void Phase_2(scan_report_t *report, token_t *Token)
 {
@@ -550,23 +563,23 @@ void Phase_2(scan_report_t *report, token_t *Token)
 
 void Fun_Decl(scan_report_t *report, token_t *Token)
 {
-    NoSemicolon(&report, &Token);
+    NoSemicolon(report, Token);
     if (Token->type != TT_IDENTIFIER)
     {
         syntax_error("Missing an identifier of a function");
         DIE(SYNTAX_ERROR);
     }
-    Nothing_Allowed(&report, &Token);
+    Nothing_Allowed(report, Token);
     if (Token->type != TT_BRACKET_OPEN)
     {
         syntax_error("List of parameters required for a function");
         DIE(SYNTAX_ERROR);
     }
-    Params(report, Token);
+
+    PARAMS;
 
     /// OF TYPE
     /// Of type is not forced to exist here
-    NoSemicolon(report, Token);
     if (Token->type != TT_COLON)
     {
     }
@@ -579,17 +592,6 @@ void Fun_Decl(scan_report_t *report, token_t *Token)
         DIE(SYNTAX_ERROR);
     }
     body(&report, &Token);
-}
-
-void Params(scan_report_t *report, token_t *Token)
-{
-    NoSemicolon(report, Token);
-    if (Token->type == TT_IDENTIFIER)
-    {
-        Parameter(report, Token);
-    }
-    else
-        return;
 }
 
 void Parameter(scan_report_t *report, token_t *Token)
@@ -736,10 +738,14 @@ void body_on_line(scan_report_t *report, token_t *Token)
         }
         else
         {
+            /// IDENTIF EXPR REST
+
             // FIX ME
             identif_tail(report, Token);
             // Will be solved
             PSA_rest_first_is_operand(report, Token);
+            /// MATCH OPT
+            match_opt();
         }
     }
     else if (((Token->type == TT_KEYWORD) && (Token->value.keyword == K_VAL || Token->value.keyword == K_VAR)))
@@ -758,6 +764,18 @@ void body_on_line(scan_report_t *report, token_t *Token)
     {
     }
 }
+void identif_tail(scan_report_t *report, token_t *Token)
+{
+    /// CALL PART EXCL
+
+    ////PROBLEM IN HERE WHAT if a;a what shall i call if semicolon and next identifier.
+    /// newline or semicolon means new body non line
+
+    // FIX ME
+    ///
+    dot_func_call_part();
+}
+
 void body_forced(scan_report_t *report, token_t *Token)
 {
     NoSemicolon(report, Token);
@@ -766,7 +784,7 @@ void body_forced(scan_report_t *report, token_t *Token)
     /// fobidden newline
     else if (is_body_on_line(Token) && !REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
     {
-        //new CREATE ME
+        // new CREATE ME
         body_on_line_forced(report, Token);
     }
     else
@@ -807,17 +825,17 @@ void if_forced_else(scan_report_t *report, token_t *Token)
     body_forced(report, Token);
     /// TOken or not? FIX ME
 
-    if(Token->type==TT_DEDENT)
+    if (Token->type == TT_DEDENT)
     {
-        //bylo body normal nesmi byt ;
-        NoSemicolon(report,Token);
+        // bylo body normal nesmi byt ;
+        NoSemicolon(report, Token);
     }
     else
     {
-    
-        All_Allowed(report,Token);
 
-        //FIX ME
+        All_Allowed(report, Token);
+
+        // FIX ME
         /// if body ; else OK
 
         /// IF body /n
@@ -825,16 +843,15 @@ void if_forced_else(scan_report_t *report, token_t *Token)
 
         /// IF body; /n
         /// else NOK
-        if(REPORT_CONTAINS_FLAG(*report,REPORT_NEWLINE_READ|REPORT_SEMICOLON_READ))
+        if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ | REPORT_SEMICOLON_READ))
         {
             syntax_error("After body, of one_line_if_forced_else, semicolon and newline occured");
             DIE(SYNTAX_ERROR);
         }
 
-
         /// if body\n
         /// /n
-        ///else OK
+        /// else OK
     }
 
     /// T else
