@@ -145,14 +145,6 @@ void Extension_One_Line(scan_report_t *report, token_t *Token);
 void Extension_One_Line_no_DEF(scan_report_t *report, token_t *Token);
 
 /**
- * @brief Loop of possible sequences after main function definition
- * @attention never call get_token after this function
- * @param report Report file used for checking the options
- * @param Token A variable to store current token
- */
-void Phase_2(scan_report_t *report, token_t *Token);
-
-/**
  * @brief Represents declaration of a function
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
@@ -233,6 +225,8 @@ void body_forced(scan_report_t *report, token_t *Token);
  */
 void identif_tail(scan_report_t *report, token_t *Token);
 
+bool have_seen_main = false; 
+
 /// definitions
 //-------------------------------------------------------------------------------------------------------//
 
@@ -259,7 +253,7 @@ void NoSemicolon(scan_report_t *report, token_t *Token)
         DIE(SYNTAX_ERROR);
     }
 }
-
+/// Create branhces to track what was the problem and. Then decide what error it was.
 void All_Allowed(scan_report_t *report, token_t *Token)
 {
     *(report) = get_token(Token, OPT_ALL_ALLOWED);
@@ -324,6 +318,13 @@ bool is_body_on_line(token_t *Token)
 void Phase_1(scan_report_t *report, token_t *Token)
 {
     All_Allowed(report, Token);
+    ///Phase2
+    if (have_seen_main &&Token->type == TT_AT_MAIN)
+    {
+        error_report(SEMANTIC_ERROR_INVALID_REDEFINITION, "Too many \"@main\" \n");
+        DIE(SEMANTIC_ERROR_INVALID_REDEFINITION);
+    }
+
     if (Token->value.keyword == K_DEF && Token->type == TT_KEYWORD)
         Fun_Decl(report, Token);
     else if (Token->value.keyword == K_EXTENSION && Token->type == TT_KEYWORD)
@@ -453,8 +454,7 @@ void Extension_Multiple_NL(scan_report_t *report, token_t *Token)
 {
     Extension_One_Line(report, Token);
 
-    // Now it depends on whether Body will end on read token or if i will Have to read it here
-    // FIX ME  //All_Allowed
+    All_Allowed(report,Token);
 
     if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) && !(Token->type == TT_DEDENT))
     {
@@ -475,8 +475,7 @@ void extension_multiple_one_line_SEMI(scan_report_t *report, token_t *Token)
 {
     Extension_One_Line_no_DEF(report, Token);
 
-    // Now it depends on whether Body will end on read token or if i will Have to read it here
-    // FIX ME  //All_Allowed
+    All_Allowed(report,Token);
 
     if (Token->type == TT_KEYWORD && Token->value.keyword == K_DEF)
     {
@@ -528,38 +527,6 @@ void Extension_One_Line_no_DEF(scan_report_t *report, token_t *Token)
     body(report, Token);
 }
 
-// Can get rido fo it by a gloal bool DO ME
-
-void Phase_2(scan_report_t *report, token_t *Token)
-{
-    All_Allowed(report, Token);
-
-    if (Token->type == TT_AT_MAIN)
-    {
-        error_report(SEMANTIC_ERROR_INVALID_REDEFINITION, "Too many \"@main\" \n");
-        DIE(SEMANTIC_ERROR_INVALID_REDEFINITION);
-    }
-
-    if (Token->value.keyword == K_DEF && Token->type == TT_KEYWORD)
-        Fun_Decl(report, Token);
-    else if (Token->value.keyword == K_EXTENSION && Token->type == TT_KEYWORD)
-        Extension(report, Token);
-    else if (Token->value.keyword == K_TYPE && Token->type == TT_KEYWORD)
-        Type(report, Token);
-    else if (Token->value.keyword == K_CASE && Token->type == TT_KEYWORD)
-        Case_Class(report, Token);
-    /// This should hopefully break me out of recursion
-    else if (Token->type == TT_EOF)
-        return;
-
-    else
-    {
-        syntax_error("Not allowed token sequence");
-        DIE(SYNTAX_ERROR);
-    }
-
-    Phase_2(report, Token);
-}
 
 void Fun_Decl(scan_report_t *report, token_t *Token)
 {
@@ -728,7 +695,6 @@ void body_on_line(scan_report_t *report, token_t *Token)
 {
     if (Token->type == TT_IDENTIFIER)
     {
-        // FIX ME NEwline before = is bullshit  FIXED
 
         /// IDENTIF STUFF
         Nothing_Allowed(report, Token);
@@ -740,7 +706,6 @@ void body_on_line(scan_report_t *report, token_t *Token)
         {
             /// IDENTIF EXPR REST
 
-            // FIX ME
             identif_tail(report, Token);
             // Will be solved
             PSA_rest_first_is_operand(report, Token);
@@ -769,7 +734,8 @@ void identif_tail(scan_report_t *report, token_t *Token)
     /// CALL PART EXCL
 
     ////PROBLEM IN HERE WHAT if a;a what shall i call if semicolon and next identifier.
-    /// newline or semicolon means new body non line
+    /// newline or semicolon means new body on line
+    //I Could call new body of something. Depending on where i was called. so some bool should be present maybe
 
     // FIX ME
     ///
@@ -885,7 +851,7 @@ int Analysis()
     NoSemicolon(&report, &Token);
     if (!(dynamic_buffer_strcmp(&Token.value.identifier, "ifj26") && (Token.type == TT_IDENTIFIER)))
     {
-        /// FIX ME I am string in buffer your strcmp not wokring
+        /// CHECK ME
         syntax_error("Missing \"ifj26\"");
         DIE(SYNTAX_ERROR);
     }
@@ -956,9 +922,9 @@ int Analysis()
     }
 
     body(&report, &Token);
-
+    have_seen_main=true;
     /// PHASE2 will be checking wheher there isnt a second Main function
-    Phase_2(&report, &Token);
+    Phase_1(&report, &Token);
 
     if (Token.type == TT_EOF)
     {
