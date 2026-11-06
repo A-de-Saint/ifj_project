@@ -11,6 +11,7 @@
 #include "util.h"
 
 #define syntax_error(message) error_report(SYNTAX_ERROR, message "\n")
+// PARAMS seem OK
 #define PARAMS                            \
     do                                    \
     {                                     \
@@ -26,6 +27,7 @@
     }                                     \
     while (0)
 
+/// This is wrong as well Where is my bracket when no expression appears. FIXED
 #define ARGUMENTS                                                                                         \
     do                                                                                                    \
     {                                                                                                     \
@@ -34,7 +36,28 @@
         {                                                                                                 \
             argument(report, Token);                                                                      \
         }                                                                                                 \
+        else                                                                                              \
+        {                                                                                                 \
+            NoSemicolon(report, Token);                                                                   \
+            if (Token->type != TT_BRACKET_CLOSE)                                                          \
+            {                                                                                             \
+                syntax_error("Missing \")\"");                                                            \
+                DIE(SYNTAX_ERROR);                                                                        \
+            }                                                                                             \
+        }                                                                                                 \
     }                                                                                                     \
+    while (0)
+
+/// I am left with a read token when no Match. FIX ME!!!!!!!
+#define MATCH_OPT                                                           \
+    do                                                                      \
+    {                                                                       \
+        NoSemicolon(report, Token);                                         \
+        if ((Token->type == TT_KEYWORD && Token->value.keyword == K_MATCH)) \
+        {                                                                   \
+            match(report, Token);                                           \
+        }                                                                   \
+    }                                                                       \
     while (0)
 
 /*
@@ -248,6 +271,13 @@ void identif_tail(scan_report_t *report, token_t *Token);
  */
 void argument(scan_report_t *report, token_t *Token);
 
+/**
+ * @brief represents match structure
+ * @param report Report file used for checking the options
+ * @param Token A variable to store current token
+ */
+void match(report, Token);
+
 bool have_seen_main = false;
 /// definitions
 //-------------------------------------------------------------------------------------------------------//
@@ -317,20 +347,13 @@ bool Is_Data_Type(token_t *Token)
         return false;
 }
 /// COmpletely not filled
-//FIX ME
+// FIX ME
 bool is_PSA_no_identif(token_t *Token)
 {
-    if ((Token->type == TT_KEYWORD && (Token->value.keyword == K_INT || Token->value.keyword == K_BOOLEAN ||
-                                       Token->value.keyword == K_DOUBLE || Token->value.keyword == K_STRING)) ||
-        (Token->type == TT_IDENTIFIER))
-        return true;
-    else
-        return false;
 }
-//FIX ME
+// FIX ME
 bool is_standard_expression(token_t *Token)
 {
-
 }
 
 bool is_body_on_line(token_t *Token)
@@ -351,6 +374,8 @@ void Phase_1(scan_report_t *report, token_t *Token)
         error_report(SEMANTIC_ERROR_INVALID_REDEFINITION, "Too many \"@main\" \n");
         DIE(SEMANTIC_ERROR_INVALID_REDEFINITION);
     }
+    if (have_seen_main && Token->type == TT_EOF)
+        return;
 
     if (Token->value.keyword == K_DEF && Token->type == TT_KEYWORD)
         Fun_Decl(report, Token);
@@ -532,7 +557,7 @@ void Extension_One_Line_no_DEF(scan_report_t *report, token_t *Token)
     }
 
     /// No semicolon or nothing allowed??
-    NoSemicolon(&report, &Token);
+    NoSemicolon(report, Token);
     if (Token->type == TT_BRACKET_OPEN)
     {
         // FUN_Brackets
@@ -584,7 +609,7 @@ void Fun_Decl(scan_report_t *report, token_t *Token)
         syntax_error("A \"=\" must follow");
         DIE(SYNTAX_ERROR);
     }
-    body(&report, &Token);
+    body(report, Token);
 }
 
 void Parameter(scan_report_t *report, token_t *Token)
@@ -688,6 +713,8 @@ void argument(scan_report_t *report, token_t *Token)
     }
     else if (Token->type == TT_BRACKET_CLOSE)
     {
+        /// So ARGUMENTS newtoken handling is fine
+        Nothing_Allowed(report, Token);
         return;
     }
     else
@@ -785,7 +812,7 @@ void body_on_line(scan_report_t *report, token_t *Token)
             // Will be solved
             PSA_rest_first_is_operand(report, Token);
             /// MATCH OPT
-            match_opt();
+            MATCH_OPT;
         }
     }
     else if (((Token->type == TT_KEYWORD) && (Token->value.keyword == K_VAL || Token->value.keyword == K_VAR)))
@@ -873,7 +900,7 @@ void if_forced_else(scan_report_t *report, token_t *Token)
     }
 
     body_forced(report, Token);
-    /// TOken or not? FIX ME
+    All_Allowed(report, Token);
 
     if (Token->type == TT_DEDENT)
     {
@@ -883,9 +910,6 @@ void if_forced_else(scan_report_t *report, token_t *Token)
     else
     {
 
-        All_Allowed(report, Token);
-
-        // FIX ME
         /// if body ; else OK
 
         /// IF body /n
@@ -893,6 +917,7 @@ void if_forced_else(scan_report_t *report, token_t *Token)
 
         /// IF body; /n
         /// else NOK
+
         if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ | REPORT_SEMICOLON_READ))
         {
             syntax_error("After body, of one_line_if_forced_else, semicolon and newline occured");
@@ -961,7 +986,7 @@ int Analysis()
         DIE(SEMANTIC_ERROR_UNDEFINED_USAGE);
     }
     NoSemicolon(&report, &Token);
-    if (Token.type != K_DEF)
+    if (!(Token.type == TT_KEYWORD && Token.value.keyword == K_DEF))
     {
         syntax_error("Definition of function required after \"@main\"");
         DIE(SYNTAX_ERROR);
