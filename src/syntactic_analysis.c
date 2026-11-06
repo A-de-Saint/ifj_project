@@ -276,7 +276,14 @@ void argument(scan_report_t *report, token_t *Token);
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void match(report, Token);
+void match(scan_report_t *report, token_t *Token);
+
+/**
+ * @brief function for looping inside of match for infinite amount of cases.
+ * @param report Report file used for checking the options
+ * @param Token A variable to store current token
+ */
+void case_loop(scan_report_t *report, token_t *Token);
 
 bool have_seen_main = false;
 /// definitions
@@ -853,6 +860,112 @@ void identif_tail(scan_report_t *report, token_t *Token)
         if (Token->type == TT_MEMBER_DOT)
             // FIX ME
             dot_func_call_part();
+    }
+}
+
+void match(scan_report_t *report, token_t *Token)
+{
+    NoSemicolon(report, Token);
+    if (Token->type != TT_INDENT)
+    {
+        syntax_error("after match keyword an indentation is required");
+        DIE(SYNTAX_ERROR);
+    }
+    NoSemicolon(report, Token);
+    if (!(Token->type == TT_KEYWORD && Token->value.keyword == K_CASE))
+    {
+        syntax_error("at least one case is required for match");
+        DIE(SYNTAX_ERROR);
+    }
+
+    case_loop(report, Token);
+
+    NoSemicolon(report, Token);
+    if (Token->type != TT_DEDENT)
+    {
+        syntax_error("after match structure an end of indentation is required");
+        DIE(SYNTAX_ERROR);
+    }
+}
+
+void case_loop(scan_report_t *report, token_t *Token)
+{
+    NoSemicolon(report, Token);
+    if (Token->type == TT_UNDERSCORE)
+    {
+        NoSemicolon(report, Token);
+        if (Token->type != TT_CASE_ARROW)
+        {
+            syntax_error("To a case somthing must be assigned by \"=>\"");
+            DIE(SYNTAX_ERROR);
+        }
+
+        expression(report, Token);
+    }
+    else
+    {
+        /// CASE NOt END
+        if ((Token->type == TT_IPS_START))
+        {
+            // FIX ME
+            IPS_string(report, Token);
+        }
+        else if (Token->type == TT_LITERAL)
+        {
+        }
+        else if (Token->type == TT_IDENTIFIER)
+        {
+            /// VAR OF TYPE
+            NoSemicolon(report, Token);
+            if (Token->type == TT_COLON)
+            {
+                NoSemicolon(report, Token);
+                if (!Is_Data_Type(Token))
+                {
+                    syntax_error("Datatype expected");
+                    DIE(SYNTAX_ERROR);
+                }
+            }
+            else
+            {
+                // FIX ME
+                /// CUSTOM TYPE
+                if (Token->type != TT_BRACKET_OPEN)
+                {
+                    syntax_error("Missing \"(\"");
+                    DIE(SYNTAX_ERROR);
+                }
+                // FIX ME  guts will be messy probably macro as arguments and params
+                guts();
+            }
+        }
+        else
+        {
+            syntax_error("unallowed token sequence");
+            DIE(SYNTAX_ERROR);
+        }
+
+        // FIX ME
+        guard(report, Token);
+
+        // I might be broken at some point after implementation of guts
+        NoSemicolon(report, Token);
+
+        if (Token->type != TT_CASE_ARROW)
+        {
+            syntax_error("To a case somthing must be assigned by \"=>\"");
+            DIE(SYNTAX_ERROR);
+        }
+
+        expression(report, Token);
+
+        NoSemicolon(report, Token);
+        if (!(Token->type == TT_KEYWORD && Token->value.keyword == K_CASE))
+        {
+            syntax_error("next \"case\" was required, maybe missing the _ case");
+            DIE(SYNTAX_ERROR);
+        }
+        case_loop(report, Token);
     }
 }
 
