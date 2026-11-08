@@ -285,6 +285,13 @@ void match(scan_report_t *report, token_t *Token);
  */
 void case_loop(scan_report_t *report, token_t *Token);
 
+/**
+ * @brief Insides of for
+ * @param report Report file used for checking the options
+ * @param Token A variable to store current token
+ */
+void from_forto_until_guard(scan_report_t *report, token_t *Token);
+
 bool have_seen_main = false;
 /// definitions
 //-------------------------------------------------------------------------------------------------------//
@@ -824,20 +831,81 @@ void body_on_line(scan_report_t *report, token_t *Token)
     }
     else if (((Token->type == TT_KEYWORD) && (Token->value.keyword == K_VAL || Token->value.keyword == K_VAR)))
     {
+        /// VAR DECL
+        if(Token->type!=TT_IDENTIFIER)
+        {
+            syntax_error("an identifier required");
+            DIE(SYNTAX_ERROR);
+        }
+        
+        ///OF TYPE
+        NoSemicolon(report,Token);
+        if (Token->type!=TT_COLON)
+        {
+
+        }
+        else
+            Of_Type(report,Token);
+
+        ///VAR ASSIGN
+        if (Token->type!=TT_ASSIGNMENT)
+        {
+            syntax_error("Missing \"=\"");
+            DIE(SYNTAX_ERROR);
+        }
+        expression(report,Token);
     }
     else if ((Token->type == TT_KEYWORD && Token->value.keyword == K_FOR))
     {
+        /// FOR
+        //CAN I ALLOW SEMICOLON HERE? CHECK ME
+        NoSemicolon(report,Token);
+        if (Token->type==TT_INDENT)
+        {
+            ///FOR FREE
+            if (Token->type!=TT_IDENTIFIER)
+            {
+                syntax_error("an identifier required");
+                DIE(SYNTAX_ERROR);
+            }
+            from_forto_until_guard(report,Token);
+
+        }
+        else
+        {
+            ///FOR ON LINE
+                ///FROM
+                if (Token->type!=TT_IDENTIFIER)
+                {
+                    syntax_error("an identifier required");
+                    DIE(SYNTAX_ERROR);
+                }
+                from_forto_until_guard(report,Token);
+
+
+        }
+
     }
     else if ((Token->type == TT_KEYWORD && Token->value.keyword == K_WHILE))
     {
+        ///
     }
     else if (Token->type == TT_KEYWORD && Token->value.keyword == K_IF)
     {
+        ///
     }
     else if (is_PSA_no_identif(Token))
     {
+        ///
     }
 }
+
+
+void from_forto_until_guard(scan_report_t*report,token_t*Token)
+{
+    //FIX ME
+}
+
 void identif_tail(scan_report_t *report, token_t *Token)
 {
 
@@ -855,13 +923,21 @@ void identif_tail(scan_report_t *report, token_t *Token)
         if (Token->type == TT_BRACKET_OPEN)
         {
             /// So arguments can be empty
-            ARGUMENTS; // make that makro
+            ARGUMENTS; 
         }
         if (Token->type == TT_MEMBER_DOT)
-            // FIX ME
-            dot_func_call_part();
+        { 
+            /// dot_func_call_part
+            if (Token->type!=TT_IDENTIFIER)
+            {
+                syntax_error("After \".\" an identifier is required");
+                DIE(SYNTAX_ERROR);
+            }
+            identif_tail(report,Token);
+        }
     }
 }
+
 
 void match(scan_report_t *report, token_t *Token)
 {
@@ -893,6 +969,7 @@ void case_loop(scan_report_t *report, token_t *Token)
     NoSemicolon(report, Token);
     if (Token->type == TT_UNDERSCORE)
     {
+        /// CASE END
         NoSemicolon(report, Token);
         if (Token->type != TT_CASE_ARROW)
         {
@@ -904,7 +981,7 @@ void case_loop(scan_report_t *report, token_t *Token)
     }
     else
     {
-        /// CASE NOt END
+        /// CASE NOT END
         if ((Token->type == TT_IPS_START))
         {
             // FIX ME
@@ -928,7 +1005,6 @@ void case_loop(scan_report_t *report, token_t *Token)
             }
             else
             {
-                // FIX ME
                 /// CUSTOM TYPE
                 if (Token->type != TT_BRACKET_OPEN)
                 {
@@ -936,6 +1012,7 @@ void case_loop(scan_report_t *report, token_t *Token)
                     DIE(SYNTAX_ERROR);
                 }
                 // FIX ME  guts will be messy probably macro as arguments and params
+                //Dont forget ending bracket
                 guts();
             }
         }
@@ -973,11 +1050,12 @@ void body_forced(scan_report_t *report, token_t *Token)
 {
     NoSemicolon(report, Token);
     if (Token->type == TT_INDENT)
+        ///SHOULDN IT BE BODY NORMAL ?  .NOPE Dangling else is only problem for one line stuff
         body_normal(report, Token);
     /// fobidden newline
     else if (is_body_on_line(Token) && !REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
     {
-        // new CREATE ME
+        // new FIX ME
         body_on_line_forced(report, Token);
     }
     else
