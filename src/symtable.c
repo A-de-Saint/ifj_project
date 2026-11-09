@@ -6,6 +6,7 @@
  */
 
 #include "symtable.h"
+#include <stdint.h>
 
 /* -----------------------ENCAPSULATED FUNCTIONS--------------------- */
 
@@ -25,13 +26,18 @@ struct symtable {
  * @param key given key to be hashed
  * @return size_t hash for the key
  *
- * @todo Also add the chosen hash function kind to the documentation
+ * @note This hash function is based on the sdbm hash function and its example I found on the internet
+ * @see http://www.cse.yorku.ca/~oz/hash.html
+ *
  */
 size_t symtable_hash_function(symtable_key_t key)
 {
-    // TODO
-    (void)key;
-    return 0;
+    uint32_t hash = 0;
+    unsigned char c;
+    while ((c = *key++) != '\0')
+        hash = c + (hash << 6) + (hash << 16) - hash;
+
+    return hash;
 }
 
 /**
@@ -89,7 +95,7 @@ symtable_element_t *symtable_find(symtable_t symtable, symtable_key_t key)
     return NULL;
 }
 
-symtable_element_t *symtable_lookup_add(symtable_t symtable, symtable_key_t key)
+symtable_element_t *symtable_lookup_add(symtable_t *symtable, symtable_key_t key)
 {
     // TODO
     (void)symtable;
