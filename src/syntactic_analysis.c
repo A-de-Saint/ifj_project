@@ -309,6 +309,15 @@ void while_function(scan_report_t *report, token_t *Token);
  */
 void IPS_string(scan_report_t *report,token_t *Token);
 
+/**
+ * @brief Body with only if forced else available. Solves dangling else problems
+ * @attention expects a Token
+ * @param report Report file used for checking the options
+ * @param Token A variable to store current token
+ * @todo merge with body on line.
+ */
+void body_on_line_forced(scan_report_t *report,token_t *Token);
+
 bool have_seen_main      = false;
 bool in_on_line_function = false;
 /// definitions
@@ -829,7 +838,6 @@ void body_on_line(scan_report_t *report, token_t *Token)
 {
     if (Token->type == TT_IDENTIFIER)
     {
-
         /// IDENTIF STUFF
         Nothing_Allowed(report, Token);
         if (Token->type == TT_ASSIGNMENT)
@@ -839,7 +847,6 @@ void body_on_line(scan_report_t *report, token_t *Token)
         else
         {
             /// IDENTIF EXPR REST
-
             identif_tail(report, Token);
             // Will be solved
             PSA_rest_first_is_operand(report, Token);
@@ -916,6 +923,95 @@ void body_on_line(scan_report_t *report, token_t *Token)
         /// ELSE
         //Sensing a problem incoming
         //FIX ME
+
+    }
+    else if (is_PSA_no_identif(Token))
+    {
+        ///
+    }
+}
+
+void body_on_line_forced(scan_report_t *report,token_t *Token)
+{
+    if (Token->type == TT_IDENTIFIER)
+    {
+        /// IDENTIF STUFF
+        Nothing_Allowed(report, Token);
+        if (Token->type == TT_ASSIGNMENT)
+        {
+            expression(report, Token);
+        }
+        else
+        {
+            /// IDENTIF EXPR REST
+
+            identif_tail(report, Token);
+            // Will be solved
+            PSA_rest_first_is_operand(report, Token);
+            /// MATCH OPT
+            MATCH_OPT;
+        }
+    }
+    else if (((Token->type == TT_KEYWORD) && (Token->value.keyword == K_VAL || Token->value.keyword == K_VAR)))
+    {
+        /// VAR DECL
+        if (Token->type != TT_IDENTIFIER)
+        {
+            syntax_error("an identifier required");
+            DIE(SYNTAX_ERROR);
+        }
+
+        /// OF TYPE
+        NoSemicolon(report, Token);
+        if (Token->type != TT_COLON)
+        {
+        }
+        else
+            Of_Type(report, Token);
+
+        /// VAR ASSIGN
+        if (Token->type != TT_ASSIGNMENT)
+        {
+            syntax_error("Missing \"=\"");
+            DIE(SYNTAX_ERROR);
+        }
+        expression(report, Token);
+    }
+    else if ((Token->type == TT_KEYWORD && Token->value.keyword == K_FOR))
+    {
+        /// FOR
+        // CAN I ALLOW SEMICOLON HERE? CHECK ME
+        NoSemicolon(report, Token);
+        if (Token->type == TT_INDENT)
+        {
+            /// FOR FREE
+            for_function(report, Token);
+        }
+        else if (!REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
+        {
+            /// FOR ON LINE
+            in_on_line_function = true;
+            for_function(report, Token);
+        }
+        else
+        {
+            syntax_error("Without indentation newline is forbiden, here");
+            DIE(SYNTAX_ERROR);
+        }
+        body_forced(report, Token);
+    }
+    else if ((Token->type == TT_KEYWORD && Token->value.keyword == K_WHILE))
+    {
+        /// WHILE forced
+        while_function(report,Token);
+        body_forced(report,Token);
+
+    }
+    else if (Token->type == TT_KEYWORD && Token->value.keyword == K_IF)
+    {
+        /// IF forced else
+        if_forced_else(report,Token);
+
 
     }
     else if (is_PSA_no_identif(Token))
@@ -1205,6 +1301,7 @@ void body_forced(scan_report_t *report, token_t *Token)
         DIE(SYNTAX_ERROR);
     }
 }
+
 void expression(scan_report_t *report, token_t *Token)
 {
     /// Msight be a little issue when in for there would be expression And on newline; CHECK ME
@@ -1315,11 +1412,8 @@ void IPS_string(scan_report_t*report,token_t* Token)
         DIE(SYNTAX_ERROR);
     }
     
-
-
-
-
 }
+
 int Analysis()
 {
     /// Incializations of scanner and TOKEN
@@ -1327,7 +1421,7 @@ int Analysis()
     {
         error_report(INTERNAL_ERROR, "Allocation of scanner failed\n");
         /// Can be rewritten to return 1;
-        exit(EXIT_FAILURE);
+        exit(INTERNAL_ERROR);
     }
     token_t Token;
     scan_report_t report;
