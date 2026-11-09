@@ -287,12 +287,14 @@ void case_loop(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Insides of for
+ * @attention Expects a token, Body(rep, TOk) is required after this function
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void from_forto_until_guard(scan_report_t *report, token_t *Token);
+void for_function(scan_report_t *report, token_t *Token);
 
-bool have_seen_main = false;
+bool have_seen_main      = false;
+bool in_on_line_function = false;
 /// definitions
 //-------------------------------------------------------------------------------------------------------//
 
@@ -305,7 +307,7 @@ void DIE(error_code_t A)
 
 void NoSemicolon(scan_report_t *report, token_t *Token)
 {
-    *(report) = get_token(Token, OPT_NEWLINE_FORBIDDEN | OPT_SEMICOLON_FORBIDDEN);
+    *(report) = get_token(Token, OPT_NEWLINE_ALLOWED | OPT_SEMICOLON_FORBIDDEN);
     if (!REPORT_IS_OK(*report))
     {
         /// FIX ME
@@ -832,59 +834,50 @@ void body_on_line(scan_report_t *report, token_t *Token)
     else if (((Token->type == TT_KEYWORD) && (Token->value.keyword == K_VAL || Token->value.keyword == K_VAR)))
     {
         /// VAR DECL
-        if(Token->type!=TT_IDENTIFIER)
+        if (Token->type != TT_IDENTIFIER)
         {
             syntax_error("an identifier required");
             DIE(SYNTAX_ERROR);
         }
-        
-        ///OF TYPE
-        NoSemicolon(report,Token);
-        if (Token->type!=TT_COLON)
-        {
 
+        /// OF TYPE
+        NoSemicolon(report, Token);
+        if (Token->type != TT_COLON)
+        {
         }
         else
-            Of_Type(report,Token);
+            Of_Type(report, Token);
 
-        ///VAR ASSIGN
-        if (Token->type!=TT_ASSIGNMENT)
+        /// VAR ASSIGN
+        if (Token->type != TT_ASSIGNMENT)
         {
             syntax_error("Missing \"=\"");
             DIE(SYNTAX_ERROR);
         }
-        expression(report,Token);
+        expression(report, Token);
     }
     else if ((Token->type == TT_KEYWORD && Token->value.keyword == K_FOR))
     {
         /// FOR
-        //CAN I ALLOW SEMICOLON HERE? CHECK ME
-        NoSemicolon(report,Token);
-        if (Token->type==TT_INDENT)
+        // CAN I ALLOW SEMICOLON HERE? CHECK ME
+        NoSemicolon(report, Token);
+        if (Token->type == TT_INDENT)
         {
-            ///FOR FREE
-            if (Token->type!=TT_IDENTIFIER)
-            {
-                syntax_error("an identifier required");
-                DIE(SYNTAX_ERROR);
-            }
-            from_forto_until_guard(report,Token);
-
+            /// FOR FREE
+            for_function(report, Token);
+        }
+        else if (!REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
+        {
+            /// FOR ON LINE
+            in_on_line_function = true;
+            for_function(report, Token);
         }
         else
         {
-            ///FOR ON LINE
-                ///FROM
-                if (Token->type!=TT_IDENTIFIER)
-                {
-                    syntax_error("an identifier required");
-                    DIE(SYNTAX_ERROR);
-                }
-                from_forto_until_guard(report,Token);
-
-
+            syntax_error("Without indentation newline is forbiden, here");
+            DIE(SYNTAX_ERROR);
         }
-
+        body(report, Token);
     }
     else if ((Token->type == TT_KEYWORD && Token->value.keyword == K_WHILE))
     {
@@ -900,10 +893,107 @@ void body_on_line(scan_report_t *report, token_t *Token)
     }
 }
 
-
-void from_forto_until_guard(scan_report_t*report,token_t*Token)
+void for_function(scan_report_t *report, token_t *Token)
 {
-    //FIX ME
+    /// FROM
+    if (Token->type != TT_IDENTIFIER)
+    {
+        syntax_error("an identifier required");
+        DIE(SYNTAX_ERROR);
+    }
+
+    NoSemicolon(report, Token);
+    // TT FOR ARROW
+    if (Token->type != TT_FOR_ARROW)
+    {
+        syntax_error("\"->\" is required after identifier in for header ");
+        DIE(SYNTAX_ERROR);
+    }
+    expression(report, Token);
+    /// Ignoring trailing operator (THIS MF NEEDS INDENT!) and other stuff, FIX ME perhaps
+
+    NoSemicolon(report, Token);
+    if (Token->type == TT_FOR_TO)
+    {
+        expression(report, Token);
+        NoSemicolon(report, Token);
+        if (Token->type == TT_FOR_BY)
+        {
+
+            /// BY part
+            expression(report, Token);
+            NoSemicolon(report, Token);
+        }
+    }
+    else if (Token->type == TT_FOR_UNTIL)
+    {
+        expression(report, Token);
+        NoSemicolon(report, Token);
+    }
+    else
+    {
+        syntax_error("Unallowed token sequence");
+        DIE(SYNTAX_ERROR);
+    }
+
+    if (Token->type == TT_DEDENT && !in_on_line_function)
+    {
+        // DO
+        NoSemicolon(report, Token);
+        if (!(Token->type == TT_KEYWORD && Token->value.keyword == K_DO))
+        {
+            syntax_error("missing \"do\"");
+            DIE(SYNTAX_ERROR);
+        }
+    }
+    else if (Token->type == TT_KEYWORD && Token->value.keyword == K_IF)
+    {
+        /// Handles problem of if on newline being counted as new command
+        /// GUARDS
+        if (in_on_line_function && REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
+        {
+            syntax_error("Before guard-if can not be newline, or missing \"do\"");
+            DIE(SYNTAX_ERROR);
+        }
+        else if (in_on_line_function)
+        {
+            /// GUARD1 No newline allowed
+            while (Token->type == TT_KEYWORD && Token->value.keyword == K_IF &&
+                   !REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
+            {
+                expression(report, Token);
+                NoSemicolon(report, Token);
+            }
+
+            if (!(Token->type == TT_KEYWORD && Token->value.keyword == K_DO))
+            {
+                syntax_error("missing \"do\"");
+                DIE(SYNTAX_ERROR);
+            }
+            in_on_line_function = false;
+        }
+        else
+        {
+            /// GUARD2
+            while (Token->type == TT_KEYWORD && Token->value.keyword == K_IF)
+            {
+                expression(report, Token);
+                NoSemicolon(report, Token);
+            }
+        }
+    }
+    else if (Token->type == TT_KEYWORD && Token->value.keyword == K_DO && in_on_line_function)
+    {
+        // DO
+
+        in_on_line_function = false;
+    }
+    else
+    {
+        syntax_error("Dedent missed or an unallowed dedent");
+        DIE(SYNTAX_ERROR);
+    }
+    /// Body is being called by the Function calling for , because they know which body to use.
 }
 
 void identif_tail(scan_report_t *report, token_t *Token)
@@ -923,21 +1013,20 @@ void identif_tail(scan_report_t *report, token_t *Token)
         if (Token->type == TT_BRACKET_OPEN)
         {
             /// So arguments can be empty
-            ARGUMENTS; 
+            ARGUMENTS;
         }
         if (Token->type == TT_MEMBER_DOT)
-        { 
+        {
             /// dot_func_call_part
-            if (Token->type!=TT_IDENTIFIER)
+            if (Token->type != TT_IDENTIFIER)
             {
                 syntax_error("After \".\" an identifier is required");
                 DIE(SYNTAX_ERROR);
             }
-            identif_tail(report,Token);
+            identif_tail(report, Token);
         }
     }
 }
-
 
 void match(scan_report_t *report, token_t *Token)
 {
@@ -1012,7 +1101,7 @@ void case_loop(scan_report_t *report, token_t *Token)
                     DIE(SYNTAX_ERROR);
                 }
                 // FIX ME  guts will be messy probably macro as arguments and params
-                //Dont forget ending bracket
+                // Dont forget ending bracket
                 guts();
             }
         }
@@ -1050,7 +1139,7 @@ void body_forced(scan_report_t *report, token_t *Token)
 {
     NoSemicolon(report, Token);
     if (Token->type == TT_INDENT)
-        ///SHOULDN IT BE BODY NORMAL ?  .NOPE Dangling else is only problem for one line stuff
+        /// SHOULDN IT BE BODY NORMAL ?  .NOPE Dangling else is only problem for one line stuff
         body_normal(report, Token);
     /// fobidden newline
     else if (is_body_on_line(Token) && !REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
@@ -1066,6 +1155,7 @@ void body_forced(scan_report_t *report, token_t *Token)
 }
 void expression(scan_report_t *report, token_t *Token)
 {
+    /// Msight be a little issue when in for there would be expression And on newline; CHECK ME
     NoSemicolon(report, Token);
 
     if (Token->type == TT_KEYWORD && Token->value.keyword == K_IF)
