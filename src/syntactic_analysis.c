@@ -293,6 +293,21 @@ void case_loop(scan_report_t *report, token_t *Token);
  */
 void for_function(scan_report_t *report, token_t *Token);
 
+/**
+ * @brief WHILE
+ * @attention Body(rep, TOk) is required after this function
+ * @param report Report file used for checking the options
+ * @param Token A variable to store current token
+ */
+void while_function(scan_report_t *report, token_t *Token);
+
+/**
+ * @brief Interpolated string from extension INTERPOLATEDS
+ * @param report Report file used for checking the options
+ * @param Token A variable to store current token
+ */
+void IPS_string(scan_report_t *report,token_t *Token);
+
 bool have_seen_main      = false;
 bool in_on_line_function = false;
 /// definitions
@@ -881,11 +896,26 @@ void body_on_line(scan_report_t *report, token_t *Token)
     }
     else if ((Token->type == TT_KEYWORD && Token->value.keyword == K_WHILE))
     {
-        ///
+        /// WHILE
+        while_function(report,Token);
+        body(report,Token);
+
     }
     else if (Token->type == TT_KEYWORD && Token->value.keyword == K_IF)
     {
-        ///
+        /// IF
+        expression(report,Token);
+        NoSemicolon(report,Token);
+        if (!(Token->type==TT_KEYWORD && Token->value.keyword==K_THEN))
+        {
+            syntax_error("missing \"then\"");
+            DIE(SYNTAX_ERROR);
+        }
+        body_forced(report,Token);
+        /// ELSE
+        //Sensing a problem incoming
+        //FIX ME
+
     }
     else if (is_PSA_no_identif(Token))
     {
@@ -996,6 +1026,16 @@ void for_function(scan_report_t *report, token_t *Token)
     /// Body is being called by the Function calling for , because they know which body to use.
 }
 
+void while_function(scan_report_t*report,token_t*Token)
+{
+    expression(report,Token);
+    NoSemicolon(report,Token);
+    if (!(Token->type==TT_KEYWORD && Token->value.keyword==K_DO))
+    {
+        syntax_error("missing \"do\"");
+        DIE(SYNTAX_ERROR);
+    }
+}
 void identif_tail(scan_report_t *report, token_t *Token)
 {
 
@@ -1073,7 +1113,6 @@ void case_loop(scan_report_t *report, token_t *Token)
         /// CASE NOT END
         if ((Token->type == TT_IPS_START))
         {
-            // FIX ME
             IPS_string(report, Token);
         }
         else if (Token->type == TT_LITERAL)
@@ -1111,8 +1150,19 @@ void case_loop(scan_report_t *report, token_t *Token)
             DIE(SYNTAX_ERROR);
         }
 
-        // FIX ME
-        guard(report, Token);
+        /// GUARD No newline allowed
+        while (Token->type == TT_KEYWORD && Token->value.keyword == K_IF &&
+                !REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
+        {
+            expression(report, Token);
+            NoSemicolon(report, Token);
+        }
+        ///possible cancelation point CHECK ME
+        if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) && Token->type == TT_KEYWORD && Token->value.keyword == K_IF)
+        {
+            syntax_error("Wrong newline usage");
+            DIE(SYNTAX_ERROR);
+        }
 
         // I might be broken at some point after implementation of guts
         NoSemicolon(report, Token);
@@ -1219,6 +1269,10 @@ void if_forced_else(scan_report_t *report, token_t *Token)
     body_forced(report, Token);
 }
 
+void IPS_string(scan_report_t*report,token_t* Token)
+{
+    //FIX ME
+}
 int Analysis()
 {
     /// Incializations of scanner and TOKEN
