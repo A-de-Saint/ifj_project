@@ -55,8 +55,10 @@
         NoSemicolon(report, Token);                                         \
         if ((Token->type == TT_KEYWORD && Token->value.keyword == K_MATCH)) \
         {                                                                   \
-            match(report, Token);                                           \
-        }                                                                   \
+            match(report, Token);    \
+            NoSemicolon(report,Token);                                       \
+        }  \
+        hanging_token=true;                                                                 \
     }                                                                       \
     while (0)
 
@@ -309,17 +311,14 @@ void while_function(scan_report_t *report, token_t *Token);
  */
 void IPS_string(scan_report_t *report,token_t *Token);
 
-/**
- * @brief Body with only if forced else available. Solves dangling else problems
- * @attention expects a Token
- * @param report Report file used for checking the options
- * @param Token A variable to store current token
- * @todo merge with body on line.
- */
-void body_on_line_forced(scan_report_t *report,token_t *Token);
-
 bool have_seen_main      = false;
 bool in_on_line_function = false;
+
+/// FIX ME I need to be inside of body on line functions somehow used.
+bool hanging_token =false;
+
+//MAKE ME ADD ME FIX ME
+bool forced_body = false;
 /// definitions
 //-------------------------------------------------------------------------------------------------------//
 
@@ -335,13 +334,15 @@ void NoSemicolon(scan_report_t *report, token_t *Token)
     *(report) = get_token(Token, OPT_NEWLINE_ALLOWED | OPT_SEMICOLON_FORBIDDEN);
     if (!REPORT_IS_OK(*report))
     {
-        /// FIX ME
-        error_report(LEXICAL_ERROR, "Wrong character Or whatsoewver\n");
-        DIE(LEXICAL_ERROR);
+        if (REPORT_CONTAINS_FLAG(*report,REPORT_ALLOC_FAIL))
+        {
+            DIE(INTERNAL_ERROR);
+        }
+        else
+            DIE(LEXICAL_ERROR);
     }
     if (REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
     {
-        syntax_error(" semicolon was read where it shouldnt be");
         DIE(SYNTAX_ERROR);
     }
 }
@@ -349,11 +350,15 @@ void NoSemicolon(scan_report_t *report, token_t *Token)
 void All_Allowed(scan_report_t *report, token_t *Token)
 {
     *(report) = get_token(Token, OPT_ALL_ALLOWED);
+
     if (!REPORT_IS_OK(*report))
     {
-        /// FIX ME
-        error_report(LEXICAL_ERROR, "Wrong character Or whatsoewver\n");
-        DIE(LEXICAL_ERROR);
+        if (REPORT_CONTAINS_FLAG(*report,REPORT_ALLOC_FAIL))
+        {
+            DIE(INTERNAL_ERROR);
+        }
+        else
+            DIE(LEXICAL_ERROR);
     }
 }
 
@@ -362,18 +367,19 @@ void Nothing_Allowed(scan_report_t *report, token_t *Token)
     *(report) = get_token(Token, OPT_NEWLINE_FORBIDDEN | OPT_SEMICOLON_FORBIDDEN);
     if (!REPORT_IS_OK(*report))
     {
-        /// FIX Me
-        error_report(LEXICAL_ERROR, "Wrong character Or whatsoewver\n");
-        DIE(LEXICAL_ERROR);
+        if (REPORT_CONTAINS_FLAG(*report,REPORT_ALLOC_FAIL))
+        {
+            DIE(INTERNAL_ERROR);
+        }
+        else
+            DIE(LEXICAL_ERROR);
     }
     if (REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
     {
-        syntax_error("A semicolon was read, where it shouldnt be");
         DIE(SYNTAX_ERROR);
     }
     if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
     {
-        syntax_error("A newline was read, where it shouldnt be");
         DIE(SYNTAX_ERROR);
     }
 }
@@ -834,6 +840,26 @@ void body_normal(scan_report_t *report, token_t *Token)
     }
 }
 
+void body_forced(scan_report_t *report, token_t *Token)
+{
+    NoSemicolon(report, Token);
+    if (Token->type == TT_INDENT)
+        /// SHOULDN IT BE BODY NORMAL ?  .NOPE Dangling else is only problem for one line stuff
+        body_normal(report, Token);
+    /// fobidden newline
+    else if (is_body_on_line(Token) && !REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
+    {
+        forced_body = true;
+        body_on_line(report, Token);
+    }
+    else
+    {
+        syntax_error("Unsupported token sequence or an unallowed newline was read");
+        DIE(SYNTAX_ERROR);
+    }
+}
+
+//WHEN SHOULD the bool turn false. FIX ME
 void body_on_line(scan_report_t *report, token_t *Token)
 {
     if (Token->type == TT_IDENTIFIER)
@@ -900,119 +926,56 @@ void body_on_line(scan_report_t *report, token_t *Token)
             syntax_error("Without indentation newline is forbiden, here");
             DIE(SYNTAX_ERROR);
         }
-        body(report, Token);
+        ///FORCED BODY
+        if (forced_body)
+        {
+            body_forced(report,Token);
+        }
+        else
+            body(report, Token);
     }
     else if ((Token->type == TT_KEYWORD && Token->value.keyword == K_WHILE))
     {
         /// WHILE
         while_function(report,Token);
-        body(report,Token);
+                ///FORCED BODY
+        if (forced_body)
+        {
+            body_forced(report,Token);
+        }
+        else
+            body(report,Token);
 
     }
     else if (Token->type == TT_KEYWORD && Token->value.keyword == K_IF)
-    {
-        /// IF
-        expression(report,Token);
-        NoSemicolon(report,Token);
-        if (!(Token->type==TT_KEYWORD && Token->value.keyword==K_THEN))
+    {   
+        if (forced_body)
         {
-            syntax_error("missing \"then\"");
-            DIE(SYNTAX_ERROR);
-        }
-        body_forced(report,Token);
-        /// ELSE
-        //Sensing a problem incoming
-        //FIX ME
+            if_forced_else(report,Token);
 
-    }
-    else if (is_PSA_no_identif(Token))
-    {
-        ///
-    }
-}
-
-void body_on_line_forced(scan_report_t *report,token_t *Token)
-{
-    if (Token->type == TT_IDENTIFIER)
-    {
-        /// IDENTIF STUFF
-        Nothing_Allowed(report, Token);
-        if (Token->type == TT_ASSIGNMENT)
-        {
-            expression(report, Token);
         }
         else
         {
-            /// IDENTIF EXPR REST
-
-            identif_tail(report, Token);
-            // Will be solved
-            PSA_rest_first_is_operand(report, Token);
-            /// MATCH OPT
-            MATCH_OPT;
+            /// IF
+            expression(report,Token);
+            NoSemicolon(report,Token);
+            if (!(Token->type==TT_KEYWORD && Token->value.keyword==K_THEN))
+            {
+                syntax_error("missing \"then\"");
+                DIE(SYNTAX_ERROR);
+            }
+            body_forced(report,Token);
+            /// ELSE
+            //Sensing a problem incoming
+            NoSemicolon(report,Token);
+            if (!(Token->type==TT_KEYWORD &&Token->value.keyword==K_ELSE))
+            {
+                //FIX ME
+                hanging_token=true;
+                return;
+            }
+            body(report,Token);
         }
-    }
-    else if (((Token->type == TT_KEYWORD) && (Token->value.keyword == K_VAL || Token->value.keyword == K_VAR)))
-    {
-        /// VAR DECL
-        if (Token->type != TT_IDENTIFIER)
-        {
-            syntax_error("an identifier required");
-            DIE(SYNTAX_ERROR);
-        }
-
-        /// OF TYPE
-        NoSemicolon(report, Token);
-        if (Token->type != TT_COLON)
-        {
-        }
-        else
-            Of_Type(report, Token);
-
-        /// VAR ASSIGN
-        if (Token->type != TT_ASSIGNMENT)
-        {
-            syntax_error("Missing \"=\"");
-            DIE(SYNTAX_ERROR);
-        }
-        expression(report, Token);
-    }
-    else if ((Token->type == TT_KEYWORD && Token->value.keyword == K_FOR))
-    {
-        /// FOR
-        // CAN I ALLOW SEMICOLON HERE? CHECK ME
-        NoSemicolon(report, Token);
-        if (Token->type == TT_INDENT)
-        {
-            /// FOR FREE
-            for_function(report, Token);
-        }
-        else if (!REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
-        {
-            /// FOR ON LINE
-            in_on_line_function = true;
-            for_function(report, Token);
-        }
-        else
-        {
-            syntax_error("Without indentation newline is forbiden, here");
-            DIE(SYNTAX_ERROR);
-        }
-        body_forced(report, Token);
-    }
-    else if ((Token->type == TT_KEYWORD && Token->value.keyword == K_WHILE))
-    {
-        /// WHILE forced
-        while_function(report,Token);
-        body_forced(report,Token);
-
-    }
-    else if (Token->type == TT_KEYWORD && Token->value.keyword == K_IF)
-    {
-        /// IF forced else
-        if_forced_else(report,Token);
-
-
     }
     else if (is_PSA_no_identif(Token))
     {
@@ -1112,7 +1075,6 @@ void for_function(scan_report_t *report, token_t *Token)
     else if (Token->type == TT_KEYWORD && Token->value.keyword == K_DO && in_on_line_function)
     {
         // DO
-
         in_on_line_function = false;
     }
     else
@@ -1135,7 +1097,6 @@ void while_function(scan_report_t*report,token_t*Token)
 }
 void identif_tail(scan_report_t *report, token_t *Token)
 {
-
     /// CALL PART EXCL
     All_Allowed(report, Token);
     if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) || REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
@@ -1280,25 +1241,6 @@ void case_loop(scan_report_t *report, token_t *Token)
             DIE(SYNTAX_ERROR);
         }
         case_loop(report, Token);
-    }
-}
-
-void body_forced(scan_report_t *report, token_t *Token)
-{
-    NoSemicolon(report, Token);
-    if (Token->type == TT_INDENT)
-        /// SHOULDN IT BE BODY NORMAL ?  .NOPE Dangling else is only problem for one line stuff
-        body_normal(report, Token);
-    /// fobidden newline
-    else if (is_body_on_line(Token) && !REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
-    {
-        // new FIX ME
-        body_on_line_forced(report, Token);
-    }
-    else
-    {
-        syntax_error("Unsupported token sequence or an unallowed newline was read");
-        DIE(SYNTAX_ERROR);
     }
 }
 
