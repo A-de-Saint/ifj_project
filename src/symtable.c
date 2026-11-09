@@ -227,16 +227,42 @@ symtable_element_t *symtable_lookup_add(symtable_t *symtable, symtable_key_t key
 
 bool symtable_remove_key(symtable_t symtable, symtable_key_t key)
 {
-    // TODO
-    (void)symtable;
-    (void)key;
+    if (!symtable || !key)
+        return false;
+
+    size_t idx = symtable_hash_index(symtable, key);
+
+    struct symtable_slot *slot = &symtable->data[idx];
+
+    while (slot->previously_occupied)
+    {
+        if (slot->data.key != NULL)
+        {
+            // if found, free
+            if (strcmp(slot->data.key, key) == 0)
+            {
+                free((void *)slot->data.key); // void * retype needed for discarding const
+                slot->data.key = NULL;
+                return true;
+            }
+        }
+    }
+
+    // nothing found in this case
     return false;
 }
 
 void symtable_free(symtable_t symtable)
 {
-    // TODO
-    (void)symtable;
+    // need to free all elements inside
+    for (size_t i = 0; i < symtable->bucket_count; i++)
+    {
+        if (symtable->data[i].data.key != NULL)
+            free((void *)symtable->data[i].data.key); // void * retype needed for discarding const
+    }
+
+    // free the symtable itself
+    free(symtable);
 }
 
 /* ------------------------------------------------------------------ */
