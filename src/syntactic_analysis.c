@@ -38,7 +38,6 @@
         }                                                                                                 \
         else                                                                                              \
         {                                                                                                 \
-            NoSemicolon(report, Token);                                                                   \
             if (Token->type != TT_BRACKET_CLOSE)                                                          \
             {                                                                                             \
                 syntax_error("Missing \")\"");                                                            \
@@ -48,7 +47,7 @@
     }                                                                                                     \
     while (0)
 
-/// I am left with a read token when no Match. FIX ME!!!!!!!
+/// I am left with a read token when no Match.
 #define MATCH_OPT                                                           \
     do                                                                      \
     {                                                                       \
@@ -313,7 +312,7 @@ void IPS_string(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Belongs to match case and case class datatype
- * @attention Consumes the ending bracket
+ * @attention Consumes the ending bracket, expects Token
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
@@ -775,8 +774,6 @@ void argument(scan_report_t *report, token_t *Token)
     }
     else if (Token->type == TT_BRACKET_CLOSE)
     {
-        /// So ARGUMENTS newtoken handling is fine
-        Nothing_Allowed(report, Token);
         return;
     }
     else
@@ -983,7 +980,6 @@ void body_on_line(scan_report_t *report, token_t *Token)
             NoSemicolon(report, Token);
             if (!(Token->type == TT_KEYWORD && Token->value.keyword == K_ELSE))
             {
-                // FIX ME
                 hanging_token = true;
                 return;
             }
@@ -1126,6 +1122,7 @@ void identif_tail(scan_report_t *report, token_t *Token)
             /// So arguments can be empty
             ARGUMENTS;
         }
+        Nothing_Allowed(report,Token);
         if (Token->type == TT_MEMBER_DOT)
         {
             /// dot_func_call_part
