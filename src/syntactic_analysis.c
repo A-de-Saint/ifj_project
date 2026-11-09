@@ -106,7 +106,6 @@ bool Is_Data_Type(token_t *Token);
  * @brief PSA table insides
  * @param Token A variable to store current token
  * @return true if matches
- * @todo whole thing FIX ME
  */
 bool is_PSA_no_identif(token_t *Token);
 
@@ -318,6 +317,13 @@ void IPS_string(scan_report_t *report, token_t *Token);
  */
 void guts(scan_report_t *report, token_t *Token);
 
+/**
+ * @brief Dot function
+ * @param report Report file used for checking the options
+ * @param Token A variable to store current token
+ */
+void dot_func_call_part(scan_report_t *report, token_t *Token);
+
 bool have_seen_main = false;
 /// CHECK ME
 bool in_on_line_function = false;
@@ -407,14 +413,22 @@ bool Is_Data_Type(token_t *Token)
     else
         return false;
 }
-/// COmpletely not filled
-// FIX ME
+
 bool is_PSA_no_identif(token_t *Token)
 {
+    if (Token->type == TT_BRACKET_OPEN || Token->type == TT_IPS_START || Token->type == TT_LITERAL ||
+        (Token->type == TT_OPERATOR && (Token->value.op == OP_PLUS || Token->value.op == OP_MINUS)))
+        return true;
+    else
+        return false;
 }
-// FIX ME
+
 bool is_standard_expression(token_t *Token)
 {
+    if (is_PSA_no_identif(Token) || Token->type == TT_IDENTIFIER)
+        return true;
+    else
+        return false;
 }
 
 bool is_body_on_line(token_t *Token)
@@ -1122,18 +1136,25 @@ void identif_tail(scan_report_t *report, token_t *Token)
             /// So arguments can be empty
             ARGUMENTS;
         }
-        Nothing_Allowed(report,Token);
+        Nothing_Allowed(report, Token);
         if (Token->type == TT_MEMBER_DOT)
         {
             /// dot_func_call_part
-            if (Token->type != TT_IDENTIFIER)
-            {
-                syntax_error("After \".\" an identifier is required");
-                DIE(SYNTAX_ERROR);
-            }
-            identif_tail(report, Token);
+            dot_func_call_part(report, Token);
         }
     }
+}
+
+void dot_func_call_part(scan_report_t *report, token_t *Token)
+{
+    /// dot_func_call_part
+    Nothing_Allowed(report, Token);
+    if (Token->type != TT_IDENTIFIER)
+    {
+        syntax_error("After \".\" an identifier is required");
+        DIE(SYNTAX_ERROR);
+    }
+    identif_tail(report, Token);
 }
 
 void match(scan_report_t *report, token_t *Token)
