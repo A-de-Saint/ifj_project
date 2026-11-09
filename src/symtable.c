@@ -76,25 +76,27 @@ static inline size_t symtable_hash_index(struct symtable *symtable, symtable_key
  */
 void symtable_rehash_all(struct symtable *old_symtable, struct symtable *new_symtable)
 {
-    // TODO
-    (void)old_symtable;
-    (void)new_symtable;
-}
+	//loop that rehashed all elements and copies their data
+    for (size_t i = 0; i < old_symtable->bucket_count; i++)
+	{
+		symtable_key_t curr_key = old_symtable->data[i].data.key;
 
-/**
- * @brief Resizes and rehashes old symtable
- *
- * @param symtable symtable to be resized
- * @param new_bucket_count the desired bucket count for the reallocated symtable
- * @return true if success
- * @return false if reallocation failed
- */
-bool symtable_resize(symtable_t symtable, size_t new_bucket_count)
-{
-    // TODO
-    (void)symtable;
-    (void)new_bucket_count;
-    return NULL;
+		//if data found, copy
+		if (curr_key != NULL)
+		{
+			//get index in new_symtable
+			size_t idx = symtable_hash_index(new_symtable, curr_key);
+			
+			//while not a free slot, increase idx in a circular manner
+			while (new_symtable->data[idx].data.key != NULL)
+				idx = (idx + 1) % new_symtable->bucket_count;
+
+			//now, idx should be on a free slot
+
+			//copy the slot
+			memcpy(&new_symtable->data[idx], &old_symtable->data[i], sizeof(struct symtable_slot));
+		}
+	}
 }
 
 /* ------------------------------------------------------------------ */
@@ -164,6 +166,8 @@ symtable_element_t *symtable_lookup_add(symtable_t *symtable, symtable_key_t key
             calloc(1, sizeof(struct symtable) + symtab->bucket_count * 2 * sizeof(struct symtable_element));
         if (!new_symtable)
             return NULL;
+
+		new_symtable->bucket_count = symtab->bucket_count * 2;
 
         // rehash
         symtable_rehash_all(symtab, new_symtable);
