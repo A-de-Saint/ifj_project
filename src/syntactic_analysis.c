@@ -303,6 +303,7 @@ void while_function(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Interpolated string from extension INTERPOLATEDS
+ * @attention expects a Token
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
@@ -1113,6 +1114,7 @@ void case_loop(scan_report_t *report, token_t *Token)
         /// CASE NOT END
         if ((Token->type == TT_IPS_START))
         {
+            Nothing_Allowed(report,Token);
             IPS_string(report, Token);
         }
         else if (Token->type == TT_LITERAL)
@@ -1271,7 +1273,52 @@ void if_forced_else(scan_report_t *report, token_t *Token)
 
 void IPS_string(scan_report_t*report,token_t* Token)
 {
-    //FIX ME
+    if (Token->type==TT_IPS_IDENTIFIER)
+    {
+        ///INTERP_VAR
+        Nothing_Allowed(report,Token);
+
+        if (Token->type!=TT_IPS_END)
+        {
+            IPS_string(report,Token);
+        }       
+    }
+    else if (Token->type==TT_IPS_EXPRESSION_START)
+    {
+        ///INTERP EXPR
+        expression(report,Token);
+
+        Nothing_Allowed(report,Token);
+        if (Token->type!=TT_IPS_EXPRESSION_END)
+        {
+            syntax_error("end of expression expected in interpolated string");
+            DIE(SYNTAX_ERROR);
+        }
+        Nothing_Allowed(report,Token);
+        if (Token->type!=TT_IPS_END)
+        {
+            IPS_string(report,Token);
+        }
+    }
+    else if (Token->type==TT_IPS_STRING_LITERAL)
+    {
+        ///TEXT
+        Nothing_Allowed(report,Token);
+        if (Token->type!=TT_IPS_END)
+        {
+            IPS_string(report,Token);
+        }
+    }
+    else
+    {
+        syntax_error("not allowed token in interpolated string found or missing end of ips string");
+        DIE(SYNTAX_ERROR);
+    }
+    
+
+
+
+
 }
 int Analysis()
 {
