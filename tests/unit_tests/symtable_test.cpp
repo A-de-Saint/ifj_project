@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <iostream>
 
 extern "C" {
     #include "symtable.h"
@@ -137,7 +138,7 @@ TEST(symtable_lookup_add_test, rehash)
 
     bool contains[10] = {false};
 
-    for (size_t j = 0; st->bucket_count; j++)
+    for (size_t j = 0; j < st->bucket_count; j++)
     {
         if (st->data[j].data.key != nullptr)
         {
@@ -231,10 +232,10 @@ TEST(symtable_remove_key_test, remove_existing)
         symtable_lookup_add(&st, keys[i]);
     }
 
-    for (size_t i = sizeof(keys) / sizeof(symtable_key_t); i >= 0; i++)
+    for (int i = sizeof(keys) / sizeof(symtable_key_t); i > 0; i--)
     {
-        EXPECT_TRUE(symtable_remove_key(st, keys[i]));
-        EXPECT_EQ(symtable_size(st), i);
+        EXPECT_TRUE(symtable_remove_key(st, keys[i-1]));
+        EXPECT_EQ(symtable_size(st), i-1);
     }
 }
 
@@ -249,7 +250,7 @@ TEST(symtable_remove_key_test, keep_previously_occupied)
         symtable_lookup_add(&st, keys[i]);
     }
 
-    for (size_t i = sizeof(keys) / sizeof(symtable_key_t); i >= 0; i++)
+    for (int i = sizeof(keys) / sizeof(symtable_key_t); i >= 0; i--)
     {
         symtable_remove_key(st, keys[i]);
     }
