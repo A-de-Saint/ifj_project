@@ -55,10 +55,10 @@
         NoSemicolon(report, Token);                                         \
         if ((Token->type == TT_KEYWORD && Token->value.keyword == K_MATCH)) \
         {                                                                   \
-            match(report, Token);    \
-            NoSemicolon(report,Token);                                       \
-        }  \
-        hanging_token=true;                                                                 \
+            match(report, Token);                                           \
+            NoSemicolon(report, Token);                                     \
+        }                                                                   \
+        hanging_token = true;                                               \
     }                                                                       \
     while (0)
 
@@ -309,16 +309,25 @@ void while_function(scan_report_t *report, token_t *Token);
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void IPS_string(scan_report_t *report,token_t *Token);
+void IPS_string(scan_report_t *report, token_t *Token);
 
-bool have_seen_main      = false;
+/**
+ * @brief Belongs to match case and case class datatype
+ * @attention Consumes the ending bracket
+ * @param report Report file used for checking the options
+ * @param Token A variable to store current token
+ */
+void guts(scan_report_t *report, token_t *Token);
+
+bool have_seen_main = false;
+/// CHECK ME
 bool in_on_line_function = false;
 
-/// FIX ME I need to be inside of body on line functions somehow used.
-bool hanging_token =false;
-
-//MAKE ME ADD ME FIX ME
+///  CHECK ME
+bool hanging_token = false;
+/// FIX ME
 bool forced_body = false;
+
 /// definitions
 //-------------------------------------------------------------------------------------------------------//
 
@@ -331,10 +340,11 @@ void DIE(error_code_t A)
 
 void NoSemicolon(scan_report_t *report, token_t *Token)
 {
-    *(report) = get_token(Token, OPT_NEWLINE_ALLOWED | OPT_SEMICOLON_FORBIDDEN);
+    if (!hanging_token)
+        *(report) = get_token(Token, OPT_NEWLINE_ALLOWED | OPT_SEMICOLON_FORBIDDEN);
     if (!REPORT_IS_OK(*report))
     {
-        if (REPORT_CONTAINS_FLAG(*report,REPORT_ALLOC_FAIL))
+        if (REPORT_CONTAINS_FLAG(*report, REPORT_ALLOC_FAIL))
         {
             DIE(INTERNAL_ERROR);
         }
@@ -345,29 +355,33 @@ void NoSemicolon(scan_report_t *report, token_t *Token)
     {
         DIE(SYNTAX_ERROR);
     }
+    hanging_token = false;
 }
 /// Create branhces to track what was the problem and. Then decide what error it was.
 void All_Allowed(scan_report_t *report, token_t *Token)
 {
-    *(report) = get_token(Token, OPT_ALL_ALLOWED);
+    if (!hanging_token)
+        *(report) = get_token(Token, OPT_ALL_ALLOWED);
 
     if (!REPORT_IS_OK(*report))
     {
-        if (REPORT_CONTAINS_FLAG(*report,REPORT_ALLOC_FAIL))
+        if (REPORT_CONTAINS_FLAG(*report, REPORT_ALLOC_FAIL))
         {
             DIE(INTERNAL_ERROR);
         }
         else
             DIE(LEXICAL_ERROR);
     }
+    hanging_token = false;
 }
 
 void Nothing_Allowed(scan_report_t *report, token_t *Token)
 {
-    *(report) = get_token(Token, OPT_NEWLINE_FORBIDDEN | OPT_SEMICOLON_FORBIDDEN);
+    if (!hanging_token)
+        *(report) = get_token(Token, OPT_NEWLINE_FORBIDDEN | OPT_SEMICOLON_FORBIDDEN);
     if (!REPORT_IS_OK(*report))
     {
-        if (REPORT_CONTAINS_FLAG(*report,REPORT_ALLOC_FAIL))
+        if (REPORT_CONTAINS_FLAG(*report, REPORT_ALLOC_FAIL))
         {
             DIE(INTERNAL_ERROR);
         }
@@ -382,6 +396,7 @@ void Nothing_Allowed(scan_report_t *report, token_t *Token)
     {
         DIE(SYNTAX_ERROR);
     }
+    hanging_token = false;
 }
 
 bool Is_Data_Type(token_t *Token)
@@ -859,7 +874,7 @@ void body_forced(scan_report_t *report, token_t *Token)
     }
 }
 
-//WHEN SHOULD the bool turn false. FIX ME
+// WHEN SHOULD the bool turn false. FIX ME
 void body_on_line(scan_report_t *report, token_t *Token)
 {
     if (Token->type == TT_IDENTIFIER)
@@ -926,10 +941,10 @@ void body_on_line(scan_report_t *report, token_t *Token)
             syntax_error("Without indentation newline is forbiden, here");
             DIE(SYNTAX_ERROR);
         }
-        ///FORCED BODY
+        /// FORCED BODY
         if (forced_body)
         {
-            body_forced(report,Token);
+            body_forced(report, Token);
         }
         else
             body(report, Token);
@@ -937,44 +952,42 @@ void body_on_line(scan_report_t *report, token_t *Token)
     else if ((Token->type == TT_KEYWORD && Token->value.keyword == K_WHILE))
     {
         /// WHILE
-        while_function(report,Token);
-                ///FORCED BODY
+        while_function(report, Token);
+        /// FORCED BODY
         if (forced_body)
         {
-            body_forced(report,Token);
+            body_forced(report, Token);
         }
         else
-            body(report,Token);
-
+            body(report, Token);
     }
     else if (Token->type == TT_KEYWORD && Token->value.keyword == K_IF)
-    {   
+    {
         if (forced_body)
         {
-            if_forced_else(report,Token);
-
+            if_forced_else(report, Token);
         }
         else
         {
             /// IF
-            expression(report,Token);
-            NoSemicolon(report,Token);
-            if (!(Token->type==TT_KEYWORD && Token->value.keyword==K_THEN))
+            expression(report, Token);
+            NoSemicolon(report, Token);
+            if (!(Token->type == TT_KEYWORD && Token->value.keyword == K_THEN))
             {
                 syntax_error("missing \"then\"");
                 DIE(SYNTAX_ERROR);
             }
-            body_forced(report,Token);
+            body_forced(report, Token);
             /// ELSE
-            //Sensing a problem incoming
-            NoSemicolon(report,Token);
-            if (!(Token->type==TT_KEYWORD &&Token->value.keyword==K_ELSE))
+            // Sensing a problem incoming
+            NoSemicolon(report, Token);
+            if (!(Token->type == TT_KEYWORD && Token->value.keyword == K_ELSE))
             {
-                //FIX ME
-                hanging_token=true;
+                // FIX ME
+                hanging_token = true;
                 return;
             }
-            body(report,Token);
+            body(report, Token);
         }
     }
     else if (is_PSA_no_identif(Token))
@@ -1085,11 +1098,11 @@ void for_function(scan_report_t *report, token_t *Token)
     /// Body is being called by the Function calling for , because they know which body to use.
 }
 
-void while_function(scan_report_t*report,token_t*Token)
+void while_function(scan_report_t *report, token_t *Token)
 {
-    expression(report,Token);
-    NoSemicolon(report,Token);
-    if (!(Token->type==TT_KEYWORD && Token->value.keyword==K_DO))
+    expression(report, Token);
+    NoSemicolon(report, Token);
+    if (!(Token->type == TT_KEYWORD && Token->value.keyword == K_DO))
     {
         syntax_error("missing \"do\"");
         DIE(SYNTAX_ERROR);
@@ -1171,7 +1184,7 @@ void case_loop(scan_report_t *report, token_t *Token)
         /// CASE NOT END
         if ((Token->type == TT_IPS_START))
         {
-            Nothing_Allowed(report,Token);
+            Nothing_Allowed(report, Token);
             IPS_string(report, Token);
         }
         else if (Token->type == TT_LITERAL)
@@ -1198,9 +1211,21 @@ void case_loop(scan_report_t *report, token_t *Token)
                     syntax_error("Missing \"(\"");
                     DIE(SYNTAX_ERROR);
                 }
-                // FIX ME  guts will be messy probably macro as arguments and params
                 // Dont forget ending bracket
-                guts();
+                NoSemicolon(report, Token);
+                if (Token->type == TT_BRACKET_CLOSE)
+                {
+                }
+                else if (Token->type == TT_IDENTIFIER)
+                {
+                    NoSemicolon(report, Token);
+                    guts(report, Token);
+                }
+                else
+                {
+                    syntax_error("Missing \")\"");
+                    DIE(SYNTAX_ERROR);
+                }
             }
         }
         else
@@ -1209,21 +1234,24 @@ void case_loop(scan_report_t *report, token_t *Token)
             DIE(SYNTAX_ERROR);
         }
 
+        // I might be broken at some point after implementation of guts
+        NoSemicolon(report, Token);
+
         /// GUARD No newline allowed
         while (Token->type == TT_KEYWORD && Token->value.keyword == K_IF &&
-                !REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
+               !REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
         {
             expression(report, Token);
             NoSemicolon(report, Token);
         }
-        ///possible cancelation point CHECK ME
-        if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) && Token->type == TT_KEYWORD && Token->value.keyword == K_IF)
+        /// possible cancelation point CHECK ME
+        if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) && Token->type == TT_KEYWORD &&
+            Token->value.keyword == K_IF)
         {
             syntax_error("Wrong newline usage");
             DIE(SYNTAX_ERROR);
         }
 
-        // I might be broken at some point after implementation of guts
         NoSemicolon(report, Token);
 
         if (Token->type != TT_CASE_ARROW)
@@ -1241,6 +1269,50 @@ void case_loop(scan_report_t *report, token_t *Token)
             DIE(SYNTAX_ERROR);
         }
         case_loop(report, Token);
+    }
+}
+
+void guts(scan_report_t *report, token_t *Token)
+{
+    if (Token->type == TT_COMMA)
+    {
+        if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
+        {
+            syntax_error("After a parameter comma can follow only on the same row");
+            DIE(SYNTAX_ERROR);
+        }
+
+        // dalsi token
+        NoSemicolon(report, Token);
+        if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
+        {
+            if (Token->type == TT_BRACKET_CLOSE)
+                return;
+            else
+            {
+                guts(report, Token);
+            }
+        }
+        else
+        {
+            if (Token->type == TT_BRACKET_CLOSE)
+            {
+                syntax_error("After trailing comma closing bracket must follow on a new_line");
+                DIE(SYNTAX_ERROR);
+            }
+            else
+                guts(report, Token);
+        }
+    }
+
+    else if (Token->type == TT_BRACKET_CLOSE)
+    {
+        return;
+    }
+    else
+    {
+        syntax_error("Not allowed token sequence");
+        DIE(SYNTAX_ERROR);
     }
 }
 
@@ -1310,42 +1382,42 @@ void if_forced_else(scan_report_t *report, token_t *Token)
     body_forced(report, Token);
 }
 
-void IPS_string(scan_report_t*report,token_t* Token)
+void IPS_string(scan_report_t *report, token_t *Token)
 {
-    if (Token->type==TT_IPS_IDENTIFIER)
+    if (Token->type == TT_IPS_IDENTIFIER)
     {
-        ///INTERP_VAR
-        Nothing_Allowed(report,Token);
+        /// INTERP_VAR
+        Nothing_Allowed(report, Token);
 
-        if (Token->type!=TT_IPS_END)
+        if (Token->type != TT_IPS_END)
         {
-            IPS_string(report,Token);
-        }       
+            IPS_string(report, Token);
+        }
     }
-    else if (Token->type==TT_IPS_EXPRESSION_START)
+    else if (Token->type == TT_IPS_EXPRESSION_START)
     {
-        ///INTERP EXPR
-        expression(report,Token);
+        /// INTERP EXPR
+        expression(report, Token);
 
-        Nothing_Allowed(report,Token);
-        if (Token->type!=TT_IPS_EXPRESSION_END)
+        Nothing_Allowed(report, Token);
+        if (Token->type != TT_IPS_EXPRESSION_END)
         {
             syntax_error("end of expression expected in interpolated string");
             DIE(SYNTAX_ERROR);
         }
-        Nothing_Allowed(report,Token);
-        if (Token->type!=TT_IPS_END)
+        Nothing_Allowed(report, Token);
+        if (Token->type != TT_IPS_END)
         {
-            IPS_string(report,Token);
+            IPS_string(report, Token);
         }
     }
-    else if (Token->type==TT_IPS_STRING_LITERAL)
+    else if (Token->type == TT_IPS_STRING_LITERAL)
     {
-        ///TEXT
-        Nothing_Allowed(report,Token);
-        if (Token->type!=TT_IPS_END)
+        /// TEXT
+        Nothing_Allowed(report, Token);
+        if (Token->type != TT_IPS_END)
         {
-            IPS_string(report,Token);
+            IPS_string(report, Token);
         }
     }
     else
@@ -1353,7 +1425,6 @@ void IPS_string(scan_report_t*report,token_t* Token)
         syntax_error("not allowed token in interpolated string found or missing end of ips string");
         DIE(SYNTAX_ERROR);
     }
-    
 }
 
 int Analysis()
