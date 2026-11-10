@@ -1150,25 +1150,26 @@ void identif_tail(scan_report_t *report, token_t *Token)
             /// So arguments can be empty
             ARGUMENTS;
         }
-        Nothing_Allowed(report, Token);
-        if (Token->type == TT_MEMBER_DOT)
-        {
-            /// dot_func_call_part
-            dot_func_call_part(report, Token);
-        }
+        dot_func_call_part(report,Token);
     }
 }
 
 void dot_func_call_part(scan_report_t *report, token_t *Token)
 {
-    /// dot_func_call_part
     Nothing_Allowed(report, Token);
-    if (Token->type != TT_IDENTIFIER)
+    if (Token->type == TT_MEMBER_DOT)
     {
-        syntax_error("After \".\" an identifier is required");
-        DIE(SYNTAX_ERROR);
+        /// dot_func_call_part
+        Nothing_Allowed(report, Token);
+        if (Token->type != TT_IDENTIFIER)
+        {
+            syntax_error("After \".\" an identifier is required");
+            DIE(SYNTAX_ERROR);
+        }
+        identif_tail(report, Token);
+        Nothing_Allowed(report,Token);
     }
-    identif_tail(report, Token);
+    hanging_token=true;
 }
 
 void match(scan_report_t *report, token_t *Token)
@@ -1475,32 +1476,37 @@ void atom(scan_report_t *report, token_t *Token)
         (Token->type == TT_OPERATOR && (Token->value.op == OP_MINUS || Token->value.op == OP_PLUS)))
     {
         /// Make TOKEN UNARY from normal +-
-        if (Token->value.op==OP_MINUS)
-            Token->value.op==OP_UNARY_MINUS;
-        else if (Token->value.op==OP_PLUS)
-            Token->value.op==OP_UNARY_PLUS;
+        if (Token->value.op == OP_MINUS)
+            Token->value.op == OP_UNARY_MINUS;
+        else if (Token->value.op == OP_PLUS)
+            Token->value.op == OP_UNARY_PLUS;
 
         Nothing_Allowed(report, Token);
     }
 
     if (Token->type == TT_IDENTIFIER)
     {
-        // FIX ME  IDENTIF TERM
+        identif_tail(report,Token);
     }
     else
     {
         switch (Token->type)
         {
         case TT_BRACKET_OPEN:
-            /// BRACKET
+            /// BRACKET FIX ME
+            bracket(report,Token);
+            
+            dot_func_call_part(report,Token);
             break;
 
         case TT_IPS_START:
             Nothing_Allowed(report, Token);
             IPS_string(report, Token);
+            dot_func_call_part(report,Token);
             break;
 
         case TT_LITERAL:
+            dot_func_call_part(report,Token);
             break;
 
         default:
