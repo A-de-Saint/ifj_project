@@ -6,9 +6,7 @@
  */
 
 #include "syntactic_analysis.h"
-#include "error.h"
 #include "expression.h"
-#include "scanner.h"
 #include "util.h"
 
 // PARAMS seem OK
@@ -305,6 +303,8 @@ bool have_seen_main = false;
 /// CHECK ME
 bool in_on_line_function = false;
 
+extern bool hanging_token = false;
+extern bool in_brackets   = false;
 /// FIX ME
 bool forced_body = false;
 
@@ -489,7 +489,12 @@ void Type(scan_report_t *report, token_t *Token)
 
     NoSemicolon(report, Token);
     if (Is_Data_Type(Token))
+    {
         Data_Type(report, Token);
+        // because data type without unification can occur and token is not |
+        hanging_token = true;
+    }
+    else
     {
         syntax_error("name of Data type must follow");
         DIE(SYNTAX_ERROR);
@@ -804,7 +809,6 @@ void Data_Type(scan_report_t *report, token_t *Token)
     }
     else
     {
-        hanging_token = true;
         return;
     }
 }
@@ -858,6 +862,8 @@ void body_forced(scan_report_t *report, token_t *Token)
     {
         forced_body = true;
         body_on_line(report, Token);
+        /// the bool just turned false
+        forced_body = false;
     }
     else
     {
@@ -866,7 +872,6 @@ void body_forced(scan_report_t *report, token_t *Token)
     }
 }
 
-// WHEN SHOULD the bool turn false. FIX ME
 void body_on_line(scan_report_t *report, token_t *Token)
 {
     if (Token->type == TT_IDENTIFIER)
@@ -985,7 +990,7 @@ void body_on_line(scan_report_t *report, token_t *Token)
     }
     else if (is_PSA_no_identif(Token))
     {
-        /// FIX ME
+        hanging_token = true;
         PSA_no_identif(report, Token);
     }
 }
@@ -1179,6 +1184,7 @@ void match(scan_report_t *report, token_t *Token)
 
 void case_loop(scan_report_t *report, token_t *Token)
 {
+    NoSemicolon(report, Token);
     if (Token->type == TT_UNDERSCORE)
     {
         /// CASE END
@@ -1471,7 +1477,7 @@ int Analysis()
         DIE(SYNTAX_ERROR);
     }
     NoSemicolon(&report, &Token);
-    if (!((Token.type == TT_IDENTIFIER) && dynamic_buffer_strcmp(&Token.value.identifier, "ifj26")))
+    if (!((Token.type == TT_IDENTIFIER) && dynamic_buffer_strcmp(&Token.value.identifier, "ifj26") == 0))
     {
         /// CHECK ME
         syntax_error("Missing \"ifj26\"");
@@ -1556,4 +1562,5 @@ int Analysis()
 
     /// FREE
     scanner_end();
+    return 0;
 }

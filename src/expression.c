@@ -8,6 +8,15 @@
 #include "expression.h"
 #include "error.h"
 #include "syntactic_analysis.h"
+
+#define reallocation_error                                     \
+    do                                                         \
+    {                                                          \
+        stack_free(&stack);                                    \
+        error_report(INTERNAL_ERROR, "reallocation failed\n"); \
+        DIE(INTERNAL_ERROR);                                   \
+    }                                                          \
+    while (0)
 /*-----------------------------------------------------------------------*/
 
 bool stack_init(stack_t *stack, size_t start_capacity)
@@ -172,7 +181,10 @@ bool reduce_function(stack_t *stack)
     stack_item_t new_item;
     new_item.type      = NODE;
     new_item.data.Node = NULL;
-    push_stack(&new_item, stack);
+    if (!push_stack(&new_item, stack))
+    {
+        reallocation_error;
+    }
     return true;
 }
 
@@ -181,11 +193,19 @@ void PSA_no_identif(scan_report_t *report, token_t *Token)
     bool expecting_atom = true;
     stack_t stack;
 
-    stack_init(&stack, 16);
+    if (!stack_init(&stack, 16))
+    {
+        // Could be changed
+        reallocation_error;
+    }
 
     stack_item_t bottom;
     bottom.type = EXP_OPERATOR;
-    push_stack(&bottom, &stack);
+
+    if (!push_stack(&bottom, &stack))
+    {
+        reallocation_error;
+    }
 
     while (true)
     {
@@ -195,7 +215,10 @@ void PSA_no_identif(scan_report_t *report, token_t *Token)
             stack_item_t node_item;
             node_item.type      = NODE;
             node_item.data.Node = NULL; // MISSING AST FIX ME
-            push_stack(&node_item, &stack);
+            if (!push_stack(&node_item, &stack))
+            {
+                reallocation_error;
+            }
 
             expecting_atom = false;
         }
@@ -250,12 +273,18 @@ void PSA_no_identif(scan_report_t *report, token_t *Token)
             case S:
                 stack_item_t shift;
                 shift.type = L_SHIFT;
-                push_Lshift_stack(&shift, &stack);
+                if (!push_Lshift_stack(&shift, &stack))
+                {
+                    reallocation_error;
+                }
 
                 stack_item_t op_item;
                 op_item.type       = EXP_OPERATOR;
                 op_item.data.Token = *Token;
-                push_stack(&op_item, &stack);
+                if (!push_stack(&op_item, &stack))
+                {
+                    reallocation_error;
+                }
 
                 expecting_atom = true;
                 break;
@@ -265,6 +294,7 @@ void PSA_no_identif(scan_report_t *report, token_t *Token)
                 if (!(stack.top_index == 1 && stack.stack[1].type == NODE))
                 {
                     // soME ERROR.
+                    stack_free(&stack);
                     syntax_error("I DIED in expression and dont know why.");
                     DIE(SYNTAX_ERROR);
                 }
@@ -280,9 +310,11 @@ void PSA_no_identif(scan_report_t *report, token_t *Token)
                 if (!reduce_function(&stack))
                 {
                     syntax_error("Invalid expression syntax");
+                    stack_free(&stack);
                     DIE(SYNTAX_ERROR);
                 }
                 expecting_atom = false;
+                hanging_token  = true;
                 break;
             }
         }

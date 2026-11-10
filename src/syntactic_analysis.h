@@ -7,6 +7,9 @@
 
 #ifndef IFJ26_SYNTACTIC_ANALYSIS_H
 #define IFJ26_SYNTACTIC_ANALYSIS_H
+#include "error.h"
+#include "scanner.h"
+#include "tokens.h"
 #include <stdbool.h>
 
 #define syntax_error(message) error_report(SYNTAX_ERROR, message "\n")
@@ -24,8 +27,8 @@ int Analysis();
 bool is_standard_expression(token_t *Token);
 
 ///  CHECK ME
-extern bool hanging_token = false;
-bool in_brackets          = false;
+extern bool hanging_token;
+extern bool in_brackets;
 
 /**
  * @brief Creates nodes for expression.
