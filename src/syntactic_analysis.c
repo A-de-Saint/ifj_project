@@ -1474,7 +1474,12 @@ void atom(scan_report_t *report, token_t *Token)
     if ((Token->type == TT_BOOL_OPERATOR && Token->value.bool_op == BOP_NOT) ||
         (Token->type == TT_OPERATOR && (Token->value.op == OP_MINUS || Token->value.op == OP_PLUS)))
     {
-        /// Make TOKEN UNARY FIX ME from normal +-
+        /// Make TOKEN UNARY from normal +-
+        if (Token->value.op==OP_MINUS)
+            Token->value.op==OP_UNARY_MINUS;
+        else if (Token->value.op==OP_PLUS)
+            Token->value.op==OP_UNARY_PLUS;
+
         Nothing_Allowed(report, Token);
     }
 
