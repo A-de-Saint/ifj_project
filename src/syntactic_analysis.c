@@ -1469,6 +1469,41 @@ void IPS_string(scan_report_t *report, token_t *Token)
 
 void atom(scan_report_t *report, token_t *Token)
 {
+    // what if i receive newline CHECK ME
+    Nothing_Allowed(report, Token);
+    if ((Token->type == TT_BOOL_OPERATOR && Token->value.bool_op == BOP_NOT) ||
+        (Token->type == TT_OPERATOR && (Token->value.op == OP_MINUS || Token->value.op == OP_PLUS)))
+    {
+        /// Make TOKEN UNARY FIX ME from normal +-
+        Nothing_Allowed(report, Token);
+    }
+
+    if (Token->type == TT_IDENTIFIER)
+    {
+        // FIX ME  IDENTIF TERM
+    }
+    else
+    {
+        switch (Token->type)
+        {
+        case TT_BRACKET_OPEN:
+            /// BRACKET
+            break;
+
+        case TT_IPS_START:
+            Nothing_Allowed(report, Token);
+            IPS_string(report, Token);
+            break;
+
+        case TT_LITERAL:
+            break;
+
+        default:
+            syntax_error("Not allowed for expression");
+            DIE(SYNTAX_ERROR);
+            break;
+        }
+    }
 }
 
 int Analysis()

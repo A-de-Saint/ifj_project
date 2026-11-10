@@ -74,7 +74,8 @@ typedef enum {
     BOP_EQ,     /// equals "==" (a == b)
     BOP_NE,     /// does not equal "!=" (a != b)
     BOP_OR,     /// ||
-    BOP_AND     /// &&
+    BOP_AND,    /// &&
+    BOP_NOT     ///  !
 } bool_operator_t;
 
 /* ------------------------------------------------------------------ */
