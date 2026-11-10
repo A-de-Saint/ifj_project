@@ -11,7 +11,6 @@
 #include "scanner.h"
 #include "util.h"
 
-#define syntax_error(message) error_report(SYNTAX_ERROR, message "\n")
 // PARAMS seem OK
 #define PARAMS                            \
     do                                    \
@@ -69,11 +68,6 @@ Ahoj, Predelej funkce v tomto kodu tak aby vsechny měly deklaraci navrchu, A na
 pro funkci analyze, ta ma definici v headeru Definice funkce nech jak jsou. Nesahej na nic jineho nez deklarace tech
 funkci. " [Google Gemini Argon Nejvyšší]
 */
-
-/**
- * @brief Functions thats frees all resources and quits the analysis completely.
- */
-void DIE(error_code_t A);
 
 /**
  * @brief Datatype or identif are accepted ,identif due to algebdt.
@@ -565,7 +559,6 @@ void Extension_Multiple_NL(scan_report_t *report, token_t *Token)
 
     if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) && !(Token->type == TT_DEDENT))
     {
-        All_Allowed(report, Token);
         Extension_Multiple_NL(report, Token);
         return;
     }
@@ -889,6 +882,7 @@ void body_on_line(scan_report_t *report, token_t *Token)
     }
     else if (((Token->type == TT_KEYWORD) && (Token->value.keyword == K_VAL || Token->value.keyword == K_VAR)))
     {
+        NoSemicolon(report,Token);
         /// VAR DECL
         if (Token->type != TT_IDENTIFIER)
         {
@@ -1423,6 +1417,11 @@ void IPS_string(scan_report_t *report, token_t *Token)
         syntax_error("not allowed token in interpolated string found or missing end of ips string");
         DIE(SYNTAX_ERROR);
     }
+}
+
+void atom (scan_report_t * report, token_t * Token)
+{
+
 }
 
 int Analysis()

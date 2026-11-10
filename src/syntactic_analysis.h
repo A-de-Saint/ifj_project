@@ -9,6 +9,7 @@
 #define IFJ26_SYNTACTIC_ANALYSIS_H
 #include <stdbool.h>
 
+#define syntax_error(message) error_report(SYNTAX_ERROR, message "\n")
 
 /**
  * @brief Main function of this modul. Handles scanner. Its combination of LL1 and PSA.
@@ -24,13 +25,14 @@ bool is_standard_expression(token_t *Token);
 
 ///  CHECK ME
 bool hanging_token = false;
+bool in_brackets=false;
 
 /**
- * @brief Creates nodes for expression. 
+ * @brief Creates nodes for expression.
  * @param Token A structure to store current token
  * @param report A variable to store scan reports
  */
-void atom(scan_report_t *report,token_t *Token);
+void atom(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Get token with flag SEMICOLON_FORBIDDEN
@@ -52,5 +54,10 @@ void All_Allowed(scan_report_t *report, token_t *Token);
  * @param Token A variable to store current token
  */
 void Nothing_Allowed(scan_report_t *report, token_t *Token);
+
+/**
+ * @brief Functions thats frees all resources and quits the analysis completely.
+ */
+void DIE(error_code_t A);
 
 #endif

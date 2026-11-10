@@ -8,8 +8,8 @@
 #ifndef IFJ26_EXPR_H
 #define IFJ26_EXPR_H
 #include "scanner.h"
-#include <stdlib.h>
 #include "tokens.h"
+#include <stdlib.h>
 
 /**
  * @brief Expression with all possible begginings

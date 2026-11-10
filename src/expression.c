@@ -6,6 +6,7 @@
  */
 
 #include "expression.h"
+#include "error.h"
 #include "syntactic_analysis.h"
 /*-----------------------------------------------------------------------*/
 
@@ -109,9 +110,7 @@ stack_item_t *get_top_terminal(stack_t *stack)
     return NULL;
 }
 
-
 /*--------------------------STACK-END------------------------------------*/
-
 
 const psa_rule_t psa_table[7][7] = {
     /*       || AND EQ REL ADD MUL $ */
@@ -123,56 +122,56 @@ const psa_rule_t psa_table[7][7] = {
     /* /   */ {R, R, R, R, R, R, R},
     /* $   */ {S, S, S, S, S, S, A}};
 
-
 /**
  * @brief Function converts symbol to precedence table index.
  * @param symbol Symbol to be converted.
  * @return Returns precedence table index.
  */
-static Prec_table_index_enum get_prec_table_index(token_t *Token)
+static Prec_table_index_enum get_prec_table_index(scan_report_t *report,token_t *Token)
 {
-	switch (Token->type)
-	{
-	case TT_OPERATOR:
-        if (Token->value.op==OP_PLUS || Token->value.op==OP_MINUS)
-		    return I_PLUS_MINUS;
+    switch (Token->type)
+    {
+    case TT_OPERATOR:
+        if (Token->value.op == OP_PLUS || Token->value.op == OP_MINUS)
+            return I_PLUS_MINUS;
         else
-		    return I_MUL_DIV;
+            return I_MUL_DIV;
 
-	
-	case TT_BOOL_OPERATOR:
-        if (Token->value.bool_op==BOP_LT || Token->value.bool_op== BOP_GT || Token->value.bool_op== BOP_GTE || Token->value.bool_op== BOP_LTE)
-		    return I_COMP;
-        else if (Token->value.bool_op==BOP_EQ || Token->value.bool_op==BOP_NE)
+    case TT_BOOL_OPERATOR:
+        if (Token->value.bool_op == BOP_LT || Token->value.bool_op == BOP_GT || Token->value.bool_op == BOP_GTE ||
+            Token->value.bool_op == BOP_LTE)
+            return I_COMP;
+        else if (Token->value.bool_op == BOP_EQ || Token->value.bool_op == BOP_NE)
             return I_BOOL_COMP;
-        else if (Token->value.bool_op==BOP_OR)
+        else if (Token->value.bool_op == BOP_OR)
             return I_OR;
-        else 
+        else
             return I_AND;
-    
-	default:
+
+    default:
         if (!is_standard_expression(Token))
         {
-            hanging_token=true;
+            hanging_token = true;
             return I_DOLLAR;
         }
-        else 
-            return -1;//Maybe CHECK ME
+        else
+            return -1; // Maybe CHECK ME
     }
 }
 
-bool check_function(stack_t *stack)
+bool reduce_function(stack_t *stack)
 {
-    if (stack->top_index>=4 && stack->stack[stack->top_index].type==NODE && stack->stack[stack->top_index-1].type==EXP_OPERATOR
-        && stack->stack[stack->top_index-2].type==NODE && stack->stack[stack->top_index-3].type==L_SHIFT)
+    if (!(stack->top_index >= 4 && stack->stack[stack->top_index].type == NODE &&
+        stack->stack[stack->top_index - 1].type == EXP_OPERATOR && stack->stack[stack->top_index - 2].type == NODE &&
+        stack->stack[stack->top_index - 3].type == L_SHIFT))
         return false;
     /// NEW NOde creation FIX ME
 
-    stack->top_index-=4;
+    stack->top_index -= 4;
     stack_item_t new_item;
-    new_item.type=NODE;
-    new_item.data.Node=NULL;
-    push_stack(&new_item,stack);
+    new_item.type      = NODE;
+    new_item.data.Node = NULL;
+    push_stack(&new_item, stack);
     return true;
 }
 
@@ -180,11 +179,110 @@ void PSA_no_identif(scan_report_t *report, token_t *Token)
 {
     bool expecting_atom = true;
     stack_t stack;
-    //Why 16
-    stack_init(&stack,16);
-    //FIX ME, hanging Token issue possible.
-    stack_item_t * bottom;
-    push_stack(bottom,&stack);
-    
-}
 
+    stack_init(&stack, 16);
+
+    stack_item_t bottom;
+    bottom.type = EXP_OPERATOR;
+    push_stack(&bottom, &stack);
+
+
+    while (true)
+    {
+        if (expecting_atom)
+        {
+            atom(report, Token);
+            stack_item_t node_item;
+            node_item.type = NODE;
+            node_item.data.Node = NULL; //MISSING AST FIX ME
+            push_stack(&node_item, &stack);
+
+        expecting_atom = false;
+        }
+        else
+        {
+            All_Allowed(report,Token);
+
+            ///@brief Incoming Token is a column in the table
+            int column;
+
+            /// HANDLING OF NEWLINES AND HOW DO I CHECK THAT I READ newline , i need to force indentation and when do i allow dedent. At the end of every expression //FIX ME VERY MUCH
+            if(REPORT_CONTAINS_FLAG(*report,REPORT_SEMICOLON_READ) || REPORT_CONTAINS_FLAG(*report,REPORT_NEWLINE_READ))
+            {
+                if (REPORT_CONTAINS_FLAG(*report,REPORT_NEWLINE_READ)&& in_brackets)
+                {
+                    if (Token->type==TT_INDENT)
+                    {
+                        All_Allowed(report,Token);
+                    }
+                    else
+                    {
+                        //NOW what
+                    }
+                }
+                hanging_token = true;
+                column==I_DOLLAR;
+            }
+
+            column = get_prec_table_index(report,Token);
+            if (column == -1)
+            {
+                syntax_error("Invalid expression");
+                stack_free(&stack);
+                DIE(SYNTAX_ERROR);
+            }
+
+            int row;
+
+            /// HANDLING THE Hanging Token issue by checking, that top terminal is not bottom
+            stack_item_t *top_term = get_top_terminal(&stack);
+            if (top_term == &stack.stack[0])
+                row = I_DOLLAR;
+            else
+                row = get_prec_table_index(report,&top_term->data.Token);
+            psa_rule_t rule = psa_table[row][column];
+
+            switch (rule)
+            {
+            case S:
+                stack_item_t shift;
+                shift.type = L_SHIFT;
+                push_Lshift_stack(&shift, &stack);
+                
+                stack_item_t op_item;
+                op_item.type = EXP_OPERATOR;
+                op_item.data.Token = *Token;
+                push_stack(&op_item, &stack);
+                
+                
+                expecting_atom = true;
+                break;
+            
+            ///HAPPY END
+            case A:
+                if (!(stack.top_index == 1 && stack.stack[1].type==NODE) )
+                {
+                    //soME ERROR.
+                    syntax_error("I DIED in expression and dont know why.");
+                    DIE(SYNTAX_ERROR);
+                }
+                else
+                {
+                    stack_free(&stack);
+                    
+                    return;
+                }
+                break;
+            
+            case R:
+                if(!reduce_function(&stack))
+                {
+                    syntax_error("Invalid expression syntax");
+                    DIE(SYNTAX_ERROR);
+                }
+                expecting_atom=false;
+                break;
+            }
+        }
+    }
+}
