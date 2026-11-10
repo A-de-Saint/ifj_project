@@ -256,6 +256,7 @@ void match(scan_report_t *report, token_t *Token);
 
 /**
  * @brief function for looping inside of match for infinite amount of cases.
+ * @attention expects Token
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
@@ -489,6 +490,10 @@ void Type(scan_report_t *report, token_t *Token)
     NoSemicolon(report, Token);
     if (Is_Data_Type(Token))
         Data_Type(report, Token);
+    {
+        syntax_error("name of Data type must follow");
+        DIE(SYNTAX_ERROR);
+    }
 }
 
 void Extension(scan_report_t *report, token_t *Token)
@@ -798,7 +803,10 @@ void Data_Type(scan_report_t *report, token_t *Token)
         }
     }
     else
+    {
+        hanging_token = true;
         return;
+    }
 }
 
 void body(scan_report_t *report, token_t *Token)
@@ -1069,6 +1077,19 @@ void for_function(scan_report_t *report, token_t *Token)
                 expression(report, Token);
                 NoSemicolon(report, Token);
             }
+            
+            if (Token->type!=TT_DEDENT)
+            {
+                syntax_error("an end of indentation was expected");
+                DIE(SYNTAX_ERROR);
+            }
+
+            NoSemicolon(report,Token);
+            if (!(Token->type == TT_KEYWORD && Token->value.keyword == K_DO))
+            {
+                syntax_error("missing \"do\"");
+                DIE(SYNTAX_ERROR);
+            }
         }
     }
     else if (Token->type == TT_KEYWORD && Token->value.keyword == K_DO && in_on_line_function)
@@ -1158,7 +1179,6 @@ void match(scan_report_t *report, token_t *Token)
 
 void case_loop(scan_report_t *report, token_t *Token)
 {
-    NoSemicolon(report, Token);
     if (Token->type == TT_UNDERSCORE)
     {
         /// CASE END
@@ -1244,8 +1264,6 @@ void case_loop(scan_report_t *report, token_t *Token)
             DIE(SYNTAX_ERROR);
         }
 
-        NoSemicolon(report, Token);
-
         if (Token->type != TT_CASE_ARROW)
         {
             syntax_error("To a case somthing must be assigned by \"=>\"");
@@ -1280,20 +1298,31 @@ void guts(scan_report_t *report, token_t *Token)
         {
             if (Token->type == TT_BRACKET_CLOSE)
                 return;
+            else if (Token->type==TT_IDENTIFIER)
+            {   
+                NoSemicolon(report,Token);
+                guts(report, Token);
+            }
             else
             {
-                guts(report, Token);
+                syntax_error("missing identifier");
+                DIE(SYNTAX_ERROR);
             }
         }
         else
         {
-            if (Token->type == TT_BRACKET_CLOSE)
+
+            if (Token->type==TT_IDENTIFIER)
             {
-                syntax_error("After trailing comma closing bracket must follow on a new_line");
-                DIE(SYNTAX_ERROR);
+                NoSemicolon(report,Token);
+                guts(report, Token);
             }
             else
-                guts(report, Token);
+            {          
+                syntax_error("After trailing comma closing bracket must follow on a new_line or missing identifier");
+                DIE(SYNTAX_ERROR);
+            }
+
         }
     }
 
@@ -1354,7 +1383,7 @@ void if_forced_else(scan_report_t *report, token_t *Token)
         /// IF body; /n
         /// else NOK
 
-        if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ | REPORT_SEMICOLON_READ))
+        if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) && REPORT_CONTAINS_FLAG( *report,REPORT_SEMICOLON_READ))
         {
             syntax_error("After body, of one_line_if_forced_else, semicolon and newline occured");
             DIE(SYNTAX_ERROR);
@@ -1444,7 +1473,7 @@ int Analysis()
         DIE(SYNTAX_ERROR);
     }
     NoSemicolon(&report, &Token);
-    if (!(dynamic_buffer_strcmp(&Token.value.identifier, "ifj26") && (Token.type == TT_IDENTIFIER)))
+    if (!((Token.type == TT_IDENTIFIER) && dynamic_buffer_strcmp(&Token.value.identifier, "ifj26") ))
     {
         /// CHECK ME
         syntax_error("Missing \"ifj26\"");
