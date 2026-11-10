@@ -10,22 +10,25 @@
 #include "util.h"
 
 // PARAMS seem OK
-#define PARAMS                            \
-    do                                    \
-    {                                     \
-        NoSemicolon(report, Token);       \
-        if (Token->type != TT_IDENTIFIER) \
-        {              \
+#define PARAMS                                   \
+    do                                           \
+    {                                            \
+        NoSemicolon(report, Token);              \
+        if (Token->type != TT_IDENTIFIER)        \
+        {                                        \
             if (Token->type != TT_BRACKET_CLOSE) \
-            { syntax_error("missing \")\""); DIE(SYNTAX_ERROR); }                   \
-            NoSemicolon(report,Token);\
-        }                                 \
-        else                              \
-        {                                 \
-            Parameter(report, Token);     \
-            NoSemicolon(report, Token);   \
-        }                                 \
-    }                                     \
+            {                                    \
+                syntax_error("missing \")\"");   \
+                DIE(SYNTAX_ERROR);               \
+            }                                    \
+            NoSemicolon(report, Token);          \
+        }                                        \
+        else                                     \
+        {                                        \
+            Parameter(report, Token);            \
+            NoSemicolon(report, Token);          \
+        }                                        \
+    }                                            \
     while (0)
 
 /// This is wrong as well Where is my bracket when no expression appears. FIXED
@@ -590,13 +593,13 @@ void extension_multiple_one_line_SEMI(scan_report_t *report, token_t *Token)
 
     All_Allowed(report, Token);
 
-    if (Token->type == TT_KEYWORD && Token->value.keyword == K_DEF && !REPORT_CONTAINS_FLAG(*report,REPORT_NEWLINE_READ) && REPORT_CONTAINS_FLAG(*report,REPORT_SEMICOLON_READ))
+    if (Token->type == TT_KEYWORD && Token->value.keyword == K_DEF &&
+        !REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) && REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
     {
         extension_multiple_one_line_SEMI(report, Token);
     }
-    hanging_token=true;
+    hanging_token = true;
     return;
-    
 }
 
 void Extension_One_Line(scan_report_t *report, token_t *Token)
@@ -837,19 +840,20 @@ void body(scan_report_t *report, token_t *Token)
 
 void body_normal(scan_report_t *report, token_t *Token)
 {
-    bool prev_forced = forced_body; 
-    forced_body = false;
+    bool prev_forced = forced_body;
+    forced_body      = false;
     //   a:   =
     //   INDENT  g
     Nothing_Allowed(report, Token);
     /// When not dedent then must be Token, and newline or semicolon betweeen two lines of body
-    ///Except for first line of body normal
+    /// Except for first line of body normal
     do
     {
         body_on_line(report, Token);
         All_Allowed(report, Token);
-    }    while (is_body_on_line(Token) &&
-           (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) || REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ)));
+    }
+    while (is_body_on_line(Token) && (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) ||
+                                      REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ)));
 
     /// dedent
     if (Token->type != TT_DEDENT)
@@ -857,8 +861,8 @@ void body_normal(scan_report_t *report, token_t *Token)
         syntax_error("Expected an end of indentation");
         DIE(SYNTAX_ERROR);
     }
-    ///Fixes dangling else which now isnt a problem, so no need to forced body
-    forced_body=prev_forced;
+    /// Fixes dangling else which now isnt a problem, so no need to forced body
+    forced_body = prev_forced;
 }
 
 void body_forced(scan_report_t *report, token_t *Token)

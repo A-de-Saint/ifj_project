@@ -183,7 +183,9 @@ bool reduce_function(stack_t *stack)
     new_item.data.Node = NULL;
     if (!push_stack(&new_item, stack))
     {
-        reallocation_error;
+        stack_free(stack);
+        error_report(INTERNAL_ERROR, "reallocation failed\n");
+        DIE(INTERNAL_ERROR);
     }
     return true;
 }

@@ -35,7 +35,6 @@ void PSA_no_identif(scan_report_t *report, token_t *Token);
 typedef enum {
     S, // Shift (<)
     R, // Reduce (>)
-    E, // Error
     A  // Accept
 } psa_rule_t;
 
