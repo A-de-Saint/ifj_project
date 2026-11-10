@@ -24,8 +24,8 @@ int Analysis();
 bool is_standard_expression(token_t *Token);
 
 ///  CHECK ME
-bool hanging_token = false;
-bool in_brackets=false;
+extern bool hanging_token = false;
+bool in_brackets          = false;
 
 /**
  * @brief Creates nodes for expression.

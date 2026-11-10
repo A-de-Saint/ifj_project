@@ -890,7 +890,7 @@ void body_on_line(scan_report_t *report, token_t *Token)
     }
     else if (((Token->type == TT_KEYWORD) && (Token->value.keyword == K_VAL || Token->value.keyword == K_VAR)))
     {
-        NoSemicolon(report,Token);
+        NoSemicolon(report, Token);
         /// VAR DECL
         if (Token->type != TT_IDENTIFIER)
         {
@@ -1077,14 +1077,14 @@ void for_function(scan_report_t *report, token_t *Token)
                 expression(report, Token);
                 NoSemicolon(report, Token);
             }
-            
-            if (Token->type!=TT_DEDENT)
+
+            if (Token->type != TT_DEDENT)
             {
                 syntax_error("an end of indentation was expected");
                 DIE(SYNTAX_ERROR);
             }
 
-            NoSemicolon(report,Token);
+            NoSemicolon(report, Token);
             if (!(Token->type == TT_KEYWORD && Token->value.keyword == K_DO))
             {
                 syntax_error("missing \"do\"");
@@ -1298,9 +1298,9 @@ void guts(scan_report_t *report, token_t *Token)
         {
             if (Token->type == TT_BRACKET_CLOSE)
                 return;
-            else if (Token->type==TT_IDENTIFIER)
-            {   
-                NoSemicolon(report,Token);
+            else if (Token->type == TT_IDENTIFIER)
+            {
+                NoSemicolon(report, Token);
                 guts(report, Token);
             }
             else
@@ -1312,17 +1312,16 @@ void guts(scan_report_t *report, token_t *Token)
         else
         {
 
-            if (Token->type==TT_IDENTIFIER)
+            if (Token->type == TT_IDENTIFIER)
             {
-                NoSemicolon(report,Token);
+                NoSemicolon(report, Token);
                 guts(report, Token);
             }
             else
-            {          
+            {
                 syntax_error("After trailing comma closing bracket must follow on a new_line or missing identifier");
                 DIE(SYNTAX_ERROR);
             }
-
         }
     }
 
@@ -1383,7 +1382,7 @@ void if_forced_else(scan_report_t *report, token_t *Token)
         /// IF body; /n
         /// else NOK
 
-        if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) && REPORT_CONTAINS_FLAG( *report,REPORT_SEMICOLON_READ))
+        if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) && REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
         {
             syntax_error("After body, of one_line_if_forced_else, semicolon and newline occured");
             DIE(SYNTAX_ERROR);
@@ -1448,9 +1447,8 @@ void IPS_string(scan_report_t *report, token_t *Token)
     }
 }
 
-void atom (scan_report_t * report, token_t * Token)
+void atom(scan_report_t *report, token_t *Token)
 {
-
 }
 
 int Analysis()
@@ -1473,7 +1471,7 @@ int Analysis()
         DIE(SYNTAX_ERROR);
     }
     NoSemicolon(&report, &Token);
-    if (!((Token.type == TT_IDENTIFIER) && dynamic_buffer_strcmp(&Token.value.identifier, "ifj26") ))
+    if (!((Token.type == TT_IDENTIFIER) && dynamic_buffer_strcmp(&Token.value.identifier, "ifj26")))
     {
         /// CHECK ME
         syntax_error("Missing \"ifj26\"");

@@ -127,7 +127,7 @@ const psa_rule_t psa_table[7][7] = {
  * @param symbol Symbol to be converted.
  * @return Returns precedence table index.
  */
-static Prec_table_index_enum get_prec_table_index(scan_report_t *report,token_t *Token)
+static Prec_table_index_enum get_prec_table_index(scan_report_t *report, token_t *Token)
 {
     switch (Token->type)
     {
@@ -149,7 +149,8 @@ static Prec_table_index_enum get_prec_table_index(scan_report_t *report,token_t 
             return I_AND;
 
     default:
-        if (!is_standard_expression(Token))
+        if (!is_standard_expression(Token) || REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ) ||
+            REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
         {
             hanging_token = true;
             return I_DOLLAR;
@@ -162,8 +163,8 @@ static Prec_table_index_enum get_prec_table_index(scan_report_t *report,token_t 
 bool reduce_function(stack_t *stack)
 {
     if (!(stack->top_index >= 4 && stack->stack[stack->top_index].type == NODE &&
-        stack->stack[stack->top_index - 1].type == EXP_OPERATOR && stack->stack[stack->top_index - 2].type == NODE &&
-        stack->stack[stack->top_index - 3].type == L_SHIFT))
+          stack->stack[stack->top_index - 1].type == EXP_OPERATOR && stack->stack[stack->top_index - 2].type == NODE &&
+          stack->stack[stack->top_index - 3].type == L_SHIFT))
         return false;
     /// NEW NOde creation FIX ME
 
@@ -186,45 +187,47 @@ void PSA_no_identif(scan_report_t *report, token_t *Token)
     bottom.type = EXP_OPERATOR;
     push_stack(&bottom, &stack);
 
-
     while (true)
     {
         if (expecting_atom)
         {
             atom(report, Token);
             stack_item_t node_item;
-            node_item.type = NODE;
-            node_item.data.Node = NULL; //MISSING AST FIX ME
+            node_item.type      = NODE;
+            node_item.data.Node = NULL; // MISSING AST FIX ME
             push_stack(&node_item, &stack);
 
-        expecting_atom = false;
+            expecting_atom = false;
         }
         else
         {
-            All_Allowed(report,Token);
+            All_Allowed(report, Token);
 
             ///@brief Incoming Token is a column in the table
             int column;
 
-            /// HANDLING OF NEWLINES AND HOW DO I CHECK THAT I READ newline , i need to force indentation and when do i allow dedent. At the end of every expression //FIX ME VERY MUCH
-            if(REPORT_CONTAINS_FLAG(*report,REPORT_SEMICOLON_READ) || REPORT_CONTAINS_FLAG(*report,REPORT_NEWLINE_READ))
+            /// HANDLING OF NEWLINES AND HOW DO I CHECK THAT I READ newline , i need to force indentation and when do i
+            /// allow dedent. At the end of every expression //FIX ME VERY MUCH
+            if (REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ) ||
+                REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
             {
-                if (REPORT_CONTAINS_FLAG(*report,REPORT_NEWLINE_READ)&& in_brackets)
+                if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) && in_brackets)
                 {
-                    if (Token->type==TT_INDENT)
+                    if (Token->type == TT_INDENT)
                     {
-                        All_Allowed(report,Token);
+                        All_Allowed(report, Token);
                     }
                     else
                     {
-                        //NOW what
+                        // NOW what
                     }
                 }
                 hanging_token = true;
-                column==I_DOLLAR;
+                column        = I_DOLLAR;
             }
+            else
+                column = get_prec_table_index(report, Token);
 
-            column = get_prec_table_index(report,Token);
             if (column == -1)
             {
                 syntax_error("Invalid expression");
@@ -239,7 +242,7 @@ void PSA_no_identif(scan_report_t *report, token_t *Token)
             if (top_term == &stack.stack[0])
                 row = I_DOLLAR;
             else
-                row = get_prec_table_index(report,&top_term->data.Token);
+                row = get_prec_table_index(report, &top_term->data.Token);
             psa_rule_t rule = psa_table[row][column];
 
             switch (rule)
@@ -248,39 +251,38 @@ void PSA_no_identif(scan_report_t *report, token_t *Token)
                 stack_item_t shift;
                 shift.type = L_SHIFT;
                 push_Lshift_stack(&shift, &stack);
-                
+
                 stack_item_t op_item;
-                op_item.type = EXP_OPERATOR;
+                op_item.type       = EXP_OPERATOR;
                 op_item.data.Token = *Token;
                 push_stack(&op_item, &stack);
-                
-                
+
                 expecting_atom = true;
                 break;
-            
-            ///HAPPY END
+
+            /// HAPPY END
             case A:
-                if (!(stack.top_index == 1 && stack.stack[1].type==NODE) )
+                if (!(stack.top_index == 1 && stack.stack[1].type == NODE))
                 {
-                    //soME ERROR.
+                    // soME ERROR.
                     syntax_error("I DIED in expression and dont know why.");
                     DIE(SYNTAX_ERROR);
                 }
                 else
                 {
                     stack_free(&stack);
-                    
+
                     return;
                 }
                 break;
-            
+
             case R:
-                if(!reduce_function(&stack))
+                if (!reduce_function(&stack))
                 {
                     syntax_error("Invalid expression syntax");
                     DIE(SYNTAX_ERROR);
                 }
-                expecting_atom=false;
+                expecting_atom = false;
                 break;
             }
         }
