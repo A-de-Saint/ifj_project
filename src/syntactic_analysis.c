@@ -788,6 +788,7 @@ void argument(scan_report_t *report, token_t *Token)
     }
 }
 
+// FIX ME perhaps, i am also called with the giant appendix
 void Of_Type(scan_report_t *report, token_t *Token)
 {
     NoSemicolon(report, Token);
@@ -1150,7 +1151,7 @@ void identif_tail(scan_report_t *report, token_t *Token)
             /// So arguments can be empty
             ARGUMENTS;
         }
-        dot_func_call_part(report,Token);
+        dot_func_call_part(report, Token);
     }
 }
 
@@ -1167,9 +1168,9 @@ void dot_func_call_part(scan_report_t *report, token_t *Token)
             DIE(SYNTAX_ERROR);
         }
         identif_tail(report, Token);
-        Nothing_Allowed(report,Token);
+        Nothing_Allowed(report, Token);
     }
-    hanging_token=true;
+    hanging_token = true;
 }
 
 void match(scan_report_t *report, token_t *Token)
@@ -1468,6 +1469,7 @@ void IPS_string(scan_report_t *report, token_t *Token)
     }
 }
 
+// CHECK ME
 void atom(scan_report_t *report, token_t *Token)
 {
     // what if i receive newline CHECK ME
@@ -1486,27 +1488,36 @@ void atom(scan_report_t *report, token_t *Token)
 
     if (Token->type == TT_IDENTIFIER)
     {
-        identif_tail(report,Token);
+        identif_tail(report, Token);
     }
     else
     {
         switch (Token->type)
         {
         case TT_BRACKET_OPEN:
-            /// BRACKET FIX ME
-            bracket(report,Token);
-            
-            dot_func_call_part(report,Token);
+            Nothing_Allowed(report, Token);
+            if (Token->type != TT_BRACKET_CLOSE)
+            {
+                expression(report, Token);
+                Nothing_Allowed(report, Token);
+                if (Token->type != TT_BRACKET_CLOSE)
+                {
+                    syntax_error("missing \")\"");
+                    DIE(SYNTAX_ERROR);
+                }
+            }
+
+            dot_func_call_part(report, Token);
             break;
 
         case TT_IPS_START:
             Nothing_Allowed(report, Token);
             IPS_string(report, Token);
-            dot_func_call_part(report,Token);
+            dot_func_call_part(report, Token);
             break;
 
         case TT_LITERAL:
-            dot_func_call_part(report,Token);
+            dot_func_call_part(report, Token);
             break;
 
         default:
