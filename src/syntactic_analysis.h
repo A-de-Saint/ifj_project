@@ -7,9 +7,50 @@
 
 #ifndef IFJ26_SYNTACTIC_ANALYSIS_H
 #define IFJ26_SYNTACTIC_ANALYSIS_H
+#include <stdbool.h>
+
 
 /**
  * @brief Main function of this modul. Handles scanner. Its combination of LL1 and PSA.
  */
 int Analysis();
+
+/**
+ * @brief TOKENS inside expression.
+ * @param Token A variable to store current token
+ * @return true if matches
+ */
+bool is_standard_expression(token_t *Token);
+
+///  CHECK ME
+bool hanging_token = false;
+
+/**
+ * @brief Creates nodes for expression. 
+ * @param Token A structure to store current token
+ * @param report A variable to store scan reports
+ */
+void atom(scan_report_t *report,token_t *Token);
+
+/**
+ * @brief Get token with flag SEMICOLON_FORBIDDEN
+ * @param report Report file used for checking the options
+ * @param Token A variable to store current token
+ */
+void NoSemicolon(scan_report_t *report, token_t *Token);
+
+/**
+ * @brief Get_token with all flags allowed
+ * @param report Report file used for checking the options
+ * @param Token A variable to store current token
+ */
+void All_Allowed(scan_report_t *report, token_t *Token);
+
+/**
+ * @brief Get_token with all flags forbidden
+ * @param report Report file used for checking the options
+ * @param Token A variable to store current token
+ */
+void Nothing_Allowed(scan_report_t *report, token_t *Token);
+
 #endif

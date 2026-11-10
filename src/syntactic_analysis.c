@@ -76,27 +76,6 @@ funkci. " [Google Gemini Argon Nejvyšší]
 void DIE(error_code_t A);
 
 /**
- * @brief Get token with flag SEMICOLON_FORBIDDEN
- * @param report Report file used for checking the options
- * @param Token A variable to store current token
- */
-void NoSemicolon(scan_report_t *report, token_t *Token);
-
-/**
- * @brief Get_token with all flags allowed
- * @param report Report file used for checking the options
- * @param Token A variable to store current token
- */
-void All_Allowed(scan_report_t *report, token_t *Token);
-
-/**
- * @brief Get_token with all flags forbidden
- * @param report Report file used for checking the options
- * @param Token A variable to store current token
- */
-void Nothing_Allowed(scan_report_t *report, token_t *Token);
-
-/**
  * @brief Datatype or identif are accepted ,identif due to algebdt.
  * @param Token A variable to store current token
  * @return true if matches any datatype keyword or is identifier, else false
@@ -116,12 +95,14 @@ bool is_PSA_no_identif(token_t *Token);
  * @return true if matches
  */
 bool is_body_on_line(token_t *Token);
+
 /**
  * @brief TOKENS inside expression.
  * @param Token A variable to store current token
  * @return true if matches
  */
 bool is_standard_expression(token_t *Token);
+
 /**
  * @brief Loop of possible sequences before main function definition
  * @attention never call get_token after this function
@@ -329,8 +310,6 @@ bool have_seen_main = false;
 /// CHECK ME
 bool in_on_line_function = false;
 
-///  CHECK ME
-bool hanging_token = false;
 /// FIX ME
 bool forced_body = false;
 

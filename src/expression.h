@@ -7,8 +7,9 @@
 
 #ifndef IFJ26_EXPR_H
 #define IFJ26_EXPR_H
-#include <scanner.h>
-#include <tokens.h>
+#include "scanner.h"
+#include <stdlib.h>
+#include "tokens.h"
 
 /**
  * @brief Expression with all possible begginings
@@ -38,17 +39,6 @@ typedef enum {
     A  // Accept
 } psa_rule_t;
 
-const psa_rule_t psa_table[8][8] = {
-    /*           || AND  EQ REL ADD MUL ID  $ */
-    /* ||  */ {R, S, S, S, S, S, S, R},
-    /* AND */ {R, R, S, S, S, S, S, R},
-    /* ==  */ {R, R, R, S, S, S, S, R},
-    /* <,  */ {R, R, R, R, S, S, S, R},
-    /* +-  */ {R, R, R, R, R, S, S, R},
-    /* /*  */ {R, R, R, R, R, R, S, R},
-    /* E   */ {R, R, R, R, R, R, E, R},
-    /* $   */ {S, S, S, S, S, S, S, A}};
-
 /**
  * @enum Indexes for precedence table.
  */
@@ -59,8 +49,7 @@ typedef enum {
     I_COMP,       /// 3 <,>
     I_PLUS_MINUS, /// 4 +-
     I_MUL_DIV,    /// 5 */
-    I_DATA,       /// 6 E
-    I_DOLLAR      /// 7 $
+    I_DOLLAR      /// 6 $
 } Prec_table_index_enum;
 
 /*-----------------------------STACK----------------------------------*/

@@ -72,7 +72,9 @@ typedef enum {
     BOP_GT,     /// greater than '>' (a > b)
     BOP_GTE,    /// greater than or equal ">=" (a >= b)
     BOP_EQ,     /// equals "==" (a == b)
-    BOP_NE      /// does not equal "!=" (a != b)
+    BOP_NE,      /// does not equal "!=" (a != b)
+    BOP_OR,     /// ||
+    BOP_AND     /// &&
 } bool_operator_t;
 
 /* ------------------------------------------------------------------ */
