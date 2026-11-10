@@ -7,9 +7,9 @@
 
 #include "syntactic_analysis.h"
 #include "error.h"
+#include "expression.h"
 #include "scanner.h"
 #include "util.h"
-#include "expression.h"
 
 #define syntax_error(message) error_report(SYNTAX_ERROR, message "\n")
 // PARAMS seem OK
@@ -902,7 +902,7 @@ void body_on_line(scan_report_t *report, token_t *Token)
             /// IDENTIF EXPR REST
             identif_tail(report, Token);
             // Will be solved
-            //FIX ME
+            // FIX ME
             PSA_rest_first_is_operand(report, Token);
             /// MATCH OPT
             MATCH_OPT;
@@ -1005,7 +1005,7 @@ void body_on_line(scan_report_t *report, token_t *Token)
     else if (is_PSA_no_identif(Token))
     {
         /// FIX ME
-        PSA_no_identif(report,Token);
+        PSA_no_identif(report, Token);
     }
 }
 
@@ -1127,9 +1127,8 @@ void identif_tail(scan_report_t *report, token_t *Token)
     All_Allowed(report, Token);
     if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) || REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
     {
-        ///CHECK ME
+        /// CHECK ME
         return;
-
     }
     else
     {
