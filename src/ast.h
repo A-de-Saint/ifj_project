@@ -17,7 +17,9 @@ AI (LLM) usage:
     "A teď po tomhle našem povídání mi napiš podrobný návod jak mám udělat tu strukturu Ast. Sežeň si informace o mém projektu z předchozích konverzací. Buď velmi pečlivý. A zkus respektovat jak už jsem nazval ast části v expression.c a .h. "
     
     " Hele pro jistotu to udelej jeste jednou aby sis byl 100 procentne jisty ze mas postihnute vse ze syntakticke analyzy.
-    A to ze generujes kod je fajn, klidne ho zase vygeneruj, ale hlavne navod na implementaci, Navod jak tu structuru udelat " [Google Gemini Argon Highest]
+    A to ze generujes kod je fajn, klidne ho zase vygeneruj, ale hlavne navod na implementaci, Navod jak tu structuru udelat " 
+    
+    " Hele nevim kdes sebral operator type_t, Tady mas soubor Tokens.h a expression .h a operator_type_t se zbav nebo ho definuj "[Google Gemini Argon Highest]
         points taken (everything written manually):
             - use "///" for inline comments (better for Doxygen)
             - add include guard (#ifndef TOKENS_H ...)
