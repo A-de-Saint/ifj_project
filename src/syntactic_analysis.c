@@ -1215,12 +1215,7 @@ void case_loop(scan_report_t *report, token_t *Token)
     else
     {
         /// CASE NOT END
-        if ((Token->type == TT_IPS_START))
-        {
-            Nothing_Allowed(report, Token);
-            IPS_string(report, Token);
-        }
-        else if (Token->type == TT_LITERAL)
+        if (Token->type == TT_LITERAL)
         {
         }
         else if (Token->type == TT_IDENTIFIER)

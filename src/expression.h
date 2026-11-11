@@ -10,6 +10,7 @@
 #include "scanner.h"
 #include "tokens.h"
 #include <stdlib.h>
+#include "ast.h"
 
 /**
  * @brief Expression with all possible begginings
@@ -20,10 +21,11 @@ void std_expr_PSA(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Expresion with Node 1 already on a stack expecting operand
+ * @attention I might need to receive node
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void PSA_rest_first_is_operand(scan_report_t *report, token_t *Token);
+void PSA_rest_first_is_operand(scan_report_t *report, token_t *Token, node_AST_t* node);
 
 /**
  * @brief Expresion when first item is not identif

@@ -17,6 +17,23 @@
         DIE(INTERNAL_ERROR);                                   \
     }                                                          \
     while (0)
+
+/**
+ * @brief No semicolon
+ */
+#define start_expression_analysis    \
+    stack_t stack;\
+    if (!stack_init(&stack, 16))\
+    {\
+        /* Could be changed*/ \
+        reallocation_error;\
+    }\
+    stack_item_t bottom;\
+    bottom.type = EXP_OPERATOR;\
+    if (!push_stack(&bottom, &stack))\
+    {\
+        reallocation_error;\
+    }
 /*-----------------------------------------------------------------------*/
 
 bool stack_init(stack_t *stack, size_t start_capacity)
@@ -192,23 +209,8 @@ bool reduce_function(stack_t *stack)
 
 void PSA_no_identif(scan_report_t *report, token_t *Token)
 {
-    bool expecting_atom = true;
-    stack_t stack;
-
-    if (!stack_init(&stack, 16))
-    {
-        // Could be changed
-        reallocation_error;
-    }
-
-    stack_item_t bottom;
-    bottom.type = EXP_OPERATOR;
-
-    if (!push_stack(&bottom, &stack))
-    {
-        reallocation_error;
-    }
-
+    bool expecting_atom=true;
+    start_expression_analysis
     while (true)
     {
         if (expecting_atom)
@@ -321,4 +323,20 @@ void PSA_no_identif(scan_report_t *report, token_t *Token)
             }
         }
     }
+}
+
+void PSA_rest_first_is_operand(scan_report_t *report, token_t *Token,node_AST_t *node )
+{
+    //no semicolon here
+    start_expression_analysis
+    //Because i expect operator
+    bool expecting_atom=false;
+
+    stack_item_t start;
+    start.type=NODE;
+    start.data.Node=node;
+    push_stack(&start,&stack);
+
+    ///FIX ME
+
 }
