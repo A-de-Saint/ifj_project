@@ -788,7 +788,6 @@ void argument(scan_report_t *report, token_t *Token)
     }
 }
 
-// FIX ME perhaps, i am also called with the giant appendix
 void Of_Type(scan_report_t *report, token_t *Token)
 {
     NoSemicolon(report, Token);
@@ -1114,7 +1113,7 @@ void for_function(scan_report_t *report, token_t *Token)
     }
     else if (Token->type == TT_KEYWORD && Token->value.keyword == K_DO && in_on_line_function)
     {
-        // DO
+        /// DO
         in_on_line_function = false;
     }
     else
@@ -1360,7 +1359,7 @@ void guts(scan_report_t *report, token_t *Token)
 
 void expression(scan_report_t *report, token_t *Token)
 {
-    /// Msight be a little issue when in for there would be expression And on newline; CHECK ME
+    /// Might be a little issue when in for there would be expression And on newline; CHECK ME
     NoSemicolon(report, Token);
 
     if (Token->type == TT_KEYWORD && Token->value.keyword == K_IF)
@@ -1469,7 +1468,7 @@ void IPS_string(scan_report_t *report, token_t *Token)
     }
 }
 
-// CHECK ME
+// CHECK ME SEMICOLON handling SEEMS off to me;
 void atom(scan_report_t *report, token_t *Token)
 {
     // what if i receive newline CHECK ME
@@ -1495,6 +1494,7 @@ void atom(scan_report_t *report, token_t *Token)
         switch (Token->type)
         {
         case TT_BRACKET_OPEN:
+            ///BRACKETS
             Nothing_Allowed(report, Token);
             if (Token->type != TT_BRACKET_CLOSE)
             {
@@ -1511,6 +1511,7 @@ void atom(scan_report_t *report, token_t *Token)
             break;
 
         case TT_IPS_START:
+            ///INTERPOLATED STRING
             Nothing_Allowed(report, Token);
             IPS_string(report, Token);
             dot_func_call_part(report, Token);
