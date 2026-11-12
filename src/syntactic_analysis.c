@@ -142,7 +142,7 @@ node_AST_t *Extension(scan_report_t *report, token_t *Token);
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void Extension_Multiple_NL(scan_report_t *report, token_t *Token);
+node_AST_t* Extension_Multiple_NL(scan_report_t *report, token_t *Token);
 
 /**
  * @brief body of extension all on the same line With semicolons
@@ -150,7 +150,7 @@ void Extension_Multiple_NL(scan_report_t *report, token_t *Token);
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void extension_multiple_one_line_SEMI(scan_report_t *report, token_t *Token);
+node_AST_t* extension_multiple_one_line_SEMI(scan_report_t *report, token_t *Token);
 
 /**
  * @brief body of extension without indents
@@ -158,7 +158,7 @@ void extension_multiple_one_line_SEMI(scan_report_t *report, token_t *Token);
  * @param Token A variable to store current token
  * @attention Is expecting new Token
  */
-void Extension_One_Line(scan_report_t *report, token_t *Token);
+node_AST_t* Extension_One_Line(scan_report_t *report, token_t *Token);
 
 /**
  * @brief body of extension without indents
@@ -167,7 +167,7 @@ void Extension_One_Line(scan_report_t *report, token_t *Token);
  * @pre DEF Token
  * @attention Is not expecting new Token
  */
-void Extension_One_Line_no_DEF(scan_report_t *report, token_t *Token);
+node_AST_t* Extension_One_Line_no_DEF(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Represents declaration of a function
@@ -448,8 +448,9 @@ void Phase_1(scan_report_t *report, token_t *Token, node_AST_t *program_node)
     else if (Token->type == TT_AT_MAIN)
         return;
     else if (Token->value.keyword == K_CASE && Token->type == TT_KEYWORD)
-
+    {   
         ast_append_node(program_node->as.program.first_decl, case_class(report, Token));
+    }
     else
     {
         syntax_error("Not allowed token sequence");
@@ -461,18 +462,23 @@ void Phase_1(scan_report_t *report, token_t *Token, node_AST_t *program_node)
 
 node_AST_t *case_class(scan_report_t *report, token_t *Token)
 {
+
     NoSemicolon(report, Token);
     if (!(Token->type == TT_KEYWORD && Token->value.keyword == K_CLASS))
     {
         syntax_error("Missing \"class\"");
         DIE(SYNTAX_ERROR);
     }
+
     NoSemicolon(report, Token);
     if (Token->type != TT_IDENTIFIER)
     {
         syntax_error("An identifier expected after \"class\"");
         DIE(SYNTAX_ERROR);
     }
+    node_AST_t* friend=ast_node_create(AST_CASE_CLASS);
+
+    
     // CHeck ME
     Nothing_Allowed(report, Token);
     if (Token->type != TT_BRACKET_OPEN)
@@ -485,12 +491,16 @@ node_AST_t *case_class(scan_report_t *report, token_t *Token)
 
 node_AST_t *Type(scan_report_t *report, token_t *Token)
 {
+    node_AST_t* nnodek=ast_node_create(AST_TYPE_ALIAS);
+
     NoSemicolon(report, Token);
     if (Token->type != TT_IDENTIFIER)
     {
         syntax_error("An identifier was expected");
         DIE(SYNTAX_ERROR);
     }
+    nnodek->as.type_alias.alias_name=ast_strdup_ident(Token);
+
     NoSemicolon(report, Token);
     if (Token->type != TT_ASSIGNMENT)
     {
@@ -498,10 +508,11 @@ node_AST_t *Type(scan_report_t *report, token_t *Token)
         DIE(SYNTAX_ERROR);
     }
 
+    ///FIX ME
     NoSemicolon(report, Token);
     if (Is_Data_Type(Token))
     {
-        Data_Type(report, Token);
+        Data_Type(report, Token,node);
         // because data type without unification can occur and token is not |
         hanging_token = true;
     }
@@ -527,6 +538,8 @@ node_AST_t *Extension(scan_report_t *report, token_t *Token)
         DIE(SYNTAX_ERROR);
     }
 
+    node_AST_t* ext_node=ast_node_create(AST_EXTENSION);
+    ext_node->as.extension.recv_name= ast_strdup_ident(Token);
     /// OF TYPE
     NoSemicolon(report, Token);
     if (Token->type != TT_COLON)
@@ -535,7 +548,7 @@ node_AST_t *Extension(scan_report_t *report, token_t *Token)
         DIE(SYNTAX_ERROR);
     }
     else
-        Of_Type(report, Token);
+        ext_node->as.extension.recv_type=Of_Type(report, Token);
 
     if (Token->type != TT_BRACKET_CLOSE)
     {
@@ -557,7 +570,7 @@ node_AST_t *Extension(scan_report_t *report, token_t *Token)
         {
             /// EXTENSION_BODY - indent
             NoSemicolon(report, Token);
-            Extension_Multiple_NL(report, Token);
+            ext_node->as.extension.first_method =Extension_Multiple_NL(report, Token);
         }
     }
     else
@@ -568,46 +581,51 @@ node_AST_t *Extension(scan_report_t *report, token_t *Token)
             syntax_error("Expected def keyword");
             DIE(SYNTAX_ERROR);
         }
-        extension_multiple_one_line_SEMI(report, Token);
+        ext_node->as.extension.first_method=extension_multiple_one_line_SEMI(report, Token);
     }
+    return ext_node;
 }
 
-void Extension_Multiple_NL(scan_report_t *report, token_t *Token)
+node_AST_t* Extension_Multiple_NL(scan_report_t *report, token_t *Token)
 {
-    Extension_One_Line(report, Token);
+    node_AST_t* first_extension_def;
+    first_extension_def=Extension_One_Line(report, Token);
 
     All_Allowed(report, Token);
 
     if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) && !(Token->type == TT_DEDENT))
     {
-        Extension_Multiple_NL(report, Token);
+        first_extension_def->next= Extension_Multiple_NL(report, Token);
         return;
     }
     else if (Token->type == TT_DEDENT)
-        return;
+        return first_extension_def;
     else
     {
         syntax_error("Expected an end of indentation");
         DIE(SYNTAX_ERROR);
     }
+    return first_extension_def;
 }
 
-void extension_multiple_one_line_SEMI(scan_report_t *report, token_t *Token)
+node_AST_t* extension_multiple_one_line_SEMI(scan_report_t *report, token_t *Token)
 {
-    Extension_One_Line_no_DEF(report, Token);
+    node_AST_t* first_extension_def;
+
+    first_extension_def= Extension_One_Line_no_DEF(report, Token);
 
     All_Allowed(report, Token);
 
     if (Token->type == TT_KEYWORD && Token->value.keyword == K_DEF &&
         !REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) && REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
     {
-        extension_multiple_one_line_SEMI(report, Token);
+       first_extension_def->next= extension_multiple_one_line_SEMI(report, Token);
     }
     hanging_token = true;
-    return;
+    return first_extension_def;
 }
 
-void Extension_One_Line(scan_report_t *report, token_t *Token)
+node_AST_t* Extension_One_Line(scan_report_t *report, token_t *Token)
 {
     /// Not def token
     if (!(Token->type == TT_KEYWORD && Token->value.keyword == K_DEF))
@@ -615,39 +633,47 @@ void Extension_One_Line(scan_report_t *report, token_t *Token)
         syntax_error("Not allowed token sequence");
         DIE(SYNTAX_ERROR);
     }
-    Extension_One_Line_no_DEF(report, Token);
+
+    return Extension_One_Line_no_DEF(report, Token);
 }
 
-void Extension_One_Line_no_DEF(scan_report_t *report, token_t *Token)
+node_AST_t* Extension_One_Line_no_DEF(scan_report_t *report, token_t *Token)
 {
+    node_AST_t *Method=ast_node_create(AST_FUN_DECL);
     NoSemicolon(report, Token);
     if (Token->type != TT_IDENTIFIER)
     {
         syntax_error("Missing an identifier of a function");
         DIE(SYNTAX_ERROR);
     }
+    Method->as.fun_decl.name=ast_strdup_ident(Token);
 
     /// No semicolon or nothing allowed??
     NoSemicolon(report, Token);
     if (Token->type == TT_BRACKET_OPEN)
     {
         // FUN_Brackets
+        Method->as.fun_decl.has_param_parens=true;
 
-        PARAMS;
+        PARAMS(Method->as.fun_decl.first_param);
     }
+    else
+        Method->as.fun_decl.has_param_parens=false;
 
+    Method->as.fun_decl.ret_type=NULL;
     if (Token->type == TT_COLON)
     {
         /// OF TYPE
-        Of_Type(report, Token);
+        Method->as.fun_decl.ret_type=   Of_Type(report, Token);
     }
 
     if (Token->type != TT_ASSIGNMENT)
     {
+        ast_node_free(Method);
         syntax_error("An \"=\" was expected");
         DIE(SYNTAX_ERROR);
     }
-    body(report, Token);
+    Method->as.fun_decl.body=body(report, Token);
 }
 
 node_AST_t *Fun_Decl(scan_report_t *report, token_t *Token)
