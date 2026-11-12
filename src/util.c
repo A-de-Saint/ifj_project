@@ -99,11 +99,12 @@ bool vector_init(vector_t *vector, size_t member_size, size_t capacity)
 bool vector_add(vector_t *vector, void *item)
 {
     // realloc if needed
-    if (vector->count + 1 >= vector->capacity)
+    if (vector->count >= vector->capacity)
     {
         void *tmp = realloc(vector->data, vector->capacity * 2 * vector->member_size);
         if (tmp == NULL)
             return false;
+        vector->data = tmp;
         vector->capacity *= 2;
     }
 
