@@ -8,6 +8,7 @@
 #ifndef IFJ26_TOKENS_H
 #define IFJ26_TOKENS_H
 
+#include "util.h"
 #include <stdbool.h>
 
 /*
@@ -27,7 +28,8 @@ typedef enum {
     LT_INT = 0, /// integer literal type
     LT_DOUBLE,  /// double literal type
     LT_STRING,  /// string literal type
-    LT_BOOL     /// bool literal type
+    LT_BOOL,    /// bool literal type
+    LT_UNIT     /// unit literal type (valueless, represented by "()")
 } literal_type_t;
 
 /**
@@ -113,16 +115,14 @@ typedef enum {
  */
 typedef enum {
     /* base assignment */
-    TT_IDENTIFIER = 0, /// identifier              -> value: <char *> identifier
+    TT_IDENTIFIER = 0, /// identifier              -> value: <dynamic_buffer_t> identifier
     TT_KEYWORD,        /// keyword                 -> value: <keyword_t> keyword
     TT_LITERAL,        /// literal                 -> value: <literal_t> literal
     TT_ASSIGNMENT,     /// assignment '='          -> valueless
     TT_OPERATOR,       /// operator                -> value: <operator_t> op
     TT_COMMA,          /// comma ','               -> valueless
-    TT_SEMICOLON,      /// semicolon ';'           -> valueless
     TT_COLON,          /// colon ':'               -> valueless
     TT_INDENT,         /// indent                  -> value: <unsigned> indent
-    TT_NEWLINE,        /// newline '\n'            -> valueless
     TT_EOF,            /// end of file EOF         -> valueless
     TT_BRACKET_OPEN,   /// bracket open '('        -> valueless
     TT_BRACKET_CLOSE,  /// bracket close ')'       -> valueless
@@ -132,9 +132,10 @@ typedef enum {
     TT_BOOL_OPERATOR, /// boolean operator     -> value: <bool_operator_t> bool_op
 
     /* CONTROL extension */
-    TT_GUARD_TO,    /// for guard 'to'       -> valueless
-    TT_GUARD_UNTIL, /// for guard 'from'     -> valueless
-    TT_GUARD_BY,    /// for guard 'by'       -> valueless
+    TT_FOR_ARROW, /// for assignment arrow '<-' -> valueless
+    TT_FOR_TO,    /// for magic word 'to'       -> valueless
+    TT_FOR_UNTIL, /// for magic word 'from'     -> valueless
+    TT_FOR_BY,    /// for magic word 'by'       -> valueless
 
     /* VALMEM extension */
     TT_MEMBER_DOT, /// member '.' (smth.toString)   -> valueless
@@ -145,10 +146,12 @@ typedef enum {
     TT_UNDERSCORE, /// '_' meaning default case     -> valueless
 
     /* INTERPOLATEDS extension */
+    TT_IPS_START,            /// start of an interpolated string 's"'          -> valueless
     TT_IPS_STRING_LITERAL,   /// string literal part of an interpolated string -> value: <char*> interps_str_lit
-    TT_IPS_IDENTIFIER,       /// interpolated string identifier ("$id$")       -> value: <char*> identifier
+    TT_IPS_IDENTIFIER,       /// interpolated string identifier ("$id$")       -> value: <dynamic_buffer_t> identifier
     TT_IPS_EXPRESSION_START, /// interpolated string expression start ("${")   -> valueless
-    TT_IPS_EXPRESSION_END    /// interpolated string expression end ("}")      -> valueless
+    TT_IPS_EXPRESSION_END,   /// interpolated string expression end ("}")      -> valueless
+    TT_IPS_END               /// end of an interpolated string '"'             -> valueless
 } token_type_t;
 
 /* ------------------------------------------------------------------ */
@@ -159,13 +162,13 @@ typedef enum {
  * @brief Union of all possible values of a token
  */
 typedef union {
-    char *identifier;        /// identifier string                       <char *>
-    unsigned indent;         /// number of spaces used on indentation    <unsigned>
-    literal_t literal;       /// literal of some type                    (struct)<literal_t>
-    keyword_t keyword;       /// keyword                                 (enum)<keyword_t>
-    operator_t op;           /// operator                                (enum)<operator_t>
-    bool_operator_t bool_op; /// boolean operator                        (enum)<bool_operator_t>
-    char *interps_str_lit;   /// interpolated string literal part        <char *>
+    dynamic_buffer_t identifier; /// identifier string                       (struct)<dynamic_buffer_t>
+    unsigned indent;             /// number of spaces used on indentation    <unsigned>
+    literal_t literal;           /// literal of some type                    (struct)<literal_t>
+    keyword_t keyword;           /// keyword                                 (enum)<keyword_t>
+    operator_t op;               /// operator                                (enum)<operator_t>
+    bool_operator_t bool_op;     /// boolean operator                        (enum)<bool_operator_t>
+    char *interps_str_lit;       /// interpolated string literal part        <char *>
 } token_value_t;
 
 /* ------------------------------------------------------------------ */

@@ -16,6 +16,24 @@
 // TODO maybe could be defined in main or somewhere
 #define PROGRAM_NAME_STRING "ifj26_compiler"
 
+/* -----------------------LINE INFO---------------------------------- */
+
+/**
+ * @brief Number of line that is currently being read
+ *
+ * @note Should be defined in scanner.c
+ */
+extern unsigned current_line;
+
+/**
+ * @brief Number of column that is currently being read
+ *
+ * @note Should be defined in scanner.c
+ */
+extern unsigned current_column;
+
+/* ------------------------------------------------------------------ */
+
 /* -----------------------ERROR CODES-------------------------------- */
 
 /**
@@ -82,7 +100,7 @@ static void error_report(error_code_t error_code, const char *format, ...)
     switch (error_code)
     {
     case LEXICAL_ERROR:
-        fprintf(stderr, "lexical error");
+        fprintf(stderr, "Line %u Col %u: lexical error", current_line, current_column);
         break;
 
     case SYNTAX_ERROR:

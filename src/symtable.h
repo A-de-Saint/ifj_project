@@ -12,6 +12,7 @@
 #include <stdint.h> //needed for datatypes
 #include <stdlib.h>
 
+// TODO check if this is truly needed and must be like this
 /* -----------------------DATATYPE TYPE------------------------------ */
 
 /*
@@ -68,6 +69,12 @@ typedef uint8_t datatype_t;
 /* -----------------------SYMTABLE----------------------------------- */
 
 /**
+ * @brief Encapsulated symtable structure
+ *
+ */
+struct symtable;
+
+/**
  * @brief Definition of the type of the key of symtable
  */
 typedef const char *symtable_key_t;
@@ -83,7 +90,7 @@ typedef struct symtable_element {
  *
  * @note Note that it's a pointer to a pointer, it's this way for realloc purposes
  */
-typedef struct symtable **symtable_t;
+typedef struct symtable *symtable_t;
 
 /**
  * @brief Initializes the symbol table to bucket_count
@@ -118,7 +125,7 @@ symtable_element_t *symtable_find(symtable_t symtable, symtable_key_t key);
  * @param key key to be found or added
  * @return symtable_element_t* found or added element or NULL in case of allocation failure
  */
-symtable_element_t *symtable_lookup_add(symtable_t symtable, symtable_key_t key);
+symtable_element_t *symtable_lookup_add(symtable_t *symtable, symtable_key_t key);
 
 /**
  * @brief Removes element with given key from symtable
