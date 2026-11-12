@@ -34,6 +34,7 @@ AI (LLM) usage:
 #include <stddef.h>
 #include "tokens.h"
 #include <stdint.h>
+#include "util.h"   //for vector_t
 
 typedef struct node_AST node_AST_t;
 
@@ -95,6 +96,8 @@ typedef uint8_t datatype_t;
 #define DT_COMBINE_TYPES(datatype_1, datatype_2) ((datatype_1) | (datatype_2))
 
 /* ------------------------------------------------------------------ */
+
+typedef vector_t class_ids_vector_t;
 
 // strictly for semantics
 typedef struct {
