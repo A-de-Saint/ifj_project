@@ -9,7 +9,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
-#include <stdio.h>
 
 // Symtable capacity upon initialization - a prime number to increase effectivity
 // #define SYMTABLE_INIT_CAPACITY 257
@@ -77,27 +76,27 @@ static inline size_t symtable_hash_index(struct symtable *symtable, symtable_key
  */
 void symtable_rehash_all(struct symtable *old_symtable, struct symtable *new_symtable)
 {
-	//loop that rehashed all elements and copies their data
+    // loop that rehashed all elements and copies their data
     for (size_t i = 0; i < old_symtable->bucket_count; i++)
-	{
-		symtable_key_t curr_key = old_symtable->data[i].data.key;
+    {
+        symtable_key_t curr_key = old_symtable->data[i].data.key;
 
-		//if data found, copy
-		if (curr_key != NULL)
-		{
-			//get index in new_symtable
-			size_t idx = symtable_hash_index(new_symtable, curr_key);
-			
-			//while not a free slot, increase idx in a circular manner
-			while (new_symtable->data[idx].data.key != NULL)
-				idx = (idx + 1) % new_symtable->bucket_count;
+        // if data found, copy
+        if (curr_key != NULL)
+        {
+            // get index in new_symtable
+            size_t idx = symtable_hash_index(new_symtable, curr_key);
 
-			//now, idx should be on a free slot
+            // while not a free slot, increase idx in a circular manner
+            while (new_symtable->data[idx].data.key != NULL)
+                idx = (idx + 1) % new_symtable->bucket_count;
 
-			//copy the slot
-			memcpy(&new_symtable->data[idx], &old_symtable->data[i], sizeof(struct symtable_slot));
-		}
-	}
+            // now, idx should be on a free slot
+
+            // copy the slot
+            memcpy(&new_symtable->data[idx], &old_symtable->data[i], sizeof(struct symtable_slot));
+        }
+    }
 
     new_symtable->count = old_symtable->count;
 }
@@ -109,7 +108,8 @@ void symtable_rehash_all(struct symtable *old_symtable, struct symtable *new_sym
 symtable_t symtable_init(size_t bucket_count)
 {
     // allocs symtable + bucket_count elements
-    struct symtable *symtab = (struct symtable *)calloc(1, sizeof(struct symtable) + bucket_count * sizeof(struct symtable_slot));
+    struct symtable *symtab =
+        (struct symtable *)calloc(1, sizeof(struct symtable) + bucket_count * sizeof(struct symtable_slot));
     if (symtab == NULL)
         return NULL;
 
@@ -137,7 +137,7 @@ symtable_element_t *symtable_find(symtable_t symtable, symtable_key_t key)
     struct symtable_slot *slot = &symtable->data[idx];
 
     // iteration through indices (only those that have ever been occupied)
-    //count limit, because it's possible that all have been occupied
+    // count limit, because it's possible that all have been occupied
     for (unsigned cnt = 0; slot->previously_occupied && cnt < symtable->bucket_count; cnt++)
     {
         if (slot->data.key != NULL)
@@ -166,12 +166,12 @@ symtable_element_t *symtable_lookup_add(symtable_t *symtable, symtable_key_t key
     if ((float)((float)(symtab->count + 1) / (float)symtab->bucket_count) > MAX_LOAD_FACTOR)
     {
         // alloc new symtable
-        struct symtable *new_symtable =
-            (struct symtable *)calloc(1, sizeof(struct symtable) + symtab->bucket_count * 2 * sizeof(struct symtable_slot));
+        struct symtable *new_symtable = (struct symtable *)calloc(
+            1, sizeof(struct symtable) + symtab->bucket_count * 2 * sizeof(struct symtable_slot));
         if (!new_symtable)
             return NULL;
 
-		new_symtable->bucket_count = symtab->bucket_count * 2;
+        new_symtable->bucket_count = symtab->bucket_count * 2;
 
         // rehash
         symtable_rehash_all(symtab, new_symtable);
@@ -196,7 +196,7 @@ symtable_element_t *symtable_lookup_add(symtable_t *symtable, symtable_key_t key
 
     struct symtable_slot *slot = &symtab->data[idx];
 
-    //count limit, because it's possible that all have been occupied
+    // count limit, because it's possible that all have been occupied
     for (unsigned cnt = 0; slot->previously_occupied && cnt < symtab->bucket_count; cnt++)
     {
         if (slot->data.key == NULL)
@@ -232,7 +232,7 @@ symtable_element_t *symtable_lookup_add(symtable_t *symtable, symtable_key_t key
     // mark the slot as previously occupied (since it is now)
     first_free_slot->previously_occupied = true;
 
-    symtab->count++;    //element added atp
+    symtab->count++; // element added atp
 
     return &first_free_slot->data;
 }
@@ -246,7 +246,7 @@ bool symtable_remove_key(symtable_t symtable, symtable_key_t key)
 
     struct symtable_slot *slot = &symtable->data[idx];
 
-    //count limit, because it's possible that all have been occupied
+    // count limit, because it's possible that all have been occupied
     for (unsigned cnt = 0; slot->previously_occupied && cnt < symtable->bucket_count; cnt++)
     {
         if (slot->data.key != NULL)
@@ -260,7 +260,7 @@ bool symtable_remove_key(symtable_t symtable, symtable_key_t key)
                 return true;
             }
         }
-        idx = (idx + 1) % symtable->bucket_count;
+        idx  = (idx + 1) % symtable->bucket_count;
         slot = &symtable->data[idx];
     }
 
