@@ -70,10 +70,11 @@ typedef struct node_AST node_AST_t;
  */
 typedef uint8_t datatype_t;
 
-#define DT_INT    ((datatype_t)0x1) /// Integer datatype    (0b00000001)
-#define DT_DOUBLE ((datatype_t)0x2) /// Double datatype     (0b00000010)
-#define DT_STRING ((datatype_t)0x4) /// String datatype     (0b00000100)
-#define DT_BOOL   ((datatype_t)0x8) /// Boolean datatype    (0b00001000)
+#define DT_INT    ((datatype_t)0x1)  /// Integer datatype    (0b00000001)
+#define DT_DOUBLE ((datatype_t)0x2)  /// Double datatype     (0b00000010)
+#define DT_STRING ((datatype_t)0x4)  /// String datatype     (0b00000100)
+#define DT_BOOL   ((datatype_t)0x8)  /// Boolean datatype    (0b00001000)
+#define DT_UNIT   ((datatype_t)0x10) /// ()
 
 /**
  * @brief Macro substituting a bool that datatype_1 and datatype_2 contain the same datatypes

@@ -12,7 +12,7 @@
 #define reallocation_error                                     \
     do                                                         \
     {                                                          \
-        stack_free(&stack);                                    \
+        stack_free(stack);                                     \
         error_report(INTERNAL_ERROR, "reallocation failed\n"); \
         DIE(INTERNAL_ERROR);                                   \
     }                                                          \
@@ -21,18 +21,22 @@
 /**
  * @brief No semicolon
  */
-#define start_expression_analysis     \
-    stack_t stack;                    \
-    if (!stack_init(&stack, 16))      \
-    {                                 \
-        /* Could be changed*/         \
-        reallocation_error;           \
-    }                                 \
-    stack_item_t bottom;              \
-    bottom.type = EXP_OPERATOR;       \
-    if (!push_stack(&bottom, &stack)) \
-    {                                 \
-        reallocation_error;           \
+#define start_expression_analysis                              \
+    stack_t stack;                                             \
+    if (!stack_init(&stack, 16))                               \
+    {                                                          \
+        /* Could be changed*/                                  \
+        stack_free(&stack);                                    \
+        error_report(INTERNAL_ERROR, "reallocation failed\n"); \
+        DIE(INTERNAL_ERROR);                                   \
+    }                                                          \
+    stack_item_t bottom;                                       \
+    bottom.type = EXP_OPERATOR;                                \
+    if (!push_stack(&bottom, &stack))                          \
+    {                                                          \
+        stack_free(&stack);                                    \
+        error_report(INTERNAL_ERROR, "reallocation failed\n"); \
+        DIE(INTERNAL_ERROR);                                   \
     }
 /*-----------------------------------------------------------------------*/
 
@@ -186,6 +190,27 @@ static Prec_table_index_enum get_prec_table_index(scan_report_t *report, token_t
     }
 }
 
+bool reduce_function(stack_t *stack)
+{
+    if (!(stack->top_index >= 4 && stack->stack[stack->top_index].type == NODE &&
+          stack->stack[stack->top_index - 1].type == EXP_OPERATOR && stack->stack[stack->top_index - 2].type == NODE &&
+          stack->stack[stack->top_index - 3].type == L_SHIFT))
+        return false;
+    /// NEW NOde creation FIX ME
+
+    stack->top_index -= 4;
+    stack_item_t new_item;
+    new_item.type      = NODE;
+    new_item.data.Node = NULL;
+    if (!push_stack(&new_item, stack))
+    {
+        stack_free(stack);
+        error_report(INTERNAL_ERROR, "reallocation failed\n");
+        DIE(INTERNAL_ERROR);
+    }
+    return true;
+}
+
 static void psa_loop(stack_t *stack, scan_report_t *report, token_t *Token, bool expecting_atom)
 {
     while (true)
@@ -196,7 +221,7 @@ static void psa_loop(stack_t *stack, scan_report_t *report, token_t *Token, bool
             stack_item_t node_item;
             node_item.type      = NODE;
             node_item.data.Node = NULL; // MISSING AST FIX ME
-            if (!push_stack(&node_item, &stack))
+            if (!push_stack(&node_item, stack))
             {
                 reallocation_error;
             }
@@ -303,28 +328,7 @@ static void psa_loop(stack_t *stack, scan_report_t *report, token_t *Token, bool
     }
 }
 
-bool reduce_function(stack_t *stack)
-{
-    if (!(stack->top_index >= 4 && stack->stack[stack->top_index].type == NODE &&
-          stack->stack[stack->top_index - 1].type == EXP_OPERATOR && stack->stack[stack->top_index - 2].type == NODE &&
-          stack->stack[stack->top_index - 3].type == L_SHIFT))
-        return false;
-    /// NEW NOde creation FIX ME
-
-    stack->top_index -= 4;
-    stack_item_t new_item;
-    new_item.type      = NODE;
-    new_item.data.Node = NULL;
-    if (!push_stack(&new_item, stack))
-    {
-        stack_free(stack);
-        error_report(INTERNAL_ERROR, "reallocation failed\n");
-        DIE(INTERNAL_ERROR);
-    }
-    return true;
-}
-
-node_AST_t* PSA_no_identif(scan_report_t *report, token_t *Token)
+node_AST_t *PSA_no_identif(scan_report_t *report, token_t *Token)
 {
     bool expecting_atom = true;
     start_expression_analysis
@@ -332,7 +336,7 @@ node_AST_t* PSA_no_identif(scan_report_t *report, token_t *Token)
         psa_loop(&stack, report, Token, expecting_atom);
 }
 
-node_AST_t* PSA_rest_first_is_operand(scan_report_t *report, token_t *Token, node_AST_t *node)
+node_AST_t *PSA_rest_first_is_operand(scan_report_t *report, token_t *Token, node_AST_t *node)
 {
     // no semicolon here
     start_expression_analysis
@@ -347,7 +351,7 @@ node_AST_t* PSA_rest_first_is_operand(scan_report_t *report, token_t *Token, nod
     psa_loop(&stack, report, Token, expecting_atom);
 }
 
-node_AST_t* std_expr_PSA(scan_report_t *report, token_t *Token)
+node_AST_t *std_expr_PSA(scan_report_t *report, token_t *Token)
 {
     // IT is basically the same;
     hanging_token = true;

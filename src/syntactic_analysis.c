@@ -10,25 +10,26 @@
 #include "util.h"
 
 // PARAMS seem OK
-#define PARAMS                                   \
-    do                                           \
-    {                                            \
-        NoSemicolon(report, Token);              \
-        if (Token->type != TT_IDENTIFIER)        \
-        {                                        \
-            if (Token->type != TT_BRACKET_CLOSE) \
-            {                                    \
-                syntax_error("missing \")\"");   \
-                DIE(SYNTAX_ERROR);               \
-            }                                    \
-            NoSemicolon(report, Token);          \
-        }                                        \
-        else                                     \
-        {                                        \
-            Parameter(report, Token);            \
-            NoSemicolon(report, Token);          \
-        }                                        \
-    }                                            \
+#define PARAMS(out_param_list)                         \
+    do                                                 \
+    {                                                  \
+        NoSemicolon(report, Token);                    \
+        if (Token->type != TT_IDENTIFIER)              \
+        {                                              \
+            if (Token->type != TT_BRACKET_CLOSE)       \
+            {                                          \
+                syntax_error("missing \")\"");         \
+                DIE(SYNTAX_ERROR);                     \
+            }                                          \
+            out_param_list = NULL;                     \
+            NoSemicolon(report, Token);                \
+        }                                              \
+        else                                           \
+        {                                              \
+            out_param_list = Parameter(report, Token); \
+            NoSemicolon(report, Token);                \
+        }                                              \
+    }                                                  \
     while (0)
 
 /// This is wrong as well Where is my bracket when no expression appears. FIXED
@@ -112,28 +113,28 @@ bool is_standard_expression(token_t *Token);
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void Phase_1(scan_report_t *report, token_t *Token,node_AST_t *program_node);
+void Phase_1(scan_report_t *report, token_t *Token, node_AST_t *program_node);
 
 /**
  * @brief Multiplication of Types declaration
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void case_class(scan_report_t *report, token_t *Token);
+node_AST_t *case_class(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Unified Type declaration
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void Type(scan_report_t *report, token_t *Token);
+node_AST_t *Type(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Extensions declaration
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void Extension(scan_report_t *report, token_t *Token);
+node_AST_t *Extension(scan_report_t *report, token_t *Token);
 
 /**
  * @brief body of extension with indents
@@ -173,7 +174,7 @@ void Extension_One_Line_no_DEF(scan_report_t *report, token_t *Token);
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void Fun_Decl(scan_report_t *report, token_t *Token);
+node_AST_t *Fun_Decl(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Parameters of normal function continuation 1
@@ -182,7 +183,7 @@ void Fun_Decl(scan_report_t *report, token_t *Token);
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-node_AST_t * Parameter(scan_report_t *report, token_t *Token);
+node_AST_t *Parameter(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Type handling for extensions of ifj. ALGEBDT
@@ -191,56 +192,56 @@ node_AST_t * Parameter(scan_report_t *report, token_t *Token);
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-semantic_datatype_t * Of_Type(scan_report_t *report, token_t *Token);
+semantic_datatype_t *Of_Type(scan_report_t *report, token_t *Token);
 
 /**
  * @attention Before calling we have to know we have datatype token
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-semantic_datatype_t* Data_Type(scan_report_t *report, token_t *Token);
+datatype_t Data_Type(scan_report_t *report, token_t *Token, datatype_t *type);
 
 /**
  * @brief Function representing possible insides of Every Function or of every IF FOR WHILE ... etc.
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-node_AST_t * body(scan_report_t *report, token_t *Token);
+node_AST_t *body(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Function representing Body of function with indentation
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-node_AST_t * body_normal(scan_report_t *report, token_t *Token);
+node_AST_t *body_normal(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Function representing possible insides of Every Function or of every IF FOR WHILE ... etc.
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-node_AST_t * body_on_line(scan_report_t *report, token_t *Token);
+node_AST_t *body_on_line(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Value is assign into variable
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-node_AST_t * expression(scan_report_t *report, token_t *Token);
+node_AST_t *expression(scan_report_t *report, token_t *Token);
 
 /**
  * @brief If that can be used in expression. Must have a else branch
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-node_AST_t* if_forced_else(scan_report_t *report, token_t *Token);
+node_AST_t *if_forced_else(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Body to solve dangling else issue in if_forced_else
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-node_AST_t * body_forced(scan_report_t *report, token_t *Token);
+node_AST_t *body_forced(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Dot function and function calls in Expressions
@@ -277,7 +278,7 @@ void case_loop(scan_report_t *report, token_t *Token);
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-node_AST_t* for_function(scan_report_t *report, token_t *Token);
+node_AST_t *for_function(scan_report_t *report, token_t *Token);
 
 /**
  * @brief WHILE
@@ -285,7 +286,7 @@ node_AST_t* for_function(scan_report_t *report, token_t *Token);
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-node_AST_t* while_function(scan_report_t *report, token_t *Token);
+node_AST_t *while_function(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Interpolated string from extension INTERPOLATEDS
@@ -308,7 +309,7 @@ void guts(scan_report_t *report, token_t *Token);
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-node_AST_t * dot_func_call_part(scan_report_t *report, token_t *Token,node_AST_t *base_node);
+node_AST_t *dot_func_call_part(scan_report_t *report, token_t *Token, node_AST_t *base_node);
 
 bool have_seen_main = false;
 /// CHECK ME
@@ -425,7 +426,7 @@ bool is_body_on_line(token_t *Token)
             (Token->type == TT_KEYWORD && Token->value.keyword == K_IF) || is_PSA_no_identif(Token));
 }
 
-void Phase_1(scan_report_t *report, token_t *Token,node_AST_t *program_node)
+void Phase_1(scan_report_t *report, token_t *Token, node_AST_t *program_node)
 {
     All_Allowed(report, Token);
     /// Phase2
@@ -438,27 +439,27 @@ void Phase_1(scan_report_t *report, token_t *Token,node_AST_t *program_node)
         return;
 
     if (Token->value.keyword == K_DEF && Token->type == TT_KEYWORD)
-        Fun_Decl(report, Token);
+        ast_append_node(program_node->as.program.first_decl, Fun_Decl(report, Token));
     else if (Token->value.keyword == K_EXTENSION && Token->type == TT_KEYWORD)
-        Extension(report, Token);
+        ast_append_node(program_node->as.program.first_decl, Extension(report, Token));
     else if (Token->value.keyword == K_TYPE && Token->type == TT_KEYWORD)
-        Type(report, Token);
+        ast_append_node(program_node->as.program.first_decl, Type(report, Token));
     /// This should hopefully break me out of recursion
     else if (Token->type == TT_AT_MAIN)
         return;
     else if (Token->value.keyword == K_CASE && Token->type == TT_KEYWORD)
 
-        case_class(report, Token);
+        ast_append_node(program_node->as.program.first_decl, case_class(report, Token));
     else
     {
         syntax_error("Not allowed token sequence");
         DIE(SYNTAX_ERROR);
     }
 
-    Phase_1(report, Token);
+    Phase_1(report, Token, program_node);
 }
 
-void case_class(scan_report_t *report, token_t *Token)
+node_AST_t *case_class(scan_report_t *report, token_t *Token)
 {
     NoSemicolon(report, Token);
     if (!(Token->type == TT_KEYWORD && Token->value.keyword == K_CLASS))
@@ -482,7 +483,7 @@ void case_class(scan_report_t *report, token_t *Token)
     Parameter(report, Token);
 }
 
-void Type(scan_report_t *report, token_t *Token)
+node_AST_t *Type(scan_report_t *report, token_t *Token)
 {
     NoSemicolon(report, Token);
     if (Token->type != TT_IDENTIFIER)
@@ -511,7 +512,7 @@ void Type(scan_report_t *report, token_t *Token)
     }
 }
 
-void Extension(scan_report_t *report, token_t *Token)
+node_AST_t *Extension(scan_report_t *report, token_t *Token)
 {
     NoSemicolon(report, Token);
     if (Token->type != TT_BRACKET_OPEN)
@@ -649,7 +650,7 @@ void Extension_One_Line_no_DEF(scan_report_t *report, token_t *Token)
     body(report, Token);
 }
 
-void Fun_Decl(scan_report_t *report, token_t *Token)
+node_AST_t *Fun_Decl(scan_report_t *report, token_t *Token)
 {
     NoSemicolon(report, Token);
     if (Token->type != TT_IDENTIFIER)
@@ -657,6 +658,7 @@ void Fun_Decl(scan_report_t *report, token_t *Token)
         syntax_error("Missing an identifier of a function");
         DIE(SYNTAX_ERROR);
     }
+    char *name = ast_strdup_ident(Token);
     Nothing_Allowed(report, Token);
     if (Token->type != TT_BRACKET_OPEN)
     {
@@ -664,26 +666,43 @@ void Fun_Decl(scan_report_t *report, token_t *Token)
         DIE(SYNTAX_ERROR);
     }
 
-    PARAMS;
+    node_AST_t *function = ast_node_create(AST_FUN_DECL);
 
+    function->as.fun_decl.has_param_parens = true;
+    // Makro rovnou zapíše seznam parametrů do uzlu funkce
+    PARAMS(function->as.fun_decl.first_param);
+
+    semantic_datatype_t *muj;
     /// OF TYPE
     /// Of type is not forced to exist here
     if (Token->type != TT_COLON)
     {
+        muj = NULL;
     }
     else
-        Of_Type(report, Token);
+        muj = Of_Type(report, Token);
 
     if (Token->type != TT_ASSIGNMENT)
     {
+        ast_node_free(function);
         syntax_error("A \"=\" must follow");
         DIE(SYNTAX_ERROR);
     }
-    body(report, Token);
+
+    function->as.fun_decl.is_main  = false;
+    function->as.fun_decl.name     = name;
+    function->as.fun_decl.ret_type = muj;
+    function->as.fun_decl.body     = body(report, Token);
+
+    return function;
 }
 
-node_AST_t * Parameter(scan_report_t *report, token_t *Token)
+node_AST_t *Parameter(scan_report_t *report, token_t *Token)
 {
+
+    node_AST_t *param_node    = ast_node_create(AST_PARAM);
+    param_node->as.param.name = ast_strdup_ident(Token);
+
     /// OF Type
     NoSemicolon(report, Token);
     if (Token->type != TT_COLON)
@@ -692,7 +711,7 @@ node_AST_t * Parameter(scan_report_t *report, token_t *Token)
         DIE(SYNTAX_ERROR);
     }
     else
-        Of_Type(report, Token);
+        param_node->as.param.data_type = Of_Type(report, Token);
 
     /// PARAM_NEXT
     if (Token->type == TT_COMMA)
@@ -711,7 +730,7 @@ node_AST_t * Parameter(scan_report_t *report, token_t *Token)
                 return;
             else if (Token->type == TT_IDENTIFIER)
             {
-                Parameter(report, Token);
+                param_node->next = Parameter(report, Token);
             }
             else
             {
@@ -727,7 +746,7 @@ node_AST_t * Parameter(scan_report_t *report, token_t *Token)
                 DIE(SYNTAX_ERROR);
             }
             else if (Token->type == TT_IDENTIFIER)
-                Parameter(report, Token);
+                param_node->next = Parameter(report, Token);
             else
             {
                 syntax_error("Not allowed token sequence");
@@ -792,11 +811,19 @@ void argument(scan_report_t *report, token_t *Token)
     }
 }
 
-semantic_datatype_t * Of_Type(scan_report_t *report, token_t *Token)
+semantic_datatype_t *Of_Type(scan_report_t *report, token_t *Token)
 {
     NoSemicolon(report, Token);
     if (Is_Data_Type(Token))
-        Data_Type(report, Token);
+    {
+        // CREATE THE THING FOR DATA TYPE FIX ME
+        datatype_t *type;
+        char *special;
+        semantic_class_type_t letadlo;
+
+        Data_Type(report, Token, type);
+        return ast_type_create(*type, NULL);
+    }
     else
     {
         syntax_error("Data type should have followed Double Int ... etc");
@@ -804,15 +831,39 @@ semantic_datatype_t * Of_Type(scan_report_t *report, token_t *Token)
     }
 }
 
-semantic_datatype_t* Data_Type(scan_report_t *report, token_t *Token)
+datatype_t Data_Type(scan_report_t *report, token_t *Token, datatype_t *type)
 {
-    NoSemicolon(report, Token);
+    /// FIX ME
+    if (Token->type == TT_KEYWORD)
+        switch (Token->value.keyword)
+        {
+        case K_BOOLEAN:
+            /* code */
+            break;
+        case K_DOUBLE:
+            /* code */
+            break;
+        case K_INT:
+            /* code */
+            break;
+        case K_STRING:
+            /* code */
+            break;
+        case K_UNIT:
+            /* code */
+            break;
+        default:
+            break;
+        }
+    else
+
+        NoSemicolon(report, Token);
     if (Token->type == TT_UNION_BAR)
     {
         // recursion forced
         NoSemicolon(report, Token);
         if (Is_Data_Type(Token))
-            Data_Type(report, Token);
+            Data_Type(report, Token, type);
         else
         {
             syntax_error("After Union bar a Data type must follow");
@@ -825,7 +876,7 @@ semantic_datatype_t* Data_Type(scan_report_t *report, token_t *Token)
     }
 }
 
-node_AST_t * body(scan_report_t *report, token_t *Token)
+node_AST_t *body(scan_report_t *report, token_t *Token)
 {
     NoSemicolon(report, Token);
     if (Token->type == TT_INDENT)
@@ -842,7 +893,7 @@ node_AST_t * body(scan_report_t *report, token_t *Token)
     }
 }
 
-node_AST_t * body_normal(scan_report_t *report, token_t *Token)
+node_AST_t *body_normal(scan_report_t *report, token_t *Token)
 {
     bool prev_forced = forced_body;
     forced_body      = false;
@@ -869,7 +920,7 @@ node_AST_t * body_normal(scan_report_t *report, token_t *Token)
     forced_body = prev_forced;
 }
 
-node_AST_t * body_forced(scan_report_t *report, token_t *Token)
+node_AST_t *body_forced(scan_report_t *report, token_t *Token)
 {
     NoSemicolon(report, Token);
     if (Token->type == TT_INDENT)
@@ -890,7 +941,7 @@ node_AST_t * body_forced(scan_report_t *report, token_t *Token)
     }
 }
 
-node_AST_t * body_on_line(scan_report_t *report, token_t *Token)
+node_AST_t *body_on_line(scan_report_t *report, token_t *Token)
 {
     if (Token->type == TT_IDENTIFIER)
     {
@@ -1021,7 +1072,7 @@ node_AST_t * body_on_line(scan_report_t *report, token_t *Token)
     }
 }
 
-node_AST_t* for_function(scan_report_t *report, token_t *Token)
+node_AST_t *for_function(scan_report_t *report, token_t *Token)
 {
     /// FROM
     if (Token->type != TT_IDENTIFIER)
@@ -1136,7 +1187,7 @@ node_AST_t* for_function(scan_report_t *report, token_t *Token)
     /// Body is being called by the Function calling for , because they know which body to use.
 }
 
-node_AST_t* while_function(scan_report_t *report, token_t *Token)
+node_AST_t *while_function(scan_report_t *report, token_t *Token)
 {
     expression(report, Token);
     NoSemicolon(report, Token);
@@ -1169,7 +1220,7 @@ void identif_tail(scan_report_t *report, token_t *Token)
     }
 }
 
-node_AST_t * dot_func_call_part(scan_report_t *report, token_t *Token,node_AST_t *base_node)
+node_AST_t *dot_func_call_part(scan_report_t *report, token_t *Token, node_AST_t *base_node)
 {
     All_Allowed(report, Token);
     /// NEWLINE STUFF
@@ -1368,7 +1419,7 @@ void guts(scan_report_t *report, token_t *Token)
     }
 }
 
-node_AST_t * expression(scan_report_t *report, token_t *Token)
+node_AST_t *expression(scan_report_t *report, token_t *Token)
 {
     /// Might be a little issue when in for there would be expression And on newline; CHECK ME
     NoSemicolon(report, Token);
@@ -1384,7 +1435,7 @@ node_AST_t * expression(scan_report_t *report, token_t *Token)
     }
 }
 
-node_AST_t* if_forced_else(scan_report_t *report, token_t *Token)
+node_AST_t *if_forced_else(scan_report_t *report, token_t *Token)
 {
     expression(report, Token);
 
@@ -1580,7 +1631,7 @@ int Analysis()
         DIE(SYNTAX_ERROR);
     }
     node_AST_t *root = ast_node_create(AST_PROGRAM);
-    Phase_1(&report, &Token,root);
+    Phase_1(&report, &Token, root);
 
     ///@main
     if (Token.type != TT_AT_MAIN)
@@ -1600,6 +1651,8 @@ int Analysis()
         syntax_error("Missing an identifier of a function");
         DIE(SYNTAX_ERROR);
     }
+    /// NAme of main
+    char *id_name = ast_strdup_from_token(Token);
     Nothing_Allowed(&report, &Token);
     if (Token.type != TT_BRACKET_OPEN)
     {
@@ -1633,15 +1686,25 @@ int Analysis()
         DIE(SYNTAX_ERROR);
     }
 
-    body(&report, &Token);
+    /// AST MAGIC
+    node_AST_t *Main                   = ast_node_create(AST_FUN_DECL);
+    Main->as.fun_decl.is_main          = true;
+    Main->as.fun_decl.name             = id_name;
+    Main->as.fun_decl.first_param      = NULL;
+    Main->as.fun_decl.has_param_parens = true;
+    Main->as.fun_decl.ret_type         = ast_type_create(DT_UNIT, NULL);
+    Main->as.fun_decl.body             = body(&report, &Token);
+    ast_append_node(&root->as.program.first_decl, Main);
+
     have_seen_main = true;
 
     /// PHASE will be checking wheher there isnt a second Main function
-    Phase_1(&report, &Token,root);
+    Phase_1(&report, &Token, root);
 
     if (Token.type == TT_EOF)
     {
-        // Make the transcript or something?
+        // FIX ME
+        //  Make the transcript or something?
     }
 
     /// FREE

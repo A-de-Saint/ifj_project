@@ -7,11 +7,11 @@
 
 #ifndef IFJ26_SYNTACTIC_ANALYSIS_H
 #define IFJ26_SYNTACTIC_ANALYSIS_H
+#include "ast.h"
 #include "error.h"
 #include "scanner.h"
 #include "tokens.h"
 #include <stdbool.h>
-#include "ast.h"
 
 #define syntax_error(message) error_report(SYNTAX_ERROR, message "\n")
 

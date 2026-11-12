@@ -35,7 +35,6 @@ node_AST_t *PSA_rest_first_is_operand(scan_report_t *report, token_t *Token, nod
  */
 node_AST_t *PSA_no_identif(scan_report_t *report, token_t *Token);
 
-
 typedef enum {
     S, // Shift (<)
     R, // Reduce (>)
