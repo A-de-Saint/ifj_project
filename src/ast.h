@@ -37,7 +37,6 @@ definuj "[Google Gemini Argon Highest] points taken (everything written manually
 #include "tokens.h"
 #include <stdbool.h>
 #include <stddef.h>
-#include "tokens.h"
 #include <stdint.h>
 
 typedef struct node_AST node_AST_t;
@@ -71,10 +70,10 @@ typedef struct node_AST node_AST_t;
  */
 typedef uint8_t datatype_t;
 
-#define DT_INT    ((datatype_t)0x1)  /// Integer datatype    (0b00000001)
-#define DT_DOUBLE ((datatype_t)0x2)  /// Double datatype     (0b00000010)
-#define DT_STRING ((datatype_t)0x4)  /// String datatype     (0b00000100)
-#define DT_BOOL   ((datatype_t)0x8)  /// Boolean datatype    (0b00001000)
+#define DT_INT    ((datatype_t)0x1) /// Integer datatype    (0b00000001)
+#define DT_DOUBLE ((datatype_t)0x2) /// Double datatype     (0b00000010)
+#define DT_STRING ((datatype_t)0x4) /// String datatype     (0b00000100)
+#define DT_BOOL   ((datatype_t)0x8) /// Boolean datatype    (0b00001000)
 
 /**
  * @brief Macro substituting a bool that datatype_1 and datatype_2 contain the same datatypes
@@ -105,21 +104,21 @@ typedef uint8_t datatype_t;
 typedef struct {
     datatype_t *base_types;
     size_t base_types_count;
-    //TODO check if capacity is not also needed
+    // TODO check if capacity is not also needed
 } semantic_class_type_t;
 
 typedef struct semantic_datatype semantic_datatype_t;
 
 struct semantic_datatype {
-    datatype_t base_type;       //base types
-    size_t class_types_count;   //number of class_ids or class_info
-    //TODO check if capacity is not also needed
+    datatype_t base_type;     // base types
+    size_t class_types_count; // number of class_ids or class_info
+    // TODO check if capacity is not also needed
 
     // this union is represented by an array of identifiers (filled in by syntax)
     // semantics then take the identifiers and turn them into class_info array
     union {
-        char **class_ids;                   //this one is for syntax
-        semantic_class_type_t *class_info;  //this one is for semantics (and code generator)
+        char **class_ids;                  // this one is for syntax
+        semantic_class_type_t *class_info; // this one is for semantics (and code generator)
     } class_types;
 };
 
@@ -133,13 +132,13 @@ typedef enum {
     SEM_TYPE_BOOL,        // K_BOOLEAN / LT_BOOL
     SEM_TYPE_UNIT,        // K_UNIT / LT_UNIT
     //& CUSTOM questionable
-    SEM_TYPE_CUSTOM       // TT_IDENTIFIER v Is_Data_Type (type alias / case class)
+    SEM_TYPE_CUSTOM // TT_IDENTIFIER v Is_Data_Type (type alias / case class)
 } sem_base_type_t;
 
 //& fix - custom f______ algebdt s___
 struct semantic_datatype {
     sem_base_type_t base;
-    char *custom_name;                // Vyplněno, pokud base == SEM_TYPE_CUSTOM
+    char *custom_name; // Vyplněno, pokud base == SEM_TYPE_CUSTOM
     //& questionable
     semantic_datatype_t *next_union_type; // Další typ při sjednocení přes TT_UNION_BAR ('|')
 };
@@ -155,16 +154,16 @@ typedef enum {
 } var_kind_t;
 
 typedef enum {
-    FOR_RANGE_TO = 0,     // TT_FOR_TO
-    FOR_RANGE_UNTIL,      // TT_FOR_UNTIL
+    FOR_RANGE_TO = 0, // TT_FOR_TO
+    FOR_RANGE_UNTIL,  // TT_FOR_UNTIL
     FOR_RANGE_BY
 } for_range_kind_t;
 
 //& rename
 typedef enum {
-    CASE_PAT_WILDCARD = 0,// TT_UNDERSCORE ('_')
-    CASE_PAT_LITERAL,     // TT_LITERAL
-    CASE_PAT_TYPED_VAR,   // TT_IDENTIFIER + TT_COLON + Data_Type
+    CASE_PAT_WILDCARD = 0, // TT_UNDERSCORE ('_')
+    CASE_PAT_LITERAL,      // TT_LITERAL
+    CASE_PAT_TYPED_VAR,    // TT_IDENTIFIER + TT_COLON + Data_Type
     CASE_PAT_CONSTRUCT     // TT_IDENTIFIER + '(' + guts() + ')'
 } case_pattern_kind_t;
 
@@ -206,11 +205,11 @@ typedef enum {
 // ============================================================================
 struct node_AST {
     ast_node_type_t type;
-    #ifdef CLANKER_VERSION
+#ifdef CLANKER_VERSION
     semantic_datatype_t *eval_type; // Výsledný datový typ uzlu (pro sémantiku a 3AC)
-    #else
+#else
     semantic_datatype_t type;
-    #endif
+#endif
 
     // Univerzální ukazatel na dalšího sourozence ve spojovém seznamu
     node_AST_t *next;
@@ -223,19 +222,19 @@ struct node_AST {
 
         // 2. AST_FUN_DECL (Fun_Decl, @main, Extension_One_Line_no_DEF)
         struct {
-            bool is_main;              // true pro @main
-            bool has_param_parens;     // u extension metod rozliší 'def f =' od 'def f() ='
-            char *name;                // Název funkce
-            node_AST_t *first_param;   // Seznam AST_PARAM (přes ->next)
+            bool is_main;                  // true pro @main
+            bool has_param_parens;         // u extension metod rozliší 'def f =' od 'def f() ='
+            char *name;                    // Název funkce
+            node_AST_t *first_param;       // Seznam AST_PARAM (přes ->next)
             semantic_datatype_t *ret_type; // Návratový typ z Of_Type (NULL, pokud chybí)
-            node_AST_t *body;          // AST_BLOCK z funkce body()
+            node_AST_t *body;              // AST_BLOCK z funkce body()
         } fun_decl;
 
         // 3. AST_EXTENSION
         struct {
-            char *recv_name;            // Identifikátor v 'extension (id: Type)'
+            char *recv_name;                // Identifikátor v 'extension (id: Type)'
             semantic_datatype_t *recv_type; // Typ z Of_Type v hlavičce extension
-            node_AST_t *first_method;   // Seznam AST_FUN_DECL (přes ->next)
+            node_AST_t *first_method;       // Seznam AST_FUN_DECL (přes ->next)
         } extension;
 
         // 4. AST_CASE_CLASS
@@ -266,7 +265,7 @@ struct node_AST {
             var_kind_t kind; // VAR_KIND_VAL (K_VAL) nebo VAR_KIND_VAR (K_VAR)
             char *name;
             semantic_datatype_t *declared_type; // Typ z Of_Type (NULL, pokud nebyl zadán)
-            node_AST_t *init_expr;     // Výraz za '='
+            node_AST_t *init_expr;              // Výraz za '='
         } var_decl;
 
         // 9. AST_ASSIGN
@@ -309,9 +308,9 @@ struct node_AST {
         // 14. AST_CASE_BRANCH
         struct {
             case_pattern_kind_t pat_kind;
-            char *ident_name;          // Jméno proměnné (TYPED_VAR) nebo třídy (DESTRUCT)
+            char *ident_name;              // Jméno proměnné (TYPED_VAR) nebo třídy (DESTRUCT)
             semantic_datatype_t *pat_type; // Typ u CASE_PAT_TYPED_VAR
-            node_AST_t *pat_node;      // Uzel AST_LITERAL nebo AST_IPS_STRING
+            node_AST_t *pat_node;          // Uzel AST_LITERAL nebo AST_IPS_STRING
             node_AST_t *first_destruct_id; // Seznam AST_IDENTIFIER z guts() (přes ->next)
             node_AST_t *first_guard;       // Seznam guard výrazů (přes ->next)
             node_AST_t *body_expr;         // Výraz za '=>'

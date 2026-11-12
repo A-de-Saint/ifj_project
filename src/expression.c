@@ -186,33 +186,9 @@ static Prec_table_index_enum get_prec_table_index(scan_report_t *report, token_t
     }
 }
 
-bool reduce_function(stack_t *stack)
+static void psa_loop(stack_t *stack, scan_report_t *report, token_t *Token, bool expecting_atom)
 {
-    if (!(stack->top_index >= 4 && stack->stack[stack->top_index].type == NODE &&
-          stack->stack[stack->top_index - 1].type == EXP_OPERATOR && stack->stack[stack->top_index - 2].type == NODE &&
-          stack->stack[stack->top_index - 3].type == L_SHIFT))
-        return false;
-    /// NEW NOde creation FIX ME
-
-    stack->top_index -= 4;
-    stack_item_t new_item;
-    new_item.type      = NODE;
-    new_item.data.Node = NULL;
-    if (!push_stack(&new_item, stack))
-    {
-        stack_free(stack);
-        error_report(INTERNAL_ERROR, "reallocation failed\n");
-        DIE(INTERNAL_ERROR);
-    }
-    return true;
-}
-
-void PSA_no_identif(scan_report_t *report, token_t *Token)
-{
-    bool expecting_atom = true;
-    start_expression_analysis
-
-        while (true)
+    while (true)
     {
         if (expecting_atom)
         {
@@ -259,15 +235,15 @@ void PSA_no_identif(scan_report_t *report, token_t *Token)
             if (column == -1)
             {
                 syntax_error("Invalid expression");
-                stack_free(&stack);
+                stack_free(stack);
                 DIE(SYNTAX_ERROR);
             }
 
             int row;
 
             /// HANDLING THE Hanging Token issue by checking, that top terminal is not bottom
-            stack_item_t *top_term = get_top_terminal(&stack);
-            if (top_term == &stack.stack[0])
+            stack_item_t *top_term = get_top_terminal(stack);
+            if (top_term == &stack->stack[0])
                 row = I_DOLLAR;
             else
                 row = get_prec_table_index(report, &top_term->data.Token);
@@ -278,7 +254,7 @@ void PSA_no_identif(scan_report_t *report, token_t *Token)
             case S:
                 stack_item_t shift;
                 shift.type = L_SHIFT;
-                if (!push_Lshift_stack(&shift, &stack))
+                if (!push_Lshift_stack(&shift, stack))
                 {
                     reallocation_error;
                 }
@@ -286,7 +262,7 @@ void PSA_no_identif(scan_report_t *report, token_t *Token)
                 stack_item_t op_item;
                 op_item.type       = EXP_OPERATOR;
                 op_item.data.Token = *Token;
-                if (!push_stack(&op_item, &stack))
+                if (!push_stack(&op_item, stack))
                 {
                     reallocation_error;
                 }
@@ -296,26 +272,27 @@ void PSA_no_identif(scan_report_t *report, token_t *Token)
 
             /// HAPPY END
             case A:
-                if (!(stack.top_index == 1 && stack.stack[1].type == NODE))
+                if (!(stack->top_index == 1 && stack->stack[1].type == NODE))
                 {
                     // soME ERROR.
-                    stack_free(&stack);
+                    stack_free(stack);
                     syntax_error("I DIED in expression and dont know why.");
                     DIE(SYNTAX_ERROR);
                 }
                 else
                 {
-                    stack_free(&stack);
+                    /// Return the node FIX ME
+                    stack_free(stack);
 
                     return;
                 }
                 break;
 
             case R:
-                if (!reduce_function(&stack))
+                if (!reduce_function(stack))
                 {
                     syntax_error("Invalid expression syntax");
-                    stack_free(&stack);
+                    stack_free(stack);
                     DIE(SYNTAX_ERROR);
                 }
                 expecting_atom = false;
@@ -324,6 +301,35 @@ void PSA_no_identif(scan_report_t *report, token_t *Token)
             }
         }
     }
+}
+
+bool reduce_function(stack_t *stack)
+{
+    if (!(stack->top_index >= 4 && stack->stack[stack->top_index].type == NODE &&
+          stack->stack[stack->top_index - 1].type == EXP_OPERATOR && stack->stack[stack->top_index - 2].type == NODE &&
+          stack->stack[stack->top_index - 3].type == L_SHIFT))
+        return false;
+    /// NEW NOde creation FIX ME
+
+    stack->top_index -= 4;
+    stack_item_t new_item;
+    new_item.type      = NODE;
+    new_item.data.Node = NULL;
+    if (!push_stack(&new_item, stack))
+    {
+        stack_free(stack);
+        error_report(INTERNAL_ERROR, "reallocation failed\n");
+        DIE(INTERNAL_ERROR);
+    }
+    return true;
+}
+
+void PSA_no_identif(scan_report_t *report, token_t *Token)
+{
+    bool expecting_atom = true;
+    start_expression_analysis
+
+        psa_loop(&stack, report, Token, expecting_atom);
 }
 
 void PSA_rest_first_is_operand(scan_report_t *report, token_t *Token, node_AST_t *node)
@@ -338,16 +344,12 @@ void PSA_rest_first_is_operand(scan_report_t *report, token_t *Token, node_AST_t
     start.data.Node = node;
     push_stack(&start, &stack);
 
-    /// FIX ME
-    // analyze_macro
+    psa_loop(&stack, report, Token, expecting_atom);
 }
 
 void std_expr_PSA(scan_report_t *report, token_t *Token)
 {
-    start_expression_analysis bool expecting_atom = true;
-    hanging_token                                 = true;
-    atom(report, Token);
-
-    // FIX ME
-    // analyze_macro
+    // IT is basically the same;
+    hanging_token = true;
+    PSA_no_identif(report, Token);
 }

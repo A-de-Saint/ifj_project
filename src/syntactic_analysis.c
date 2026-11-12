@@ -316,8 +316,7 @@ bool in_on_line_function = false;
 
 bool hanging_token = false;
 bool in_brackets   = false;
-/// FIX ME
-bool forced_body = false;
+bool forced_body   = false;
 
 /// definitions
 //-------------------------------------------------------------------------------------------------------//
