@@ -61,7 +61,7 @@ TEST(DynamicBuffer, EmptyBufferConcat)
     dynamic_buffer_t db;
     dynamic_buffer_init(&db, capacity);
 
-    char string[3] = {'x', 'y', 'z'};
+    char string[4] = {'x', 'y', 'z', '\0'};
 
     EXPECT_TRUE(dynamic_buffer_concat(&db, string));
     ASSERT_TRUE(db.data[0] == 'x');
@@ -82,7 +82,7 @@ TEST(DynamicBuffer, NonEmptyBufferConcat)
     dynamic_buffer_putchar(&db, 'b');
     dynamic_buffer_putchar(&db, 'c');
 
-    char string[3] = {'x', 'y', 'z'};
+    char string[4] = {'x', 'y', 'z', '\0'};
 
     EXPECT_TRUE(dynamic_buffer_concat(&db, string));
     ASSERT_TRUE(db.data[0] == 'a');
