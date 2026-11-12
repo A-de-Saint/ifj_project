@@ -1585,20 +1585,24 @@ node_AST_t *if_forced_else(scan_report_t *report, token_t *Token)
 
 node_AST_t *IPS_string(scan_report_t *report, token_t *Token)
 {
+    node_AST_t* str=ast_node_create(AST_IPS_STRING);
     if (Token->type == TT_IPS_IDENTIFIER)
     {
+        str->as.ips_string.first_part = ast_strdup_ident(Token);
+
         /// INTERP_VAR
         Nothing_Allowed(report, Token);
-
+        ///how do i put string into the first part FIX ME
         if (Token->type != TT_IPS_END)
         {
-            IPS_string(report, Token);
+            str->next= IPS_string(report, Token);
         }
     }
     else if (Token->type == TT_IPS_EXPRESSION_START)
     {
+
         /// INTERP EXPR
-        expression(report, Token);
+        str->as.ips_string.first_part = expression(report, Token);
 
         Nothing_Allowed(report, Token);
         if (Token->type != TT_IPS_EXPRESSION_END)
@@ -1609,16 +1613,19 @@ node_AST_t *IPS_string(scan_report_t *report, token_t *Token)
         Nothing_Allowed(report, Token);
         if (Token->type != TT_IPS_END)
         {
-            IPS_string(report, Token);
+           str->next= IPS_string(report, Token);
         }
     }
     else if (Token->type == TT_IPS_STRING_LITERAL)
     {
         /// TEXT
+        ///FIX ME HOW DO I GET THIS
+        str->as.ips_string.first_part=neco;
+
         Nothing_Allowed(report, Token);
         if (Token->type != TT_IPS_END)
         {
-            IPS_string(report, Token);
+            str->next= IPS_string(report, Token);
         }
     }
     else
@@ -1628,11 +1635,9 @@ node_AST_t *IPS_string(scan_report_t *report, token_t *Token)
     }
 }
 
-// CHECK ME SEMICOLON handling SEEMS off to me; ///FIX ME  AST wise wrong
+// CHECK ME SEMICOLON handling SEEMS off to me;
 void atom(scan_report_t *report, token_t *Token)
 {
-    /// Completely wrong, I made it all an option of unary operator, and i dont know how to deel with it
-
     node_AST_t *athom=NULL;
     // what if i receive newline CHECK ME
     Nothing_Allowed(report, Token);
