@@ -67,10 +67,12 @@ typedef struct node_AST node_AST_t;
  */
 typedef uint8_t datatype_t;
 
+#define DT_EMPTY  ((datatype_t)0)    /// No datatype (yet)   (0b00000000)
 #define DT_INT    ((datatype_t)0x1)  /// Integer datatype    (0b00000001)
 #define DT_DOUBLE ((datatype_t)0x2)  /// Double datatype     (0b00000010)
 #define DT_STRING ((datatype_t)0x4)  /// String datatype     (0b00000100)
 #define DT_BOOL   ((datatype_t)0x8)  /// Boolean datatype    (0b00001000)
+#define DT_UNIT   ((datatype_t)0x10) /// Unit datatype       (0b00010000)
 
 /**
  * @brief Macro substituting a bool that datatype_1 and datatype_2 contain the same datatypes
@@ -97,27 +99,54 @@ typedef uint8_t datatype_t;
 
 /* ------------------------------------------------------------------ */
 
+
+/* -----------------------CLASS IDS VECTOR--------------------------- */
 typedef vector_t class_ids_vector_t;
+
+static inline char *class_ids_vector_get_data(class_ids_vector_t class_ids_vector, size_t idx)
+{
+    return *((char **)(vector_get_data(&class_ids_vector, idx)));
+}
+
+static inline bool class_ids_vector_add(class_ids_vector_t class_ids_vector, char *data)
+{
+    return vector_add(&class_ids_vector, (void *)(data));
+}
+
+/* ------------------------------------------------------------------ */
+
+/* -----------------------DATATYPE VECTOR---------------------------- */
+
+typedef vector_t datatype_vector_t;
+
+static inline datatype_t datatype_vector_get_data(datatype_vector_t datatype_vector, size_t idx)
+{
+    return *((datatype_t *)(vector_get_data(&datatype_vector, idx)));
+}
+
+static inline bool datatype_vector_add(datatype_vector_t datatype_vector, datatype_t data)
+{
+    return vector_add(&datatype_vector, (void *)(&data));
+}
+
+/* ------------------------------------------------------------------ */
 
 // strictly for semantics
 typedef struct {
-    datatype_t *base_types;
-    size_t base_types_count;
-    //TODO check if capacity is not also needed
+    datatype_vector_t base_types;
 } semantic_class_type_t;
 
 typedef struct semantic_datatype semantic_datatype_t;
 
 struct semantic_datatype {
     datatype_t base_type;       //base types
-    size_t class_types_count;   //number of class_ids or class_info
-    //TODO check if capacity is not also needed
+    size_t class_types_count;   //number of class_types or class_ids
 
     // this union is represented by an array of identifiers (filled in by syntax)
     // semantics then take the identifiers and turn them into class_info array
     union {
-        char **class_ids;                   //this one is for syntax
-        semantic_class_type_t *class_info;  //this one is for semantics (and code generator)
+        class_ids_vector_t class_ids;        //this one is for syntax
+        semantic_class_type_t *class_types;  //this one is for semantics (and code generator)
     } class_types;
 };
 
@@ -384,7 +413,16 @@ node_AST_t *ast_node_create(ast_node_type_t type);
 #ifdef CLANKER_VERSION
 semantic_datatype_t *ast_type_create(sem_base_type_t base, const char *custom_name);
 #else
-semantic_datatype_t *ast_type_create(datatype_t base, const char *class_id);
+
+/**
+ * @brief Allocates and initializes a new semantic_datatype_t
+ * 
+ * @return semantic_datatype_t* allocated datatype
+ * 
+ * @todo this doesn't have to be another allocation - but the way this header is, it would be complicated rewrite
+ */
+semantic_datatype_t *ast_type_create();
+
 #endif
 
 // Vytvoří uzel AST_LITERAL a rovnou mu nastaví eval_type podle lit.lit_type!
@@ -398,8 +436,27 @@ void ast_append_node(node_AST_t **head, node_AST_t *new_node);
 #ifdef CLANKER_VERSION
 void ast_append_type(semantic_datatype_t **head, semantic_datatype_t *new_type);
 #else
-// Adds class_type to type
-void ast_type_add_class(semantic_datatype_t type, semantic_class_type_t class_type);
+
+/**
+ * @brief Adds a single class identifier to semantic_datatype
+ * 
+ * @param type semantic datatype to add the identifier to
+ * @param class_id class identifier
+ * @return true everything went as expected
+ * @return false allocation failure
+ * 
+ * @pre if class_id is a shared pointer, maybe strdup it
+ */
+bool ast_type_add_class_id(semantic_datatype_t *type, char *class_id);
+
+/**
+ * @brief Adds base_type to type
+ * 
+ * @param type semantic datatype to add base_type to
+ * @param base_type datatype_t (macro) type to add
+ */
+void ast_type_add_base_type(semantic_datatype_t *type, datatype_t base_type);
+
 #endif
 
 // Uvolnění paměti (voláno i ve stack_free v expression.c)
