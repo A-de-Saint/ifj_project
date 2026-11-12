@@ -91,15 +91,14 @@ bool vector_init(vector_t *vector, size_t member_size, size_t capacity)
     if (vector->data == NULL)
         return false;
     vector->member_size = member_size;
-    vector->capacity = capacity;
-    vector->count = 0;
+    vector->capacity    = capacity;
+    vector->count       = 0;
     return true;
 }
 
-
 bool vector_add(vector_t *vector, void *item)
 {
-    //realloc if needed
+    // realloc if needed
     if (vector->count + 1 >= vector->capacity)
     {
         void *tmp = realloc(vector->data, vector->capacity * 2 * vector->member_size);
@@ -124,13 +123,12 @@ void *vector_get_data(vector_t *vector, size_t index)
     return (void *)((char *)vector->data) + (index * vector->member_size);
 }
 
-
 void vector_free(vector_t *vector)
 {
     free(vector->data);
     vector->member_size = 0;
-    vector->capacity = 0;
-    vector->count = 0;
+    vector->capacity    = 0;
+    vector->count       = 0;
 }
 
 /* ------------------------------------------------------------------ */
