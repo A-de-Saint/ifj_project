@@ -142,7 +142,7 @@ node_AST_t *Extension(scan_report_t *report, token_t *Token);
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-node_AST_t* Extension_Multiple_NL(scan_report_t *report, token_t *Token);
+node_AST_t *Extension_Multiple_NL(scan_report_t *report, token_t *Token);
 
 /**
  * @brief body of extension all on the same line With semicolons
@@ -150,7 +150,7 @@ node_AST_t* Extension_Multiple_NL(scan_report_t *report, token_t *Token);
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-node_AST_t* extension_multiple_one_line_SEMI(scan_report_t *report, token_t *Token);
+node_AST_t *extension_multiple_one_line_SEMI(scan_report_t *report, token_t *Token);
 
 /**
  * @brief body of extension without indents
@@ -158,7 +158,7 @@ node_AST_t* extension_multiple_one_line_SEMI(scan_report_t *report, token_t *Tok
  * @param Token A variable to store current token
  * @attention Is expecting new Token
  */
-node_AST_t* Extension_One_Line(scan_report_t *report, token_t *Token);
+node_AST_t *Extension_One_Line(scan_report_t *report, token_t *Token);
 
 /**
  * @brief body of extension without indents
@@ -167,7 +167,7 @@ node_AST_t* Extension_One_Line(scan_report_t *report, token_t *Token);
  * @pre DEF Token
  * @attention Is not expecting new Token
  */
-node_AST_t* Extension_One_Line_no_DEF(scan_report_t *report, token_t *Token);
+node_AST_t *Extension_One_Line_no_DEF(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Represents declaration of a function
@@ -248,7 +248,7 @@ node_AST_t *body_forced(scan_report_t *report, token_t *Token);
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void identif_tail(scan_report_t *report, token_t *Token);
+node_AST_t *identif_tail(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Parameters inside of a call of a function
@@ -294,7 +294,7 @@ node_AST_t *while_function(scan_report_t *report, token_t *Token);
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void IPS_string(scan_report_t *report, token_t *Token);
+node_AST_t *IPS_string(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Belongs to match case and case class datatype
@@ -448,7 +448,7 @@ void Phase_1(scan_report_t *report, token_t *Token, node_AST_t *program_node)
     else if (Token->type == TT_AT_MAIN)
         return;
     else if (Token->value.keyword == K_CASE && Token->type == TT_KEYWORD)
-    {   
+    {
         ast_append_node(program_node->as.program.first_decl, case_class(report, Token));
     }
     else
@@ -476,9 +476,9 @@ node_AST_t *case_class(scan_report_t *report, token_t *Token)
         syntax_error("An identifier expected after \"class\"");
         DIE(SYNTAX_ERROR);
     }
-    node_AST_t* friend=ast_node_create(AST_CASE_CLASS);
+    node_AST_t *friend         = ast_node_create(AST_CASE_CLASS);
+    friend->as.case_class.name = ast_strdup_ident(Token);
 
-    
     // CHeck ME
     Nothing_Allowed(report, Token);
     if (Token->type != TT_BRACKET_OPEN)
@@ -486,12 +486,14 @@ node_AST_t *case_class(scan_report_t *report, token_t *Token)
         syntax_error("Missing \"(\"");
         DIE(SYNTAX_ERROR);
     }
-    Parameter(report, Token);
+
+    PARAMS(friend->as.case_class.first_field);
+    return friend;
 }
 
 node_AST_t *Type(scan_report_t *report, token_t *Token)
 {
-    node_AST_t* nnodek=ast_node_create(AST_TYPE_ALIAS);
+    node_AST_t *nnodek = ast_node_create(AST_TYPE_ALIAS);
 
     NoSemicolon(report, Token);
     if (Token->type != TT_IDENTIFIER)
@@ -499,7 +501,7 @@ node_AST_t *Type(scan_report_t *report, token_t *Token)
         syntax_error("An identifier was expected");
         DIE(SYNTAX_ERROR);
     }
-    nnodek->as.type_alias.alias_name=ast_strdup_ident(Token);
+    nnodek->as.type_alias.alias_name = ast_strdup_ident(Token);
 
     NoSemicolon(report, Token);
     if (Token->type != TT_ASSIGNMENT)
@@ -508,11 +510,11 @@ node_AST_t *Type(scan_report_t *report, token_t *Token)
         DIE(SYNTAX_ERROR);
     }
 
-    ///FIX ME
+    /// FIX ME
     NoSemicolon(report, Token);
     if (Is_Data_Type(Token))
     {
-        Data_Type(report, Token,node);
+        Data_Type(report, Token, node);
         // because data type without unification can occur and token is not |
         hanging_token = true;
     }
@@ -521,6 +523,7 @@ node_AST_t *Type(scan_report_t *report, token_t *Token)
         syntax_error("name of Data type must follow");
         DIE(SYNTAX_ERROR);
     }
+    return nnodek;
 }
 
 node_AST_t *Extension(scan_report_t *report, token_t *Token)
@@ -538,8 +541,8 @@ node_AST_t *Extension(scan_report_t *report, token_t *Token)
         DIE(SYNTAX_ERROR);
     }
 
-    node_AST_t* ext_node=ast_node_create(AST_EXTENSION);
-    ext_node->as.extension.recv_name= ast_strdup_ident(Token);
+    node_AST_t *ext_node             = ast_node_create(AST_EXTENSION);
+    ext_node->as.extension.recv_name = ast_strdup_ident(Token);
     /// OF TYPE
     NoSemicolon(report, Token);
     if (Token->type != TT_COLON)
@@ -548,7 +551,7 @@ node_AST_t *Extension(scan_report_t *report, token_t *Token)
         DIE(SYNTAX_ERROR);
     }
     else
-        ext_node->as.extension.recv_type=Of_Type(report, Token);
+        ext_node->as.extension.recv_type = Of_Type(report, Token);
 
     if (Token->type != TT_BRACKET_CLOSE)
     {
@@ -570,7 +573,7 @@ node_AST_t *Extension(scan_report_t *report, token_t *Token)
         {
             /// EXTENSION_BODY - indent
             NoSemicolon(report, Token);
-            ext_node->as.extension.first_method =Extension_Multiple_NL(report, Token);
+            ext_node->as.extension.first_method = Extension_Multiple_NL(report, Token);
         }
     }
     else
@@ -581,21 +584,21 @@ node_AST_t *Extension(scan_report_t *report, token_t *Token)
             syntax_error("Expected def keyword");
             DIE(SYNTAX_ERROR);
         }
-        ext_node->as.extension.first_method=extension_multiple_one_line_SEMI(report, Token);
+        ext_node->as.extension.first_method = extension_multiple_one_line_SEMI(report, Token);
     }
     return ext_node;
 }
 
-node_AST_t* Extension_Multiple_NL(scan_report_t *report, token_t *Token)
+node_AST_t *Extension_Multiple_NL(scan_report_t *report, token_t *Token)
 {
-    node_AST_t* first_extension_def;
-    first_extension_def=Extension_One_Line(report, Token);
+    node_AST_t *first_extension_def;
+    first_extension_def = Extension_One_Line(report, Token);
 
     All_Allowed(report, Token);
 
     if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) && !(Token->type == TT_DEDENT))
     {
-        first_extension_def->next= Extension_Multiple_NL(report, Token);
+        first_extension_def->next = Extension_Multiple_NL(report, Token);
         return;
     }
     else if (Token->type == TT_DEDENT)
@@ -608,24 +611,24 @@ node_AST_t* Extension_Multiple_NL(scan_report_t *report, token_t *Token)
     return first_extension_def;
 }
 
-node_AST_t* extension_multiple_one_line_SEMI(scan_report_t *report, token_t *Token)
+node_AST_t *extension_multiple_one_line_SEMI(scan_report_t *report, token_t *Token)
 {
-    node_AST_t* first_extension_def;
+    node_AST_t *first_extension_def;
 
-    first_extension_def= Extension_One_Line_no_DEF(report, Token);
+    first_extension_def = Extension_One_Line_no_DEF(report, Token);
 
     All_Allowed(report, Token);
 
     if (Token->type == TT_KEYWORD && Token->value.keyword == K_DEF &&
         !REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) && REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
     {
-       first_extension_def->next= extension_multiple_one_line_SEMI(report, Token);
+        first_extension_def->next = extension_multiple_one_line_SEMI(report, Token);
     }
     hanging_token = true;
     return first_extension_def;
 }
 
-node_AST_t* Extension_One_Line(scan_report_t *report, token_t *Token)
+node_AST_t *Extension_One_Line(scan_report_t *report, token_t *Token)
 {
     /// Not def token
     if (!(Token->type == TT_KEYWORD && Token->value.keyword == K_DEF))
@@ -637,34 +640,34 @@ node_AST_t* Extension_One_Line(scan_report_t *report, token_t *Token)
     return Extension_One_Line_no_DEF(report, Token);
 }
 
-node_AST_t* Extension_One_Line_no_DEF(scan_report_t *report, token_t *Token)
+node_AST_t *Extension_One_Line_no_DEF(scan_report_t *report, token_t *Token)
 {
-    node_AST_t *Method=ast_node_create(AST_FUN_DECL);
+    node_AST_t *Method = ast_node_create(AST_FUN_DECL);
     NoSemicolon(report, Token);
     if (Token->type != TT_IDENTIFIER)
     {
         syntax_error("Missing an identifier of a function");
         DIE(SYNTAX_ERROR);
     }
-    Method->as.fun_decl.name=ast_strdup_ident(Token);
+    Method->as.fun_decl.name = ast_strdup_ident(Token);
 
     /// No semicolon or nothing allowed??
     NoSemicolon(report, Token);
     if (Token->type == TT_BRACKET_OPEN)
     {
         // FUN_Brackets
-        Method->as.fun_decl.has_param_parens=true;
+        Method->as.fun_decl.has_param_parens = true;
 
         PARAMS(Method->as.fun_decl.first_param);
     }
     else
-        Method->as.fun_decl.has_param_parens=false;
+        Method->as.fun_decl.has_param_parens = false;
 
-    Method->as.fun_decl.ret_type=NULL;
+    Method->as.fun_decl.ret_type = NULL;
     if (Token->type == TT_COLON)
     {
         /// OF TYPE
-        Method->as.fun_decl.ret_type=   Of_Type(report, Token);
+        Method->as.fun_decl.ret_type = Of_Type(report, Token);
     }
 
     if (Token->type != TT_ASSIGNMENT)
@@ -673,7 +676,7 @@ node_AST_t* Extension_One_Line_no_DEF(scan_report_t *report, token_t *Token)
         syntax_error("An \"=\" was expected");
         DIE(SYNTAX_ERROR);
     }
-    Method->as.fun_decl.body=body(report, Token);
+    Method->as.fun_decl.body = body(report, Token);
 }
 
 node_AST_t *Fun_Decl(scan_report_t *report, token_t *Token)
@@ -782,7 +785,7 @@ node_AST_t *Parameter(scan_report_t *report, token_t *Token)
     }
     else if (Token->type == TT_BRACKET_CLOSE)
     {
-        return;
+        return param_node;
     }
     else
     {
@@ -904,25 +907,32 @@ datatype_t Data_Type(scan_report_t *report, token_t *Token, datatype_t *type)
 
 node_AST_t *body(scan_report_t *report, token_t *Token)
 {
+    node_AST_t *buddy = ast_node_create(AST_BLOCK);
+
     NoSemicolon(report, Token);
     if (Token->type == TT_INDENT)
-        body_normal(report, Token);
+        buddy->as.block.first_stmt = body_normal(report, Token);
     /// newline now is a problem
     else if (is_body_on_line(Token) && !REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
     {
-        body_on_line(report, Token);
+        buddy->as.block.first_stmt = body_on_line(report, Token);
     }
     else
     {
         syntax_error("Unsupported token sequence");
         DIE(SYNTAX_ERROR);
     }
+    return buddy;
 }
 
 node_AST_t *body_normal(scan_report_t *report, token_t *Token)
 {
     bool prev_forced = forced_body;
     forced_body      = false;
+
+    // 1. Založíme si prázdný ukazatel, do kterého budeme skládat příkazy
+    node_AST_t *first = NULL;
+
     //   a:   =
     //   INDENT  g
     Nothing_Allowed(report, Token);
@@ -930,7 +940,12 @@ node_AST_t *body_normal(scan_report_t *report, token_t *Token)
     /// Except for first line of body normal
     do
     {
-        body_on_line(report, Token);
+        // 2. Načteme příkaz z daného řádku
+        node_AST_t *statement = body_on_line(report, Token);
+
+        // 3. Připojíme ho na konec našeho seznamu příkazů v bloku
+        ast_append_node(&first, statement);
+
         All_Allowed(report, Token);
     }
     while (is_body_on_line(Token) && (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) ||
@@ -944,19 +959,22 @@ node_AST_t *body_normal(scan_report_t *report, token_t *Token)
     }
     /// Fixes dangling else which now isnt a problem, so no need to forced body
     forced_body = prev_forced;
+    return first;
 }
 
 node_AST_t *body_forced(scan_report_t *report, token_t *Token)
 {
+    node_AST_t *block = ast_node_create(AST_BLOCK);
+
     NoSemicolon(report, Token);
     if (Token->type == TT_INDENT)
         /// SHOULDN IT BE BODY NORMAL ?  .NOPE Dangling else is only problem for one line stuff
-        body_normal(report, Token);
+        block->as.block.first_stmt = body_normal(report, Token);
     /// fobidden newline
     else if (is_body_on_line(Token) && !REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
     {
-        forced_body = true;
-        body_on_line(report, Token);
+        forced_body                = true;
+        block->as.block.first_stmt = body_on_line(report, Token);
         /// the bool just turned false
         forced_body = false;
     }
@@ -965,13 +983,16 @@ node_AST_t *body_forced(scan_report_t *report, token_t *Token)
         syntax_error("Unsupported token sequence or an unallowed newline was read");
         DIE(SYNTAX_ERROR);
     }
+    return block;
 }
 
 node_AST_t *body_on_line(scan_report_t *report, token_t *Token)
 {
+    node_AST_t *can_be_anything;
     if (Token->type == TT_IDENTIFIER)
     {
         /// IDENTIF STUFF
+        char *name = ast_strdup_ident(Token);
         All_Allowed(report, Token);
 
         if (Token->type == TT_ASSIGNMENT)
@@ -982,22 +1003,36 @@ node_AST_t *body_on_line(scan_report_t *report, token_t *Token)
                 syntax_error("newline or semicolon appeared in front of \"=\"");
                 DIE(SYNTAX_ERROR);
             }
-            expression(report, Token);
+            can_be_anything                        = ast_node_create(AST_ASSIGN);
+            can_be_anything->as.assign.target_name = name;
+
+            can_be_anything->as.assign.expr = expression(report, Token);
         }
         else
         {
-            hanging_token = true;
+            hanging_token                           = true;
+            can_be_anything                         = ast_node_create(AST_FUNC_CALL);
+            can_be_anything->as.func_call.func_name = name;
+
             /// IDENTIF EXPR REST
-            identif_tail(report, Token);
+            /// FIX ME
+            can_be_anything->as.func_call.first_arg = identif_tail(report, Token);
             // Will be solved
             // FIX ME
             PSA_rest_first_is_operand(report, Token, node);
+            // FIX ME
             /// MATCH OPT
             MATCH_OPT;
         }
     }
     else if (((Token->type == TT_KEYWORD) && (Token->value.keyword == K_VAL || Token->value.keyword == K_VAR)))
     {
+        can_be_anything = ast_node_create(AST_VAR_DECL);
+        if (Token->value.keyword == K_VAR)
+            can_be_anything->as.var_decl.kind = VAR_KIND_VAR;
+        else
+            can_be_anything->as.var_decl.kind = VAR_KIND_VAL;
+
         NoSemicolon(report, Token);
         /// VAR DECL
         if (Token->type != TT_IDENTIFIER)
@@ -1006,13 +1041,16 @@ node_AST_t *body_on_line(scan_report_t *report, token_t *Token)
             DIE(SYNTAX_ERROR);
         }
 
+        can_be_anything->as.var_decl.name = ast_strdup_ident(Token);
+
         /// OF TYPE
         NoSemicolon(report, Token);
         if (Token->type != TT_COLON)
         {
+            can_be_anything->as.var_decl.declared_type = NULL;
         }
         else
-            Of_Type(report, Token);
+            can_be_anything->as.var_decl.declared_type = Of_Type(report, Token);
 
         /// VAR ASSIGN
         if (Token->type != TT_ASSIGNMENT)
@@ -1020,7 +1058,7 @@ node_AST_t *body_on_line(scan_report_t *report, token_t *Token)
             syntax_error("Missing \"=\"");
             DIE(SYNTAX_ERROR);
         }
-        expression(report, Token);
+        can_be_anything->as.var_decl.init_expr = expression(report, Token);
     }
     else if ((Token->type == TT_KEYWORD && Token->value.keyword == K_FOR))
     {
@@ -1030,13 +1068,13 @@ node_AST_t *body_on_line(scan_report_t *report, token_t *Token)
         if (Token->type == TT_INDENT)
         {
             /// FOR FREE
-            for_function(report, Token);
+            can_be_anything = for_function(report, Token);
         }
         else if (!REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
         {
             /// FOR ON LINE
             in_on_line_function = true;
-            for_function(report, Token);
+            can_be_anything     = for_function(report, Token);
         }
         else
         {
@@ -1046,66 +1084,74 @@ node_AST_t *body_on_line(scan_report_t *report, token_t *Token)
         /// FORCED BODY
         if (forced_body)
         {
-            body_forced(report, Token);
+            can_be_anything->as.for_stmt.body = body_forced(report, Token);
         }
         else
-            body(report, Token);
+            can_be_anything->as.for_stmt.body = body(report, Token);
     }
     else if ((Token->type == TT_KEYWORD && Token->value.keyword == K_WHILE))
     {
         /// WHILE
-        while_function(report, Token);
+        can_be_anything = while_function(report, Token);
         /// FORCED BODY
         if (forced_body)
         {
-            body_forced(report, Token);
+            can_be_anything->as.while_stmt.body = body_forced(report, Token);
         }
         else
-            body(report, Token);
+            can_be_anything->as.while_stmt.body = body(report, Token);
     }
     else if (Token->type == TT_KEYWORD && Token->value.keyword == K_IF)
     {
         if (forced_body)
         {
-            if_forced_else(report, Token);
+            can_be_anything = if_forced_else(report, Token);
         }
         else
         {
             /// IF
-            expression(report, Token);
+            can_be_anything                  = ast_node_create(AST_IF);
+            can_be_anything->as.if_stmt.cond = expression(report, Token);
             NoSemicolon(report, Token);
             if (!(Token->type == TT_KEYWORD && Token->value.keyword == K_THEN))
             {
                 syntax_error("missing \"then\"");
                 DIE(SYNTAX_ERROR);
             }
-            body_forced(report, Token);
+            can_be_anything->as.if_stmt.then_body = body_forced(report, Token);
+            can_be_anything->as.if_stmt.else_body = NULL;
             /// ELSE
             // Sensing a problem incoming
             NoSemicolon(report, Token);
             if (!(Token->type == TT_KEYWORD && Token->value.keyword == K_ELSE))
             {
                 hanging_token = true;
-                return;
+                return can_be_anything;
             }
-            body(report, Token);
+            can_be_anything->as.if_stmt.else_body = body(report, Token);
         }
     }
     else if (is_PSA_no_identif(Token))
     {
+
         hanging_token = true;
-        PSA_no_identif(report, Token);
+        // CHECK Me
+        can_be_anything = PSA_no_identif(report, Token);
     }
+
+    return can_be_anything;
 }
 
 node_AST_t *for_function(scan_report_t *report, token_t *Token)
 {
+    node_AST_t *fr = ast_node_create(AST_FOR);
     /// FROM
     if (Token->type != TT_IDENTIFIER)
     {
         syntax_error("an identifier required");
         DIE(SYNTAX_ERROR);
     }
+    fr->as.for_stmt.iter_name = ast_strdup_ident(Token);
 
     NoSemicolon(report, Token);
     // TT FOR ARROW
@@ -1114,25 +1160,30 @@ node_AST_t *for_function(scan_report_t *report, token_t *Token)
         syntax_error("\"->\" is required after identifier in for header ");
         DIE(SYNTAX_ERROR);
     }
-    expression(report, Token);
+
+    fr->as.for_stmt.start_expr = expression(report, Token);
     /// Ignoring trailing operator (THIS MF NEEDS INDENT!) and other stuff, FIX ME perhaps
 
     NoSemicolon(report, Token);
     if (Token->type == TT_FOR_TO)
     {
-        expression(report, Token);
+        fr->as.for_stmt.range_kind = FOR_RANGE_TO;
+        fr->as.for_stmt.end_expr   = expression(report, Token);
         NoSemicolon(report, Token);
+        fr->as.for_stmt.step_expr = NULL;
         if (Token->type == TT_FOR_BY)
         {
 
             /// BY part
-            expression(report, Token);
+            fr->as.for_stmt.step_expr = expression(report, Token);
             NoSemicolon(report, Token);
         }
     }
     else if (Token->type == TT_FOR_UNTIL)
     {
-        expression(report, Token);
+        fr->as.for_stmt.range_kind = FOR_RANGE_UNTIL;
+
+        fr->as.for_stmt.end_expr = expression(report, Token);
         NoSemicolon(report, Token);
     }
     else
@@ -1162,13 +1213,19 @@ node_AST_t *for_function(scan_report_t *report, token_t *Token)
         }
         else if (in_on_line_function)
         {
+            node_AST_t *guard = NULL;
             /// GUARD1 No newline allowed
             while (Token->type == TT_KEYWORD && Token->value.keyword == K_IF &&
                    !REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
             {
-                expression(report, Token);
+                node_AST_t *tmp = expression(report, Token);
+
+                // 3. Připojíme ho na konec našeho seznamu příkazů v bloku
+                ast_append_node(guard, tmp);
                 NoSemicolon(report, Token);
             }
+
+            fr->as.for_stmt.first_guard = guard;
 
             if (!(Token->type == TT_KEYWORD && Token->value.keyword == K_DO))
             {
@@ -1179,10 +1236,15 @@ node_AST_t *for_function(scan_report_t *report, token_t *Token)
         }
         else
         {
+            node_AST_t *guard = NULL;
+
             /// GUARD2
             while (Token->type == TT_KEYWORD && Token->value.keyword == K_IF)
             {
-                expression(report, Token);
+                node_AST_t *tmp = expression(report, Token);
+
+                // APPEND SHOULD BE PUTTING AT even the first member if he is null . CHECK ME LATER
+                ast_append_node(guard, tmp);
                 NoSemicolon(report, Token);
             }
 
@@ -1215,15 +1277,18 @@ node_AST_t *for_function(scan_report_t *report, token_t *Token)
 
 node_AST_t *while_function(scan_report_t *report, token_t *Token)
 {
-    expression(report, Token);
+    node_AST_t *me = ast_node_create(AST_WHILE);
+
+    me->as.while_stmt.cond = expression(report, Token);
     NoSemicolon(report, Token);
     if (!(Token->type == TT_KEYWORD && Token->value.keyword == K_DO))
     {
         syntax_error("missing \"do\"");
         DIE(SYNTAX_ERROR);
     }
+    return me;
 }
-void identif_tail(scan_report_t *report, token_t *Token)
+node_AST_t *identif_tail(scan_report_t *report, token_t *Token)
 {
     /// CALL PART EXCL
     All_Allowed(report, Token);
@@ -1452,18 +1517,21 @@ node_AST_t *expression(scan_report_t *report, token_t *Token)
 
     if (Token->type == TT_KEYWORD && Token->value.keyword == K_IF)
     {
-        if_forced_else(report, Token);
+        return if_forced_else(report, Token);
     }
     else
     {
-        /// Maybe jUst else CHECK ME
-        std_expr_PSA(report, Token);
+        // CHECK ME I DONT KNOW IF I AM RIGHT!
+        return std_expr_PSA(report, Token);
     }
 }
 
 node_AST_t *if_forced_else(scan_report_t *report, token_t *Token)
 {
-    expression(report, Token);
+    node_AST_t *forced_else = ast_node_create(AST_IF);
+
+    forced_else->as.if_stmt.is_expression = true;
+    forced_else->as.if_stmt.cond          = expression(report, Token);
 
     NoSemicolon(report, Token);
     if (!(Token->type == TT_KEYWORD && Token->value.keyword == K_THEN))
@@ -1472,7 +1540,7 @@ node_AST_t *if_forced_else(scan_report_t *report, token_t *Token)
         DIE(SYNTAX_ERROR);
     }
 
-    body_forced(report, Token);
+    forced_else->as.if_stmt.then_body = body_forced(report, Token);
     All_Allowed(report, Token);
 
     if (Token->type == TT_DEDENT)
@@ -1508,10 +1576,10 @@ node_AST_t *if_forced_else(scan_report_t *report, token_t *Token)
         syntax_error("In an if used as expression a else branch must follow. Missing \"else\"");
         DIE(SYNTAX_ERROR);
     }
-    body_forced(report, Token);
+    forced_else->as.if_stmt.else_body = body_forced(report, Token);
 }
 
-void IPS_string(scan_report_t *report, token_t *Token)
+node_AST_t *IPS_string(scan_report_t *report, token_t *Token)
 {
     if (Token->type == TT_IPS_IDENTIFIER)
     {
@@ -1556,26 +1624,42 @@ void IPS_string(scan_report_t *report, token_t *Token)
     }
 }
 
-// CHECK ME SEMICOLON handling SEEMS off to me;
+// CHECK ME SEMICOLON handling SEEMS off to me; ///FIX ME  AST wise wrong
 void atom(scan_report_t *report, token_t *Token)
 {
+    /// Completely wrong, I made it all an option of unary operator, and i dont know how to deel with it
+
+    node_AST_t *athom;
     // what if i receive newline CHECK ME
     Nothing_Allowed(report, Token);
     if ((Token->type == TT_BOOL_OPERATOR && Token->value.bool_op == BOP_NOT) ||
         (Token->type == TT_OPERATOR && (Token->value.op == OP_MINUS || Token->value.op == OP_PLUS)))
     {
+        athom = ast_node_create(AST_UNARY_OP);
+
         /// Make TOKEN UNARY from normal +-
         if (Token->value.op == OP_MINUS)
-            Token->value.op = OP_UNARY_MINUS;
+        {
+            athom->as.unary_op.op_type = TT_OPERATOR;
+            athom->as.unary_op.op      = OP_UNARY_MINUS;
+        }
         else if (Token->value.op == OP_PLUS)
-            Token->value.op = OP_UNARY_PLUS;
+        {
+            athom->as.unary_op.op_type = TT_OPERATOR;
+            athom->as.unary_op.op      = OP_UNARY_PLUS;
+        }
+        else
+        {
+            athom->as.unary_op.op_type = TT_BOOL_OPERATOR;
+            athom->as.unary_op.bool_op = BOP_NOT;
+        }
 
         Nothing_Allowed(report, Token);
     }
 
     if (Token->type == TT_IDENTIFIER)
     {
-        identif_tail(report, Token);
+        athom->as.unary_op.operand = identif_tail(report, Token);
     }
     else
     {
@@ -1583,6 +1667,9 @@ void atom(scan_report_t *report, token_t *Token)
         {
         case TT_BRACKET_OPEN:
             /// BRACKETS
+            /// FIX ME I am missing bracjets as  ast part
+            node_AST_t *bl = ast_node_create();
+
             NoSemicolon(report, Token);
             if (Token->type != TT_BRACKET_CLOSE)
             {
@@ -1596,18 +1683,26 @@ void atom(scan_report_t *report, token_t *Token)
                 }
             }
 
-            dot_func_call_part(report, Token);
+            bl->next = dot_func_call_part(report, Token, node);
+
+            athom->as.unary_op.operand = bl;
             break;
 
         case TT_IPS_START:
             /// INTERPOLATED STRING
+            node_AST_t *ips_and_dot_func = ast_node_create(AST_IPS_STRING);
+
             Nothing_Allowed(report, Token);
-            IPS_string(report, Token);
-            dot_func_call_part(report, Token);
+            ips_and_dot_func = IPS_string(report, Token);
+
+            ips_and_dot_func->next     = dot_func_call_part(report, Token, node);
+            athom->as.unary_op.operand = ips_and_dot_func;
             break;
 
         case TT_LITERAL:
-            dot_func_call_part(report, Token);
+            /// GET VALUE OF THAT LITERAL AND SO. FIX ME
+
+            dot_func_call_part(report, Token, node);
             break;
 
         default:
