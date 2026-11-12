@@ -61,7 +61,7 @@ TEST(DynamicBuffer, EmptyBufferConcat)
     dynamic_buffer_t db;
     dynamic_buffer_init(&db, capacity);
 
-    char string[3] = {'x', 'y', 'z'};
+    char string[4] = {'x', 'y', 'z', '\0'};
 
     EXPECT_TRUE(dynamic_buffer_concat(&db, string));
     ASSERT_TRUE(db.data[0] == 'x');
@@ -82,7 +82,7 @@ TEST(DynamicBuffer, NonEmptyBufferConcat)
     dynamic_buffer_putchar(&db, 'b');
     dynamic_buffer_putchar(&db, 'c');
 
-    char string[3] = {'x', 'y', 'z'};
+    char string[4] = {'x', 'y', 'z', '\0'};
 
     EXPECT_TRUE(dynamic_buffer_concat(&db, string));
     ASSERT_TRUE(db.data[0] == 'a');
@@ -209,4 +209,99 @@ TEST(DynamicBuffer, Free)
     ASSERT_TRUE(db.size == 0);
     ASSERT_TRUE(db.capacity == 0);
     ASSERT_TRUE(db.data == NULL);
+}
+
+TEST(adt_vector_test, init_free_simple)
+{
+    vector_t v;
+    ASSERT_TRUE(vector_init(&v, sizeof(char), 20));
+    vector_free(&v);
+}
+
+TEST(adt_vector_test, init_different_datatypes)
+{
+    vector_t v0;
+    vector_t v1;
+    vector_t v2;
+
+    ASSERT_TRUE(vector_init(&v0, sizeof(char *), 20));
+    EXPECT_EQ(v0.capacity, 20);
+    EXPECT_EQ(v0.count, 0);
+    EXPECT_EQ(v0.member_size, sizeof(char *));
+
+    ASSERT_TRUE(vector_init(&v1, sizeof(size_t), 20));
+    EXPECT_EQ(v1.capacity, 20);
+    EXPECT_EQ(v1.count, 0);
+    EXPECT_EQ(v1.member_size, sizeof(size_t));
+
+    ASSERT_TRUE(vector_init(&v2, sizeof(vector_t[10]), 20));
+    EXPECT_EQ(v2.capacity, 20);
+    EXPECT_EQ(v2.count, 0);
+    EXPECT_EQ(v2.member_size, sizeof(vector_t[10]));
+
+    vector_free(&v0);
+    vector_free(&v1);
+    vector_free(&v2);
+}
+
+TEST(adt_vector_test, add)
+{
+    vector_t v0;
+    ASSERT_TRUE(vector_init(&v0, sizeof(unsigned long long), 8));
+    for (unsigned long long i = 0; i < 8; i++)
+    {
+        ASSERT_TRUE(vector_add(&v0, (void *)(&i)));
+        EXPECT_EQ(v0.count, i + 1);
+    }
+    EXPECT_EQ(v0.capacity, 8);
+
+    for (unsigned long long i = 0; i < 8; i++)
+    {
+        unsigned long long data_at = ((unsigned long long *)(v0.data))[i];
+        EXPECT_EQ(i, data_at);
+    }
+
+    vector_free(&v0);
+}
+
+
+TEST(adt_vector_test, add_realloc)
+{
+    vector_t v0;
+    ASSERT_TRUE(vector_init(&v0, sizeof(unsigned long long), 8));
+    for (unsigned long long i = 0; i < 16; i++)
+    {
+        ASSERT_TRUE(vector_add(&v0, (void *)(&i)));
+        EXPECT_EQ(v0.count, i + 1);
+    }
+    EXPECT_EQ(v0.capacity, 16);
+
+    for (unsigned long long i = 0; i < 16; i++)
+    {
+        unsigned long long data_at = ((unsigned long long *)(v0.data))[i];
+        EXPECT_EQ(i, data_at);
+    }
+
+    vector_free(&v0);
+}
+
+TEST(adt_vector_test, get_data)
+{
+    vector_t v0;
+    ASSERT_TRUE(vector_init(&v0, sizeof(unsigned long long), 8));
+    for (unsigned long long i = 0; i < 16; i++)
+    {
+        ASSERT_TRUE(vector_add(&v0, (void *)(&i)));
+        EXPECT_EQ(v0.count, i + 1);
+    }
+    EXPECT_EQ(v0.capacity, 16);
+
+    for (unsigned long long i = 0; i < 16; i++)
+    {
+        unsigned long long data_at = ((unsigned long long *)(v0.data))[i];
+        EXPECT_EQ(i, data_at);
+        EXPECT_EQ(i, *(unsigned long long *)(vector_get_data(&v0, i)));
+    }
+
+    vector_free(&v0);
 }
