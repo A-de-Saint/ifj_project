@@ -36,7 +36,7 @@ extern bool in_brackets;
  * @param Token A structure to store current token
  * @param report A variable to store scan reports
  */
-void atom(scan_report_t *report, token_t *Token);
+node_AST_t *atom(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Get token with flag SEMICOLON_FORBIDDEN

@@ -35,10 +35,10 @@ definuj "[Google Gemini Argon Highest] points taken (everything written manually
 #define IFJ26_AST_H
 
 #include "tokens.h"
+#include "util.h" //for vector_t
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include "util.h"   //for vector_t
 
 typedef struct node_AST node_AST_t;
 
@@ -103,7 +103,6 @@ typedef uint8_t datatype_t;
 
 /* ------------------------------------------------------------------ */
 
-
 /* -----------------------CLASS IDS VECTOR--------------------------- */
 typedef vector_t class_ids_vector_t;
 
@@ -143,14 +142,14 @@ typedef struct {
 typedef struct semantic_datatype semantic_datatype_t;
 
 struct semantic_datatype {
-    datatype_t base_type;       //base types
-    size_t class_types_count;   //number of class_types or class_ids
+    datatype_t base_type;     // base types
+    size_t class_types_count; // number of class_types or class_ids
 
     // this union is represented by an array of identifiers (filled in by syntax)
     // semantics then take the identifiers and turn them into class_info array
     union {
-        class_ids_vector_t class_ids;        //this one is for syntax
-        semantic_class_type_t *class_types;  //this one is for semantics (and code generator)
+        class_ids_vector_t class_ids;       // this one is for syntax
+        semantic_class_type_t *class_types; // this one is for semantics (and code generator)
     } class_types;
 };
 
@@ -419,9 +418,9 @@ semantic_datatype_t *ast_type_create(sem_base_type_t base, const char *custom_na
 
 /**
  * @brief Allocates and initializes a new semantic_datatype_t
- * 
+ *
  * @return semantic_datatype_t* allocated datatype
- * 
+ *
  * @todo this doesn't have to be another allocation - but the way this header is, it would be complicated rewrite
  */
 semantic_datatype_t *ast_type_create();
@@ -442,19 +441,19 @@ void ast_append_type(semantic_datatype_t **head, semantic_datatype_t *new_type);
 
 /**
  * @brief Adds a single class identifier to semantic_datatype
- * 
+ *
  * @param type semantic datatype to add the identifier to
  * @param class_id class identifier
  * @return true everything went as expected
  * @return false allocation failure
- * 
+ *
  * @pre if class_id is a shared pointer, maybe strdup it
  */
 bool ast_type_add_class_id(semantic_datatype_t *type, char *class_id);
 
 /**
  * @brief Adds base_type to type
- * 
+ *
  * @param type semantic datatype to add base_type to
  * @param base_type datatype_t (macro) type to add
  */

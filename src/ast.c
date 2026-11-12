@@ -14,23 +14,22 @@ semantic_datatype_t *ast_type_create()
     semantic_datatype_t *new_datatype = malloc(sizeof(semantic_datatype_t));
     if (new_datatype == NULL)
         return NULL;
-    new_datatype->class_types_count = 0;
-    new_datatype->base_type = DT_EMPTY;
+    new_datatype->class_types_count       = 0;
+    new_datatype->base_type               = DT_EMPTY;
     new_datatype->class_types.class_types = NULL;
     return new_datatype;
 }
 
-
 bool ast_type_add_class_id(semantic_datatype_t *type, char *class_id)
 {
-    //if no classes yet, no malloc done
+    // if no classes yet, no malloc done
     if (type->class_types_count == 0)
     {
         if (!vector_init(&type->class_types.class_ids, sizeof(char *), CLASS_IDS_VECTOR_START_CAPACITY))
             return false;
     }
 
-    //attempt to add using the inline function
+    // attempt to add using the inline function
     return class_ids_vector_add(type->class_types.class_ids, class_id);
 }
 

@@ -33,13 +33,13 @@
     while (0)
 
 /// This is wrong as well Where is my bracket when no expression appears. FIXED
-#define ARGUMENTS                                                                                         \
+#define ARGUMENTS(out_arg_list)                                                                           \
     do                                                                                                    \
     {                                                                                                     \
         NoSemicolon(report, Token);                                                                       \
         if ((Token->type == TT_KEYWORD && Token->value.keyword == K_IF) || is_standard_expression(Token)) \
         {                                                                                                 \
-            argument(report, Token);                                                                      \
+            out_arg_list = argument(report, Token);                                                       \
         }                                                                                                 \
         else                                                                                              \
         {                                                                                                 \
@@ -48,6 +48,7 @@
                 syntax_error("Missing \")\"");                                                            \
                 DIE(SYNTAX_ERROR);                                                                        \
             }                                                                                             \
+            out_arg_list = NULL;                                                                          \
         }                                                                                                 \
     }                                                                                                     \
     while (0)
@@ -248,7 +249,7 @@ node_AST_t *body_forced(scan_report_t *report, token_t *Token);
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-node_AST_t *identif_tail(scan_report_t *report, token_t *Token);
+node_AST_t *identif_tail(scan_report_t *report, token_t *Token, char *name, node_AST_t *node);
 
 /**
  * @brief Parameters inside of a call of a function
@@ -311,9 +312,7 @@ void guts(scan_report_t *report, token_t *Token);
  */
 node_AST_t *dot_func_call_part(scan_report_t *report, token_t *Token, node_AST_t *base_node);
 
-
 node_AST_t *atom2(scan_report_t *report, token_t *Token);
-
 
 bool have_seen_main = false;
 /// CHECK ME
@@ -1292,7 +1291,9 @@ node_AST_t *while_function(scan_report_t *report, token_t *Token)
     }
     return me;
 }
-node_AST_t *identif_tail(scan_report_t *report, token_t *Token)
+
+// Check me
+node_AST_t *identif_tail(scan_report_t *report, token_t *Token, char *name, node_AST_t *node)
 {
     /// CALL PART EXCL
     All_Allowed(report, Token);
@@ -1300,24 +1301,73 @@ node_AST_t *identif_tail(scan_report_t *report, token_t *Token)
     {
         /// CHECK ME
         hanging_token = true;
-        return;
+        if (node == NULL)
+        {
+            // Bylo to jen samotné jméno na konci řádku (např. "mojePromenna\n")
+            node_AST_t *ident_node    = ast_node_create(AST_IDENTIFIER);
+            ident_node->as.ident.name = name;
+            return ident_node;
+        }
+        else
+        {
+            // Byla to tečka a jméno na konci řádku (např. "objekt.atribut\n")
+            node_AST_t *member_node                   = ast_node_create(AST_MEMBER_ACCESS);
+            member_node->as.member_access.target      = node;
+            member_node->as.member_access.member_name = name;
+            member_node->as.member_access.has_parens  = false; // Nebyly tu závorky ()
+            member_node->as.member_access.first_arg   = NULL;
+            return member_node;
+        }
     }
     else
     {
+        node_AST_t *args  = NULL;
+        bool parens_found = false;
+
         if (Token->type == TT_BRACKET_OPEN)
         {
+            parens_found = true;
             /// So arguments can be empty
-            ARGUMENTS;
+            /// FIX ME
+            ARGUMENTS(args);
             All_Allowed(report, Token);
         }
+        node_AST_t *curr = NULL;
+        if (node == NULL)
+        {
+            // Před jménem nebyla tečka
+            if (parens_found)
+            {
+                // Jsou tu závorky -> je to volání normální funkce: funkce(args)
+                curr                         = ast_node_create(AST_FUNC_CALL);
+                curr->as.func_call.func_name = name;
+                curr->as.func_call.first_arg = args;
+            }
+            else
+            {
+                // Nejsou tu závorky -> je to jen proměnná uprostřed výrazu: promenna + 5
+                curr                = ast_node_create(AST_IDENTIFIER);
+                curr->as.ident.name = name;
+            }
+        }
+        else
+        {
+            // Před jménem BYLA tečka (target něco obsahuje) -> je to přístup k metodě/atributu
+            curr                               = ast_node_create(AST_MEMBER_ACCESS);
+            curr->as.member_access.target      = node;
+            curr->as.member_access.member_name = name;
+            curr->as.member_access.has_parens  = parens_found; // Uložíme, jestli tam byly ()
+            curr->as.member_access.first_arg   = args;
+        }
+
         hanging_token = true;
-        dot_func_call_part(report, Token);
+        return dot_func_call_part(report, Token, curr);
     }
 }
 
 node_AST_t *dot_func_call_part(scan_report_t *report, token_t *Token, node_AST_t *base_node)
 {
-    All_Allowed(report, Token);
+    node_AST_t *node = All_Allowed(report, Token);
     /// NEWLINE STUFF
     if (Token->type == TT_MEMBER_DOT && !REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) &&
         !REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
@@ -1585,17 +1635,17 @@ node_AST_t *if_forced_else(scan_report_t *report, token_t *Token)
 
 node_AST_t *IPS_string(scan_report_t *report, token_t *Token)
 {
-    node_AST_t* str=ast_node_create(AST_IPS_STRING);
+    node_AST_t *str = ast_node_create(AST_IPS_STRING);
     if (Token->type == TT_IPS_IDENTIFIER)
     {
         str->as.ips_string.first_part = ast_strdup_ident(Token);
 
         /// INTERP_VAR
         Nothing_Allowed(report, Token);
-        ///how do i put string into the first part FIX ME
+        /// how do i put string into the first part FIX ME
         if (Token->type != TT_IPS_END)
         {
-            str->next= IPS_string(report, Token);
+            str->next = IPS_string(report, Token);
         }
     }
     else if (Token->type == TT_IPS_EXPRESSION_START)
@@ -1613,19 +1663,19 @@ node_AST_t *IPS_string(scan_report_t *report, token_t *Token)
         Nothing_Allowed(report, Token);
         if (Token->type != TT_IPS_END)
         {
-           str->next= IPS_string(report, Token);
+            str->next = IPS_string(report, Token);
         }
     }
     else if (Token->type == TT_IPS_STRING_LITERAL)
     {
         /// TEXT
-        ///FIX ME HOW DO I GET THIS
-        str->as.ips_string.first_part=neco;
+        /// FIX ME HOW DO I GET THIS
+        str->as.ips_string.first_part = neco;
 
         Nothing_Allowed(report, Token);
         if (Token->type != TT_IPS_END)
         {
-            str->next= IPS_string(report, Token);
+            str->next = IPS_string(report, Token);
         }
     }
     else
@@ -1636,9 +1686,9 @@ node_AST_t *IPS_string(scan_report_t *report, token_t *Token)
 }
 
 // CHECK ME SEMICOLON handling SEEMS off to me;
-void atom(scan_report_t *report, token_t *Token)
+node_AST_t *atom(scan_report_t *report, token_t *Token)
 {
-    node_AST_t *athom=NULL;
+    node_AST_t *athom = NULL;
     // what if i receive newline CHECK ME
     Nothing_Allowed(report, Token);
     if ((Token->type == TT_BOOL_OPERATOR && Token->value.bool_op == BOP_NOT) ||
@@ -1665,26 +1715,23 @@ void atom(scan_report_t *report, token_t *Token)
 
         Nothing_Allowed(report, Token);
 
-        athom->as.unary_op.operand=atom2(report,Token);
+        athom->as.unary_op.operand = atom2(report, Token);
     }
-    else 
+    else
     {
-        athom=atom2(report,Token);
+        athom = atom2(report, Token);
     }
 
     return athom;
-
-
 }
 
 node_AST_t *atom2(scan_report_t *report, token_t *Token)
 {
-    node_AST_t* athom=NULL;
+    node_AST_t *athom = NULL;
     if (Token->type == TT_IDENTIFIER)
-    {   
-        athom=ast_node_create(AST_IDENTIFIER);
-        athom->as.ident.name=ast_strdup_ident(Token);
-        athom->next = identif_tail(report, Token);
+    {
+        char *name = ast_strdup_ident(Token);
+        athom      = identif_tail(report, Token, name, NULL);
     }
     else
     {
@@ -1692,14 +1739,12 @@ node_AST_t *atom2(scan_report_t *report, token_t *Token)
         {
         case TT_BRACKET_OPEN:
             /// BRACKETS
-            /// FIX ME I am missing bracjets as  ast part
-            node_AST_t *bl = ast_node_create();
 
             NoSemicolon(report, Token);
             if (Token->type != TT_BRACKET_CLOSE)
             {
                 hanging_token = true;
-                expression(report, Token);
+                athom         = expression(report, Token);
                 NoSemicolon(report, Token);
                 if (Token->type != TT_BRACKET_CLOSE)
                 {
@@ -1707,10 +1752,13 @@ node_AST_t *atom2(scan_report_t *report, token_t *Token)
                     DIE(SYNTAX_ERROR);
                 }
             }
+            else
+            {
 
-            bl->next = dot_func_call_part(report, Token, node);
-
-            athom->as.unary_op.operand = bl;
+                literal_t unit_lit;
+                unit_lit.lit_type = LT_UNIT;
+                athom             = ast_create_literal_node(unit_lit);
+            }
             break;
 
         case TT_IPS_START:
@@ -1718,17 +1766,15 @@ node_AST_t *atom2(scan_report_t *report, token_t *Token)
             athom = ast_node_create(AST_IPS_STRING);
 
             Nothing_Allowed(report, Token);
-            athom = IPS_string(report, Token);
+            athom->as.ips_string.first_part = IPS_string(report, Token);
 
-            athom->next     = dot_func_call_part(report, Token, node);
+            athom = dot_func_call_part(report, Token, athom);
             break;
 
         case TT_LITERAL:
             /// GET VALUE OF THAT LITERAL AND SO. FIX ME
-            athom=ast_node_create(AST_LITERAL);
-            athom->as.literal.lit= TOKEN ;
-
-            athom->next= dot_func_call_part(report, Token, node);
+            athom = ast_create_literal_node(Token->value.literal);
+            athom = dot_func_call_part(report, Token, athom);
             break;
 
         default:
@@ -1740,8 +1786,6 @@ node_AST_t *atom2(scan_report_t *report, token_t *Token)
 
     return athom;
 }
-
-
 
 int Analysis()
 {
