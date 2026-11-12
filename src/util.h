@@ -11,6 +11,63 @@
 #include <stdbool.h>
 #include <stdio.h>
 
+/* -----------------------VECTOR ADT--------------------------------- */
+
+/**
+ * @brief Vector abstract datatype
+ * 
+ */
+typedef struct {
+    size_t member_size; /// size of one member (one item in data)
+    size_t count;       /// count of members in vector
+    size_t capacity;    /// capacity of vector
+    void *data;         /// vector's data
+} vector_t;
+
+/**
+ * @brief Initializes vector (allocation)
+ * 
+ * @param vector Pointer to vector
+ * @param member_size Size of one member item
+ * @param capacity Initial capacity of vector
+ * @return true Operation successful
+ * @return false Allocation failed
+ */
+bool vector_init(vector_t *vector, size_t member_size, size_t capacity);
+
+/**
+ * @brief Adds one item to vector
+ * 
+ * @param vector pointer to initialized vector
+ * @param item pointer to data that is to be added
+ * @return true success
+ * @return false allocation failed
+ * 
+ * @pre sizeof(*item) == vector->member_size
+ */
+bool vector_add(vector_t *vector, void *item);
+
+/**
+ * @brief Returns pointer to vector data at index
+ * 
+ * @param vector pointer to initialized vector
+ * @param index idex of sought item
+ * @return void* data of the given index
+ * @return NULL if index is invalid
+ */
+void *vector_get_data(vector_t *vector, size_t index);
+
+/**
+ * @brief Frees vector
+ * 
+ * @param vector pointer to vector
+ * 
+ * @pre if vector holds pointers to allocated memory, they should be freed before calling this function
+ */
+void vector_free(vector_t *vector);
+
+/* ------------------------------------------------------------------ */
+
 /* -----------------------DYNAMIC BUFFER----------------------------- */
 
 /**
