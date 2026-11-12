@@ -52,17 +52,22 @@
     while (0)
 
 /// I am left with a read token when no Match.
-#define MATCH_OPT                                                           \
-    do                                                                      \
-    {                                                                       \
-        NoSemicolon(report, Token);                                         \
-        if ((Token->type == TT_KEYWORD && Token->value.keyword == K_MATCH)) \
-        {                                                                   \
-            match(report, Token);                                           \
-            NoSemicolon(report, Token);                                     \
-        }                                                                   \
-        hanging_token = true;                                               \
-    }                                                                       \
+#define MATCH_OPT                                                         \
+    do                                                                    \
+    {                                                                     \
+        All_Allowed(report, Token);                                       \
+        if (Token->type == TT_KEYWORD && Token->value.keyword == K_MATCH) \
+        {                                                                 \
+            if (REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))     \
+            {                                                             \
+                syntax_error("Semicolon not allowed before match");       \
+                DIE(SYNTAX_ERROR);                                        \
+            }                                                             \
+            match(report, Token);                                         \
+        }                                                                 \
+        else                                                              \
+            hanging_token = true;                                         \
+    }                                                                     \
     while (0)
 
 /*
@@ -891,18 +896,26 @@ void body_on_line(scan_report_t *report, token_t *Token)
     if (Token->type == TT_IDENTIFIER)
     {
         /// IDENTIF STUFF
-        Nothing_Allowed(report, Token);
+        All_Allowed(report, Token);
+
         if (Token->type == TT_ASSIGNMENT)
         {
+            if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) ||
+                REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
+            {
+                syntax_error("newline or semicolon appeared in front of \"=\"");
+                DIE(SYNTAX_ERROR);
+            }
             expression(report, Token);
         }
         else
         {
+            hanging_token = true;
             /// IDENTIF EXPR REST
             identif_tail(report, Token);
             // Will be solved
             // FIX ME
-            PSA_rest_first_is_operand(report, Token);
+            PSA_rest_first_is_operand(report, Token, node);
             /// MATCH OPT
             MATCH_OPT;
         }
@@ -1141,6 +1154,7 @@ void identif_tail(scan_report_t *report, token_t *Token)
     if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) || REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
     {
         /// CHECK ME
+        hanging_token = true;
         return;
     }
     else
@@ -1149,17 +1163,20 @@ void identif_tail(scan_report_t *report, token_t *Token)
         {
             /// So arguments can be empty
             ARGUMENTS;
+            All_Allowed(report, Token);
         }
+        hanging_token = true;
         dot_func_call_part(report, Token);
     }
 }
 
 void dot_func_call_part(scan_report_t *report, token_t *Token)
 {
-    Nothing_Allowed(report, Token);
-    if (Token->type == TT_MEMBER_DOT)
+    All_Allowed(report, Token);
+    /// NEWLINE STUFF
+    if (Token->type == TT_MEMBER_DOT && !REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) &&
+        !REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
     {
-        /// dot_func_call_part
         Nothing_Allowed(report, Token);
         if (Token->type != TT_IDENTIFIER)
         {
@@ -1167,7 +1184,7 @@ void dot_func_call_part(scan_report_t *report, token_t *Token)
             DIE(SYNTAX_ERROR);
         }
         identif_tail(report, Token);
-        Nothing_Allowed(report, Token);
+        return;
     }
     hanging_token = true;
 }
@@ -1473,9 +1490,9 @@ void atom(scan_report_t *report, token_t *Token)
     {
         /// Make TOKEN UNARY from normal +-
         if (Token->value.op == OP_MINUS)
-            Token->value.op == OP_UNARY_MINUS;
+            Token->value.op = OP_UNARY_MINUS;
         else if (Token->value.op == OP_PLUS)
-            Token->value.op == OP_UNARY_PLUS;
+            Token->value.op = OP_UNARY_PLUS;
 
         Nothing_Allowed(report, Token);
     }
@@ -1489,12 +1506,13 @@ void atom(scan_report_t *report, token_t *Token)
         switch (Token->type)
         {
         case TT_BRACKET_OPEN:
-            ///BRACKETS
-            Nothing_Allowed(report, Token);
+            /// BRACKETS
+            NoSemicolon(report, Token);
             if (Token->type != TT_BRACKET_CLOSE)
             {
+                hanging_token = true;
                 expression(report, Token);
-                Nothing_Allowed(report, Token);
+                NoSemicolon(report, Token);
                 if (Token->type != TT_BRACKET_CLOSE)
                 {
                     syntax_error("missing \")\"");
@@ -1506,7 +1524,7 @@ void atom(scan_report_t *report, token_t *Token)
             break;
 
         case TT_IPS_START:
-            ///INTERPOLATED STRING
+            /// INTERPOLATED STRING
             Nothing_Allowed(report, Token);
             IPS_string(report, Token);
             dot_func_call_part(report, Token);

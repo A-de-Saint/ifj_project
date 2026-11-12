@@ -21,18 +21,18 @@
 /**
  * @brief No semicolon
  */
-#define start_expression_analysis    \
-    stack_t stack;\
-    if (!stack_init(&stack, 16))\
-    {\
-        /* Could be changed*/ \
-        reallocation_error;\
-    }\
-    stack_item_t bottom;\
-    bottom.type = EXP_OPERATOR;\
-    if (!push_stack(&bottom, &stack))\
-    {\
-        reallocation_error;\
+#define start_expression_analysis     \
+    stack_t stack;                    \
+    if (!stack_init(&stack, 16))      \
+    {                                 \
+        /* Could be changed*/         \
+        reallocation_error;           \
+    }                                 \
+    stack_item_t bottom;              \
+    bottom.type = EXP_OPERATOR;       \
+    if (!push_stack(&bottom, &stack)) \
+    {                                 \
+        reallocation_error;           \
     }
 /*-----------------------------------------------------------------------*/
 
@@ -209,9 +209,10 @@ bool reduce_function(stack_t *stack)
 
 void PSA_no_identif(scan_report_t *report, token_t *Token)
 {
-    bool expecting_atom=true;
+    bool expecting_atom = true;
     start_expression_analysis
-    while (true)
+
+        while (true)
     {
         if (expecting_atom)
         {
@@ -325,18 +326,28 @@ void PSA_no_identif(scan_report_t *report, token_t *Token)
     }
 }
 
-void PSA_rest_first_is_operand(scan_report_t *report, token_t *Token,node_AST_t *node )
+void PSA_rest_first_is_operand(scan_report_t *report, token_t *Token, node_AST_t *node)
 {
-    //no semicolon here
+    // no semicolon here
     start_expression_analysis
-    //Because i expect operator
-    bool expecting_atom=false;
+        // Because i expect operator
+        bool expecting_atom = false;
 
     stack_item_t start;
-    start.type=NODE;
-    start.data.Node=node;
-    push_stack(&start,&stack);
+    start.type      = NODE;
+    start.data.Node = node;
+    push_stack(&start, &stack);
 
-    ///FIX ME
+    /// FIX ME
+    // analyze_macro
+}
 
+void std_expr_PSA(scan_report_t *report, token_t *Token)
+{
+    start_expression_analysis bool expecting_atom = true;
+    hanging_token                                 = true;
+    atom(report, Token);
+
+    // FIX ME
+    // analyze_macro
 }

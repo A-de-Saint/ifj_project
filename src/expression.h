@@ -7,10 +7,10 @@
 
 #ifndef IFJ26_EXPR_H
 #define IFJ26_EXPR_H
+#include "ast.h"
 #include "scanner.h"
 #include "tokens.h"
 #include <stdlib.h>
-#include "ast.h"
 
 /**
  * @brief Expression with all possible begginings
@@ -24,8 +24,9 @@ void std_expr_PSA(scan_report_t *report, token_t *Token);
  * @attention I might need to receive node
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
+ * @param node first member of Psa table
  */
-void PSA_rest_first_is_operand(scan_report_t *report, token_t *Token, node_AST_t* node);
+void PSA_rest_first_is_operand(scan_report_t *report, token_t *Token, node_AST_t *node);
 
 /**
  * @brief Expresion when first item is not identif
