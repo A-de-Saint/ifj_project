@@ -311,6 +311,10 @@ void guts(scan_report_t *report, token_t *Token);
  */
 node_AST_t *dot_func_call_part(scan_report_t *report, token_t *Token, node_AST_t *base_node);
 
+
+node_AST_t *atom2(scan_report_t *report, token_t *Token);
+
+
 bool have_seen_main = false;
 /// CHECK ME
 bool in_on_line_function = false;
@@ -1629,7 +1633,7 @@ void atom(scan_report_t *report, token_t *Token)
 {
     /// Completely wrong, I made it all an option of unary operator, and i dont know how to deel with it
 
-    node_AST_t *athom;
+    node_AST_t *athom=NULL;
     // what if i receive newline CHECK ME
     Nothing_Allowed(report, Token);
     if ((Token->type == TT_BOOL_OPERATOR && Token->value.bool_op == BOP_NOT) ||
@@ -1655,11 +1659,27 @@ void atom(scan_report_t *report, token_t *Token)
         }
 
         Nothing_Allowed(report, Token);
+
+        athom->as.unary_op.operand=atom2(report,Token);
+    }
+    else 
+    {
+        athom=atom2(report,Token);
     }
 
+    return athom;
+
+
+}
+
+node_AST_t *atom2(scan_report_t *report, token_t *Token)
+{
+    node_AST_t* athom=NULL;
     if (Token->type == TT_IDENTIFIER)
-    {
-        athom->as.unary_op.operand = identif_tail(report, Token);
+    {   
+        athom=ast_node_create(AST_IDENTIFIER);
+        athom->as.ident.name=ast_strdup_ident(Token);
+        athom->next = identif_tail(report, Token);
     }
     else
     {
@@ -1690,19 +1710,20 @@ void atom(scan_report_t *report, token_t *Token)
 
         case TT_IPS_START:
             /// INTERPOLATED STRING
-            node_AST_t *ips_and_dot_func = ast_node_create(AST_IPS_STRING);
+            athom = ast_node_create(AST_IPS_STRING);
 
             Nothing_Allowed(report, Token);
-            ips_and_dot_func = IPS_string(report, Token);
+            athom = IPS_string(report, Token);
 
-            ips_and_dot_func->next     = dot_func_call_part(report, Token, node);
-            athom->as.unary_op.operand = ips_and_dot_func;
+            athom->next     = dot_func_call_part(report, Token, node);
             break;
 
         case TT_LITERAL:
             /// GET VALUE OF THAT LITERAL AND SO. FIX ME
+            athom=ast_node_create(AST_LITERAL);
+            athom->as.literal.lit= TOKEN ;
 
-            dot_func_call_part(report, Token, node);
+            athom->next= dot_func_call_part(report, Token, node);
             break;
 
         default:
@@ -1711,7 +1732,11 @@ void atom(scan_report_t *report, token_t *Token)
             break;
         }
     }
+
+    return athom;
 }
+
+
 
 int Analysis()
 {
