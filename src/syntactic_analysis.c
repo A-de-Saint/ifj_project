@@ -112,7 +112,7 @@ bool is_standard_expression(token_t *Token);
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void Phase_1(scan_report_t *report, token_t *Token);
+void Phase_1(scan_report_t *report, token_t *Token,node_AST_t *program_node);
 
 /**
  * @brief Multiplication of Types declaration
@@ -182,7 +182,7 @@ void Fun_Decl(scan_report_t *report, token_t *Token);
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void Parameter(scan_report_t *report, token_t *Token);
+node_AST_t * Parameter(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Type handling for extensions of ifj. ALGEBDT
@@ -191,56 +191,56 @@ void Parameter(scan_report_t *report, token_t *Token);
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void Of_Type(scan_report_t *report, token_t *Token);
+semantic_datatype_t * Of_Type(scan_report_t *report, token_t *Token);
 
 /**
  * @attention Before calling we have to know we have datatype token
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void Data_Type(scan_report_t *report, token_t *Token);
+semantic_datatype_t* Data_Type(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Function representing possible insides of Every Function or of every IF FOR WHILE ... etc.
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void body(scan_report_t *report, token_t *Token);
+node_AST_t * body(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Function representing Body of function with indentation
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void body_normal(scan_report_t *report, token_t *Token);
+node_AST_t * body_normal(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Function representing possible insides of Every Function or of every IF FOR WHILE ... etc.
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void body_on_line(scan_report_t *report, token_t *Token);
+node_AST_t * body_on_line(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Value is assign into variable
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void expression(scan_report_t *report, token_t *Token);
+node_AST_t * expression(scan_report_t *report, token_t *Token);
 
 /**
  * @brief If that can be used in expression. Must have a else branch
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void if_forced_else(scan_report_t *report, token_t *Token);
+node_AST_t* if_forced_else(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Body to solve dangling else issue in if_forced_else
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void body_forced(scan_report_t *report, token_t *Token);
+node_AST_t * body_forced(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Dot function and function calls in Expressions
@@ -277,7 +277,7 @@ void case_loop(scan_report_t *report, token_t *Token);
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void for_function(scan_report_t *report, token_t *Token);
+node_AST_t* for_function(scan_report_t *report, token_t *Token);
 
 /**
  * @brief WHILE
@@ -285,7 +285,7 @@ void for_function(scan_report_t *report, token_t *Token);
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void while_function(scan_report_t *report, token_t *Token);
+node_AST_t* while_function(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Interpolated string from extension INTERPOLATEDS
@@ -308,7 +308,7 @@ void guts(scan_report_t *report, token_t *Token);
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void dot_func_call_part(scan_report_t *report, token_t *Token);
+node_AST_t * dot_func_call_part(scan_report_t *report, token_t *Token,node_AST_t *base_node);
 
 bool have_seen_main = false;
 /// CHECK ME
@@ -425,7 +425,7 @@ bool is_body_on_line(token_t *Token)
             (Token->type == TT_KEYWORD && Token->value.keyword == K_IF) || is_PSA_no_identif(Token));
 }
 
-void Phase_1(scan_report_t *report, token_t *Token)
+void Phase_1(scan_report_t *report, token_t *Token,node_AST_t *program_node)
 {
     All_Allowed(report, Token);
     /// Phase2
@@ -682,7 +682,7 @@ void Fun_Decl(scan_report_t *report, token_t *Token)
     body(report, Token);
 }
 
-void Parameter(scan_report_t *report, token_t *Token)
+node_AST_t * Parameter(scan_report_t *report, token_t *Token)
 {
     /// OF Type
     NoSemicolon(report, Token);
@@ -792,7 +792,7 @@ void argument(scan_report_t *report, token_t *Token)
     }
 }
 
-void Of_Type(scan_report_t *report, token_t *Token)
+semantic_datatype_t * Of_Type(scan_report_t *report, token_t *Token)
 {
     NoSemicolon(report, Token);
     if (Is_Data_Type(Token))
@@ -804,7 +804,7 @@ void Of_Type(scan_report_t *report, token_t *Token)
     }
 }
 
-void Data_Type(scan_report_t *report, token_t *Token)
+semantic_datatype_t* Data_Type(scan_report_t *report, token_t *Token)
 {
     NoSemicolon(report, Token);
     if (Token->type == TT_UNION_BAR)
@@ -825,7 +825,7 @@ void Data_Type(scan_report_t *report, token_t *Token)
     }
 }
 
-void body(scan_report_t *report, token_t *Token)
+node_AST_t * body(scan_report_t *report, token_t *Token)
 {
     NoSemicolon(report, Token);
     if (Token->type == TT_INDENT)
@@ -842,7 +842,7 @@ void body(scan_report_t *report, token_t *Token)
     }
 }
 
-void body_normal(scan_report_t *report, token_t *Token)
+node_AST_t * body_normal(scan_report_t *report, token_t *Token)
 {
     bool prev_forced = forced_body;
     forced_body      = false;
@@ -869,7 +869,7 @@ void body_normal(scan_report_t *report, token_t *Token)
     forced_body = prev_forced;
 }
 
-void body_forced(scan_report_t *report, token_t *Token)
+node_AST_t * body_forced(scan_report_t *report, token_t *Token)
 {
     NoSemicolon(report, Token);
     if (Token->type == TT_INDENT)
@@ -890,7 +890,7 @@ void body_forced(scan_report_t *report, token_t *Token)
     }
 }
 
-void body_on_line(scan_report_t *report, token_t *Token)
+node_AST_t * body_on_line(scan_report_t *report, token_t *Token)
 {
     if (Token->type == TT_IDENTIFIER)
     {
@@ -1021,7 +1021,7 @@ void body_on_line(scan_report_t *report, token_t *Token)
     }
 }
 
-void for_function(scan_report_t *report, token_t *Token)
+node_AST_t* for_function(scan_report_t *report, token_t *Token)
 {
     /// FROM
     if (Token->type != TT_IDENTIFIER)
@@ -1136,7 +1136,7 @@ void for_function(scan_report_t *report, token_t *Token)
     /// Body is being called by the Function calling for , because they know which body to use.
 }
 
-void while_function(scan_report_t *report, token_t *Token)
+node_AST_t* while_function(scan_report_t *report, token_t *Token)
 {
     expression(report, Token);
     NoSemicolon(report, Token);
@@ -1169,7 +1169,7 @@ void identif_tail(scan_report_t *report, token_t *Token)
     }
 }
 
-void dot_func_call_part(scan_report_t *report, token_t *Token)
+node_AST_t * dot_func_call_part(scan_report_t *report, token_t *Token,node_AST_t *base_node)
 {
     All_Allowed(report, Token);
     /// NEWLINE STUFF
@@ -1368,7 +1368,7 @@ void guts(scan_report_t *report, token_t *Token)
     }
 }
 
-void expression(scan_report_t *report, token_t *Token)
+node_AST_t * expression(scan_report_t *report, token_t *Token)
 {
     /// Might be a little issue when in for there would be expression And on newline; CHECK ME
     NoSemicolon(report, Token);
@@ -1384,7 +1384,7 @@ void expression(scan_report_t *report, token_t *Token)
     }
 }
 
-void if_forced_else(scan_report_t *report, token_t *Token)
+node_AST_t* if_forced_else(scan_report_t *report, token_t *Token)
 {
     expression(report, Token);
 
@@ -1579,8 +1579,8 @@ int Analysis()
         syntax_error("Missing \".\" in prologue");
         DIE(SYNTAX_ERROR);
     }
-
-    Phase_1(&report, &Token);
+    node_AST_t *root = ast_node_create(AST_PROGRAM);
+    Phase_1(&report, &Token,root);
 
     ///@main
     if (Token.type != TT_AT_MAIN)
@@ -1637,7 +1637,7 @@ int Analysis()
     have_seen_main = true;
 
     /// PHASE will be checking wheher there isnt a second Main function
-    Phase_1(&report, &Token);
+    Phase_1(&report, &Token,root);
 
     if (Token.type == TT_EOF)
     {

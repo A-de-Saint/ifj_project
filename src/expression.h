@@ -17,7 +17,7 @@
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void std_expr_PSA(scan_report_t *report, token_t *Token);
+node_AST_t *std_expr_PSA(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Expresion with Node 1 already on a stack expecting operand
@@ -26,14 +26,15 @@ void std_expr_PSA(scan_report_t *report, token_t *Token);
  * @param Token A variable to store current token
  * @param node first member of Psa table
  */
-void PSA_rest_first_is_operand(scan_report_t *report, token_t *Token, node_AST_t *node);
+node_AST_t *PSA_rest_first_is_operand(scan_report_t *report, token_t *Token, node_AST_t *node);
 
 /**
  * @brief Expresion when first item is not identif
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void PSA_no_identif(scan_report_t *report, token_t *Token);
+node_AST_t *PSA_no_identif(scan_report_t *report, token_t *Token);
+
 
 typedef enum {
     S, // Shift (<)

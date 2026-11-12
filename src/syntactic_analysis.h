@@ -11,6 +11,7 @@
 #include "scanner.h"
 #include "tokens.h"
 #include <stdbool.h>
+#include "ast.h"
 
 #define syntax_error(message) error_report(SYNTAX_ERROR, message "\n")
 

@@ -324,7 +324,7 @@ bool reduce_function(stack_t *stack)
     return true;
 }
 
-void PSA_no_identif(scan_report_t *report, token_t *Token)
+node_AST_t* PSA_no_identif(scan_report_t *report, token_t *Token)
 {
     bool expecting_atom = true;
     start_expression_analysis
@@ -332,7 +332,7 @@ void PSA_no_identif(scan_report_t *report, token_t *Token)
         psa_loop(&stack, report, Token, expecting_atom);
 }
 
-void PSA_rest_first_is_operand(scan_report_t *report, token_t *Token, node_AST_t *node)
+node_AST_t* PSA_rest_first_is_operand(scan_report_t *report, token_t *Token, node_AST_t *node)
 {
     // no semicolon here
     start_expression_analysis
@@ -347,9 +347,9 @@ void PSA_rest_first_is_operand(scan_report_t *report, token_t *Token, node_AST_t
     psa_loop(&stack, report, Token, expecting_atom);
 }
 
-void std_expr_PSA(scan_report_t *report, token_t *Token)
+node_AST_t* std_expr_PSA(scan_report_t *report, token_t *Token)
 {
     // IT is basically the same;
     hanging_token = true;
-    PSA_no_identif(report, Token);
+    return PSA_no_identif(report, Token);
 }
