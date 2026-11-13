@@ -9,6 +9,9 @@
 #include "error.h"
 #include "syntactic_analysis.h"
 
+/**
+ * @brief used after stack push in other than the initial functions beacause of &stack
+ */
 #define reallocation_error                                     \
     do                                                         \
     {                                                          \
@@ -19,7 +22,7 @@
     while (0)
 
 /**
- * @brief No semicolon
+ * @brief start of analysis which would otherwise needed to be at multiple places
  */
 #define start_expression_analysis                              \
     stack_t stack;                                             \
@@ -141,7 +144,9 @@ stack_item_t *get_top_terminal(stack_t *stack)
 }
 
 /*--------------------------STACK-END------------------------------------*/
-
+/**
+ * @brief PSA table of operators relationships 
+ */
 const psa_rule_t psa_table[7][7] = {
     /*       || AND EQ REL ADD MUL $ */
     /* ||  */ {R, S, S, S, S, S, R},
@@ -153,9 +158,9 @@ const psa_rule_t psa_table[7][7] = {
     /* $   */ {S, S, S, S, S, S, A}};
 
 /**
- * @brief Function converts symbol to precedence table index.
- * @param symbol Symbol to be converted.
- * @return Returns precedence table index.
+ * @return  index of concrete Token according to its place in the PSA table
+ * @param report lexer report.
+ * @param Token Token to be evaluated
  */
 static Prec_table_index_enum get_prec_table_index(scan_report_t *report, token_t *Token)
 {
@@ -194,6 +199,10 @@ static Prec_table_index_enum get_prec_table_index(scan_report_t *report, token_t
     }
 }
 
+/**
+ * @brief when called merges nodes and operators into one bigger node
+ * @param stack place where the nodes and operators ae stored.
+ */
 bool reduce_function(stack_t *stack)
 {
     if (!(stack->top_index >= 4 && stack->stack[stack->top_index].type == NODE &&
@@ -228,6 +237,13 @@ bool reduce_function(stack_t *stack)
     return true;
 }
 
+/**
+ * @brief Function for placing tokens in the stack and for deciding which action should now take place
+ * @param stack place where the nodes and operators ae stored.
+ * @param Token Token to be evaluated
+ * @param report lexer report.
+ * @param expecting_atom Whether to call atom function for a node or whether a operator is expected
+ */
 node_AST_t *psa_loop(stack_t *stack, scan_report_t *report, token_t *Token, bool expecting_atom)
 {
     while (true)

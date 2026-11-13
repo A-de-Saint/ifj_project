@@ -115,6 +115,7 @@ bool is_standard_expression(token_t *Token);
  * @attention never call get_token after this function
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
+ * @param program_node root of the program All top level constructs are in the list that he is holding
  */
 void Phase_1(scan_report_t *report, token_t *Token, node_AST_t *program_node);
 
@@ -201,6 +202,7 @@ semantic_datatype_t *Of_Type(scan_report_t *report, token_t *Token);
  * @attention Before calling we have to know we have datatype token
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
+ * @param sem_type item in which all other datatypes are stored. |int |sring 
  */
 void Data_Type(scan_report_t *report, token_t *Token, semantic_datatype_t *sem_type);
 
@@ -250,6 +252,8 @@ node_AST_t *body_forced(scan_report_t *report, token_t *Token);
  * @brief Dot function and function calls in Expressions
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
+ * @param name of variable that is going to have the dotfunctions added
+ * @param node to become a target of member acces
  */
 node_AST_t *identif_tail(scan_report_t *report, token_t *Token, char *name, node_AST_t *node);
 
@@ -264,8 +268,9 @@ node_AST_t *argument(scan_report_t *report, token_t *Token);
  * @brief represents match structure
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
+ * @param tested_expr Node that stores the expression that is evaluated by match
  */
-node_AST_t *match(scan_report_t *report, token_t *Token, node_AST_t *node);
+node_AST_t *match(scan_report_t *report, token_t *Token, node_AST_t *tested_expr);
 
 /**
  * @brief function for looping inside of match for infinite amount of cases.
@@ -311,10 +316,22 @@ node_AST_t *guts(scan_report_t *report, token_t *Token);
  * @brief Dot function
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
+ * @param base_node Node to be nested deeper into the Tree depending on how many dot functions will appear
  */
 node_AST_t *dot_func_call_part(scan_report_t *report, token_t *Token, node_AST_t *base_node);
 
+/**
+ * @brief Function to avoid repetition in atom
+ * @param report Report file used for checking the options
+ * @param Token A variable to store current token
+ */
 node_AST_t *atom2(scan_report_t *report, token_t *Token);
+
+/**
+ * @brief how many brackets deep i am nested
+ */
+int how_deep_in_brackets=0;
+
 
 bool have_seen_main = false;
 /// CHECK ME
@@ -322,7 +339,6 @@ bool in_on_line_function = false;
 
 bool hanging_token             = false;
 bool in_brackets               = false;
-int how_deep_in_brackets       = 0;
 bool forced_body               = false;
 bool indent_after_for_appeared = false;
 
@@ -1212,7 +1228,9 @@ node_AST_t *for_function(scan_report_t *report, token_t *Token)
     }
 
     fr->as.for_stmt.start_expr = expression(report, Token);
-    /// Ignoring trailing operator (THIS MF NEEDS INDENT!) and other stuff, FIX ME perhaps
+    /// Ignoring trailing operator AND I CHOSE to do so.
+    ///WONT be fixed never.
+    // (THIS MF NEEDS INDENT!) and other stuff, FIX ME perhaps
 
     NoSemicolon(report, Token);
     if (Token->type == TT_FOR_TO)

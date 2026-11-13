@@ -80,14 +80,40 @@ typedef struct {
     int top_index;
 } stack_t;
 
+/**
+ * @brief allocates stack 
+ * @param stack pointer at stack to be alocated into
+ * @param start_capacity how many stack items can stack initially accept
+ */
 bool stack_init(stack_t *stack, size_t start_capacity);
 
+/**
+ * @brief frees stack and calls frees for nodes on the stack
+ * @param stack pointer at stack to be freed
+ */
 void stack_free(stack_t *stack);
 
+/**
+ * @brief Pushes item at top of the stack
+ * @param Item operator or node to be placed in stack
+ * @param stack where to be stored
+ * @return true if succesfull
+ */
 bool push_stack(stack_item_t *Item, stack_t *stack);
 
+/**
+ * @brief places Lshift after last operator or terminal
+ * @param stack pointer at stack to be alocated into
+ * @param start_capacity how many stack items can stack initially accept
+ * @return true if succesfull
+ */
 bool push_Lshift_stack(stack_item_t *Item, stack_t *stack);
 
+/**
+ * @brief returns the item
+ * @param stack where to be stored
+ * @return returns terminal at the top
+ */
 stack_item_t *get_top_terminal(stack_t *stack);
 
 #endif

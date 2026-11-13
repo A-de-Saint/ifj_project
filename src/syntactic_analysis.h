@@ -28,9 +28,15 @@ int Analysis();
 bool is_standard_expression(token_t *Token);
 
 ///  CHECK ME
+/**
+ * @brief whether to call for next token or not
+ */
 extern bool hanging_token;
+
+/**
+ * @brief whether i am inside of brackets or not
+ */
 extern bool in_brackets;
-extern int how_deep_in_brackets;
 
 /**
  * @brief Creates nodes for expression.
