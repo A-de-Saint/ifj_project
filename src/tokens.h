@@ -1,6 +1,6 @@
 /**
  * @file tokens.h
- * @authors TBD, Antonín Hrnčíř [xhrncia00]
+ * @authors Antonín Hrnčíř [xhrncia00], Jan Chládek [xchladj00]
  * @brief Header defining tokens, their types and their values
  * @date 2026-10-07
  */
@@ -55,12 +55,10 @@ typedef struct {
  * @brief Enum of arithmetic operators
  */
 typedef enum {
-    OP_UNARY_PLUS = 0, /// unary '+' (+a)
-    OP_UNARY_MINUS,    /// unary '-' (-a)
+    OP_PLUS = 0,       /// symbol '+' (a+b) (+a)
+    OP_MINUS,          /// symbol '-' (a-b) (-a)
     OP_MUL,            /// multiplication '*' (a*b)
-    OP_DIV,            /// division '/' (a/b)
-    OP_PLUS,           /// addition '+' (a+b)
-    OP_MINUS           /// subtraction '-' (a-b)
+    OP_DIV             /// division '/' (a/b)
 } operator_t;
 
 /**
@@ -115,14 +113,15 @@ typedef enum {
  */
 typedef enum {
     /* base assignment */
-    TT_IDENTIFIER = 0, /// identifier              -> value: <dynamic_buffer_t> identifier
+    TT_IDENTIFIER = 0, /// identifier              -> value: <char *> identifier
     TT_KEYWORD,        /// keyword                 -> value: <keyword_t> keyword
     TT_LITERAL,        /// literal                 -> value: <literal_t> literal
     TT_ASSIGNMENT,     /// assignment '='          -> valueless
     TT_OPERATOR,       /// operator                -> value: <operator_t> op
     TT_COMMA,          /// comma ','               -> valueless
     TT_COLON,          /// colon ':'               -> valueless
-    TT_INDENT,         /// indent                  -> value: <unsigned> indent
+    TT_INDENT,         /// indent                  -> valueless
+    TT_DEDENT,         /// dedent                  -> valueless
     TT_EOF,            /// end of file EOF         -> valueless
     TT_BRACKET_OPEN,   /// bracket open '('        -> valueless
     TT_BRACKET_CLOSE,  /// bracket close ')'       -> valueless
@@ -130,12 +129,9 @@ typedef enum {
 
     /* BOOLTHEN extension */
     TT_BOOL_OPERATOR, /// boolean operator     -> value: <bool_operator_t> bool_op
-
-    /* CONTROL extension */
-    TT_FOR_ARROW, /// for assignment arrow '<-' -> valueless
-    TT_FOR_TO,    /// for magic word 'to'       -> valueless
-    TT_FOR_UNTIL, /// for magic word 'from'     -> valueless
-    TT_FOR_BY,    /// for magic word 'by'       -> valueless
+    TT_LOGICAL_AND,       /// logical and '&&' -> valueless
+    TT_LOGICAL_OR,        /// logical or '||'  -> valueless
+    TT_LOGICAL_NOT,       /// logical nor '!'  -> valueless
 
     /* VALMEM extension */
     TT_MEMBER_DOT, /// member '.' (smth.toString)   -> valueless
@@ -148,7 +144,6 @@ typedef enum {
     /* INTERPOLATEDS extension */
     TT_IPS_START,            /// start of an interpolated string 's"'          -> valueless
     TT_IPS_STRING_LITERAL,   /// string literal part of an interpolated string -> value: <char*> interps_str_lit
-    TT_IPS_IDENTIFIER,       /// interpolated string identifier ("$id$")       -> value: <dynamic_buffer_t> identifier
     TT_IPS_EXPRESSION_START, /// interpolated string expression start ("${")   -> valueless
     TT_IPS_EXPRESSION_END,   /// interpolated string expression end ("}")      -> valueless
     TT_IPS_END               /// end of an interpolated string '"'             -> valueless
@@ -162,7 +157,7 @@ typedef enum {
  * @brief Union of all possible values of a token
  */
 typedef union {
-    dynamic_buffer_t identifier; /// identifier string                       (struct)<dynamic_buffer_t>
+    char *identifier;            /// identifier string                       <char *>
     unsigned indent;             /// number of spaces used on indentation    <unsigned>
     literal_t literal;           /// literal of some type                    (struct)<literal_t>
     keyword_t keyword;           /// keyword                                 (enum)<keyword_t>
@@ -184,5 +179,12 @@ typedef struct {
 } token_t;
 
 /* ------------------------------------------------------------------ */
+
+/**
+ * @brief Frees dynamically allocated memory for a token
+ *
+ * @param token Pointer to the token to be destroyed
+ */
+void token_destructor(token_t *token);
 
 #endif
