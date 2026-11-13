@@ -164,8 +164,10 @@ static Prec_table_index_enum get_prec_table_index(scan_report_t *report, token_t
     case TT_OPERATOR:
         if (Token->value.op == OP_PLUS || Token->value.op == OP_MINUS)
             return I_PLUS_MINUS;
-        else
+        else if (Token->value.op == OP_MUL || Token->value.op == OP_DIV)
             return I_MUL_DIV;
+        else
+            return -1;
 
     case TT_BOOL_OPERATOR:
         if (Token->value.bool_op == BOP_LT || Token->value.bool_op == BOP_GT || Token->value.bool_op == BOP_GTE ||
@@ -175,8 +177,10 @@ static Prec_table_index_enum get_prec_table_index(scan_report_t *report, token_t
             return I_BOOL_COMP;
         else if (Token->value.bool_op == BOP_OR)
             return I_OR;
-        else
+        else if (Token->value.bool_op == BOP_AND)
             return I_AND;
+        else
+            return -1;
 
     default:
         if (!is_standard_expression(Token) || REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ) ||
@@ -196,12 +200,25 @@ bool reduce_function(stack_t *stack)
           stack->stack[stack->top_index - 1].type == EXP_OPERATOR && stack->stack[stack->top_index - 2].type == NODE &&
           stack->stack[stack->top_index - 3].type == L_SHIFT))
         return false;
+
     /// NEW NOde creation FIX ME
+    node_AST_t *new_node        = ast_node_create(AST_BIN_OP);
+    new_node->as.bin_op.op_type = stack->stack[stack->top_index - 1].data.Token.type;
+
+    // OPERATORS ASSIGNED
+    if (new_node->as.bin_op.op_type == TT_BOOL_OPERATOR)
+        new_node->as.bin_op.bool_op = stack->stack[stack->top_index - 1].data.Token.value.bool_op;
+    else
+        new_node->as.bin_op.op = stack->stack[stack->top_index - 1].data.Token.value.op;
+
+    // NODES ASSIGNED
+    new_node->as.bin_op.right = stack->stack[stack->top_index].data.Node;
+    new_node->as.bin_op.left  = stack->stack[stack->top_index - 2].data.Node;
 
     stack->top_index -= 4;
     stack_item_t new_item;
     new_item.type      = NODE;
-    new_item.data.Node = NULL;
+    new_item.data.Node = new_node;
     if (!push_stack(&new_item, stack))
     {
         stack_free(stack);
@@ -211,16 +228,15 @@ bool reduce_function(stack_t *stack)
     return true;
 }
 
-static void psa_loop(stack_t *stack, scan_report_t *report, token_t *Token, bool expecting_atom)
+node_AST_t *psa_loop(stack_t *stack, scan_report_t *report, token_t *Token, bool expecting_atom)
 {
     while (true)
     {
         if (expecting_atom)
         {
-            atom(report, Token);
             stack_item_t node_item;
             node_item.type      = NODE;
-            node_item.data.Node = NULL; // MISSING AST FIX ME
+            node_item.data.Node = atom(report, Token);
             if (!push_stack(&node_item, stack))
             {
                 reallocation_error;
@@ -248,7 +264,8 @@ static void psa_loop(stack_t *stack, scan_report_t *report, token_t *Token, bool
                     }
                     else
                     {
-                        // NOW what
+                        syntax_error("newline was read yet no indentation came");
+                        DIE(SYNTAX_ERROR);
                     }
                 }
                 hanging_token = true;
@@ -307,9 +324,11 @@ static void psa_loop(stack_t *stack, scan_report_t *report, token_t *Token, bool
                 else
                 {
                     /// Return the node FIX ME
+                    node_AST_t *RESULT        = stack->stack[1].data.Node;
+                    stack->stack[1].data.Node = NULL;
                     stack_free(stack);
 
-                    return;
+                    return RESULT;
                 }
                 break;
 
@@ -333,7 +352,7 @@ node_AST_t *PSA_no_identif(scan_report_t *report, token_t *Token)
     bool expecting_atom = true;
     start_expression_analysis
 
-        psa_loop(&stack, report, Token, expecting_atom);
+        return psa_loop(&stack, report, Token, expecting_atom);
 }
 
 node_AST_t *PSA_rest_first_is_operand(scan_report_t *report, token_t *Token, node_AST_t *node)
@@ -346,9 +365,14 @@ node_AST_t *PSA_rest_first_is_operand(scan_report_t *report, token_t *Token, nod
     stack_item_t start;
     start.type      = NODE;
     start.data.Node = node;
-    push_stack(&start, &stack);
+    if (!push_stack(&start, &stack))
+    {
+        stack_free(&stack);
+        error_report(INTERNAL_ERROR, "reallocation failed\n");
+        DIE(INTERNAL_ERROR);
+    }
 
-    psa_loop(&stack, report, Token, expecting_atom);
+    return psa_loop(&stack, report, Token, expecting_atom);
 }
 
 node_AST_t *std_expr_PSA(scan_report_t *report, token_t *Token)
