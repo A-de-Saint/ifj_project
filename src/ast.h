@@ -123,14 +123,14 @@ static inline bool class_ids_vector_add(class_ids_vector_t class_ids_vector, cha
 
 typedef vector_t datatype_vector_t;
 
-static inline datatype_t datatype_vector_get_data(datatype_vector_t datatype_vector, size_t idx)
+static inline datatype_t datatype_vector_get_data(datatype_vector_t *datatype_vector, size_t idx)
 {
-    return *((datatype_t *)(vector_get_data(&datatype_vector, idx)));
+    return *((datatype_t *)(vector_get_data(datatype_vector, idx)));
 }
 
-static inline bool datatype_vector_add(datatype_vector_t datatype_vector, datatype_t data)
+static inline bool datatype_vector_add(datatype_vector_t *datatype_vector, datatype_t data)
 {
-    return vector_add(&datatype_vector, (void *)(&data));
+    return vector_add(datatype_vector, (void *)(&data));
 }
 
 /* ------------------------------------------------------------------ */
@@ -239,7 +239,7 @@ struct node_AST {
 #ifdef CLANKER_VERSION
     semantic_datatype_t *eval_type; // Výsledný datový typ uzlu (pro sémantiku a 3AC)
 #else
-    semantic_datatype_t type;
+    semantic_datatype_t *semantic_type; // This does not have to be on the heap
 #endif
 
     // Univerzální ukazatel na dalšího sourozence ve spojovém seznamu

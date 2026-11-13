@@ -6,6 +6,7 @@
  */
 
 #include "ast.h"
+#include <stdlib.h>
 
 #define CLASS_IDS_VECTOR_START_CAPACITY 2
 
@@ -30,7 +31,10 @@ bool ast_type_add_class_id(semantic_datatype_t *type, char *class_id)
     }
 
     // attempt to add using the inline function
-    return class_ids_vector_add(type->class_types.class_ids, class_id);
+    bool res = class_ids_vector_add(type->class_types.class_ids, class_id);
+    if (res)
+        type->class_types_count++;
+    return res;
 }
 
 void ast_type_add_base_type(semantic_datatype_t *type, datatype_t base_type)
