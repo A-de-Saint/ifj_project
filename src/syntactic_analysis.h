@@ -32,7 +32,6 @@ extern bool hanging_token;
 extern bool in_brackets;
 extern int how_deep_in_brackets;
 
-
 /**
  * @brief Creates nodes for expression.
  * @param Token A structure to store current token

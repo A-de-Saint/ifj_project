@@ -39,6 +39,7 @@ definuj "[Google Gemini Argon Highest] points taken (everything written manually
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 
 typedef struct node_AST node_AST_t;
 
