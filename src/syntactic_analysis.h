@@ -30,6 +30,8 @@ bool is_standard_expression(token_t *Token);
 ///  CHECK ME
 extern bool hanging_token;
 extern bool in_brackets;
+extern int how_deep_in_brackets;
+
 
 /**
  * @brief Creates nodes for expression.

@@ -321,6 +321,7 @@ bool in_on_line_function = false;
 
 bool hanging_token = false;
 bool in_brackets   = false;
+int how_deep_in_brackets=0;
 bool forced_body   = false;
 
 /// definitions
@@ -875,7 +876,6 @@ semantic_datatype_t *Of_Type(scan_report_t *report, token_t *Token)
 
 void Data_Type(scan_report_t *report, token_t *Token, semantic_datatype_t *sem_type)
 {
-    /// FIX ME
     if (Token->type == TT_KEYWORD)
         switch (Token->value.keyword)
         {
@@ -1350,7 +1350,7 @@ node_AST_t *identif_tail(scan_report_t *report, token_t *Token, char *name, node
         {
             parens_found = true;
             /// So arguments can be empty
-            /// FIX ME
+
             ARGUMENTS(args);
             All_Allowed(report, Token);
         }
@@ -1735,6 +1735,11 @@ node_AST_t *if_forced_else(scan_report_t *report, token_t *Token)
 
 node_AST_t *IPS_string(scan_report_t *report, token_t *Token)
 {
+    //DEPENDS on HONZA
+    if (Token->type == TT_IPS_END) 
+        return NULL;
+
+
     node_AST_t *str;
     if (Token->type == TT_IPS_IDENTIFIER)
     {
@@ -1744,7 +1749,7 @@ node_AST_t *IPS_string(scan_report_t *report, token_t *Token)
 
         /// INTERP_VAR
         Nothing_Allowed(report, Token);
-        /// how do i put string into the first part FIX ME
+
         if (Token->type != TT_IPS_END)
         {
             str->next = IPS_string(report, Token);
@@ -1801,23 +1806,24 @@ node_AST_t *atom(scan_report_t *report, token_t *Token)
     {
         athom = ast_node_create(AST_UNARY_OP);
 
-
-
-        /// Make TOKEN UNARY from normal +-
-        if (Token->value.op == OP_MINUS)
-        {
-            athom->as.unary_op.op_type = TT_OPERATOR;
-            athom->as.unary_op.op      = OP_UNARY_MINUS;
-        }
-        else if (Token->value.op == OP_PLUS)
-        {
-            athom->as.unary_op.op_type = TT_OPERATOR;
-            athom->as.unary_op.op      = OP_UNARY_PLUS;
-        }
-        else
+        if (Token->type == TT_BOOL_OPERATOR)
         {
             athom->as.unary_op.op_type = TT_BOOL_OPERATOR;
             athom->as.unary_op.bool_op = BOP_NOT;
+        }
+        else
+        {
+            /// Make TOKEN UNARY from normal +-
+            if (Token->value.op == OP_MINUS)
+            {
+                athom->as.unary_op.op_type = TT_OPERATOR;
+                athom->as.unary_op.op      = OP_UNARY_MINUS;
+            }
+            else if (Token->value.op == OP_PLUS)
+            {
+                athom->as.unary_op.op_type = TT_OPERATOR;
+                athom->as.unary_op.op      = OP_UNARY_PLUS;
+            }
         }
 
         Nothing_Allowed(report, Token);
@@ -1881,7 +1887,6 @@ node_AST_t *atom2(scan_report_t *report, token_t *Token)
             break;
 
         case TT_LITERAL:
-            /// GET VALUE OF THAT LITERAL AND SO. FIX ME
             athom = ast_create_literal_node(Token->value.literal);
             athom = dot_func_call_part(report, Token, athom);
             break;
