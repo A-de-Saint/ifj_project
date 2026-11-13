@@ -324,6 +324,7 @@ bool hanging_token       = false;
 bool in_brackets         = false;
 int how_deep_in_brackets = 0;
 bool forced_body         = false;
+bool indent_after_for_appeared=false;
 
 /// definitions
 //-------------------------------------------------------------------------------------------------------//
@@ -1091,10 +1092,12 @@ node_AST_t *body_on_line(scan_report_t *report, token_t *Token)
         NoSemicolon(report, Token);
         if (Token->type == TT_INDENT)
         {
+            indent_after_for_appeared=true;
             /// FOR FREE
             // need to read new token after consumption
             Nothing_Allowed(report, Token);
             can_be_anything = for_function(report, Token);
+            indent_after_for_appeared=false;
         }
         else if (!REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
         {
@@ -1229,7 +1232,7 @@ node_AST_t *for_function(scan_report_t *report, token_t *Token)
         DIE(SYNTAX_ERROR);
     }
 
-    if (Token->type == TT_DEDENT && !in_on_line_function)
+    if (Token->type == TT_DEDENT && !in_on_line_function && indent_after_for_appeared)
     {
         // DO
         NoSemicolon(report, Token);
@@ -1301,7 +1304,7 @@ node_AST_t *for_function(scan_report_t *report, token_t *Token)
             }
         }
     }
-    else if (Token->type == TT_KEYWORD && Token->value.keyword == K_DO && in_on_line_function)
+    else if (Token->type == TT_KEYWORD && Token->value.keyword == K_DO && (in_on_line_function || !indent_after_for_appeared) )
     {
         /// DO
         in_on_line_function = false;
@@ -1312,6 +1315,8 @@ node_AST_t *for_function(scan_report_t *report, token_t *Token)
         DIE(SYNTAX_ERROR);
     }
     /// Body is being called by the Function calling for , because they know which body to use.
+    ///CHECK THOSE two bool rewrites
+    indent_after_for_appeared = false; in_on_line_function = false;
     return fr;
 }
 
