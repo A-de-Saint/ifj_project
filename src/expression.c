@@ -251,28 +251,37 @@ node_AST_t *psa_loop(stack_t *stack, scan_report_t *report, token_t *Token, bool
             ///@brief Incoming Token is a column in the table
             int column;
 
-            /// HANDLING OF NEWLINES AND HOW DO I CHECK THAT I READ newline , i need to force indentation and when do i
-            /// allow dedent. At the end of every expression //FIX ME VERY MUCH
+            /// HANDLING OF NEWLINES AND HOW DO I CHECK THAT I READ newline CHECK ME A LOT
             if (REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ) ||
                 REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
             {
-                if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) && in_brackets)
+                if (in_brackets)
                 {
-                    if (Token->type == TT_INDENT)
+                    if (REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
                     {
-                        All_Allowed(report, Token);
-                    }
-                    else
-                    {
-                        syntax_error("newline was read yet no indentation came");
+                        syntax_error("semicolon inside of brackets");
                         DIE(SYNTAX_ERROR);
                     }
+
+                    // Zde je NEWLINE a jsme v závorkách.
+                    // Token pokračuje na dalším řádku, výraz NEKONČÍ!
+                    column = get_prec_table_index(report, Token);
+
+                    // NESMÍME nastavit hanging_token a nesmíme jít na I_DOLLAR,
+                    // takže blok opustíme.
                 }
-                hanging_token = true;
-                column        = I_DOLLAR;
+                else
+                {
+                    // Nejsme v závorkách, odřádkování nebo středník UKONČUJE VÝRAZ
+                    hanging_token = true;
+                    column        = I_DOLLAR;
+                }
             }
             else
+            {
+                // Nebylo odřádkování ani středník, běžný průchod
                 column = get_prec_table_index(report, Token);
+            }
 
             if (column == -1)
             {

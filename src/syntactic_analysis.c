@@ -810,7 +810,7 @@ node_AST_t *Parameter(scan_report_t *report, token_t *Token)
 
 node_AST_t *argument(scan_report_t *report, token_t *Token)
 {
-    hanging_token = true;
+    hanging_token        = true;
     node_AST_t *arg_node = expression(report, Token);
 
     NoSemicolon(report, Token);
@@ -1092,7 +1092,7 @@ node_AST_t *body_on_line(scan_report_t *report, token_t *Token)
         if (Token->type == TT_INDENT)
         {
             /// FOR FREE
-            //need to read new token after consumption
+            // need to read new token after consumption
             Nothing_Allowed(report, Token);
             can_be_anything = for_function(report, Token);
         }
@@ -1154,13 +1154,13 @@ node_AST_t *body_on_line(scan_report_t *report, token_t *Token)
                 hanging_token = true;
                 return can_be_anything;
             }
-            ///ERRORR
-            if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) && REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
+            /// ERRORR
+            if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) &&
+                REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
             {
                 syntax_error("After body, of one_line_if_forced_else, semicolon and newline occured");
                 DIE(SYNTAX_ERROR);
             }
-
 
             can_be_anything->as.if_stmt.else_body = body(report, Token);
         }
@@ -1365,8 +1365,16 @@ node_AST_t *identif_tail(scan_report_t *report, token_t *Token, char *name, node
         {
             parens_found = true;
             /// So arguments can be empty
+            how_deep_in_brackets++;
+            in_brackets = true;
 
             ARGUMENTS(args);
+
+            // 2. Makro ARGUMENTS skončilo (narazilo na zavírací závorku), opouštíme závorku
+            how_deep_in_brackets--;
+            if (how_deep_in_brackets == 0)
+                in_brackets = false;
+
             All_Allowed(report, Token);
         }
         node_AST_t *curr = NULL;
@@ -1865,7 +1873,8 @@ node_AST_t *atom2(scan_report_t *report, token_t *Token)
         {
         case TT_BRACKET_OPEN:
             /// BRACKETS
-
+            how_deep_in_brackets++;
+            in_brackets = true;
             NoSemicolon(report, Token);
             if (Token->type != TT_BRACKET_CLOSE)
             {
@@ -1885,6 +1894,9 @@ node_AST_t *atom2(scan_report_t *report, token_t *Token)
                 unit_lit.lit_type = LT_UNIT;
                 athom             = ast_create_literal_node(unit_lit);
             }
+            how_deep_in_brackets--;
+            if (how_deep_in_brackets == 0)
+                in_brackets = false;
 
             athom = dot_func_call_part(report, Token, athom);
             break;
