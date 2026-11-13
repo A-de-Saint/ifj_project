@@ -201,7 +201,7 @@ bool reduce_function(stack_t *stack)
           stack->stack[stack->top_index - 3].type == L_SHIFT))
         return false;
 
-    /// NEW NOde creation FIX ME
+    /// NEW NOde creation 
     node_AST_t *new_node        = ast_node_create(AST_BIN_OP);
     new_node->as.bin_op.op_type = stack->stack[stack->top_index - 1].data.Token.type;
 
@@ -332,7 +332,7 @@ node_AST_t *psa_loop(stack_t *stack, scan_report_t *report, token_t *Token, bool
                 }
                 else
                 {
-                    /// Return the node FIX ME
+                    /// Return the node
                     node_AST_t *RESULT        = stack->stack[1].data.Node;
                     stack->stack[1].data.Node = NULL;
                     stack_free(stack);

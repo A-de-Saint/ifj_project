@@ -434,6 +434,7 @@ node_AST_t *ast_create_literal_node(literal_t lit);
 // Zkopíruje řetězec z Token->value.identifier na haldu
 char *ast_strdup_ident(token_t *Token);
 
+char *ast_strdup_interp_str(token_t *Token);
 // Připojí uzel/typ na konec spojového seznamu
 void ast_append_node(node_AST_t **head, node_AST_t *new_node);
 #ifdef CLANKER_VERSION
