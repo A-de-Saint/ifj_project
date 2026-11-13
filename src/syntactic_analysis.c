@@ -1797,7 +1797,7 @@ node_AST_t *IPS_string(scan_report_t *report, token_t *Token)
     else if (Token->type == TT_IPS_STRING_LITERAL)
     {
         /// TEXT
-        ///CHECK ME
+        /// CHECK ME
         str                   = ast_node_create(AST_IPS_TEXT_PART);
         str->as.ips_text.text = ast_strdup_interp_str(Token);
 

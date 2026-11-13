@@ -201,7 +201,7 @@ bool reduce_function(stack_t *stack)
           stack->stack[stack->top_index - 3].type == L_SHIFT))
         return false;
 
-    /// NEW NOde creation 
+    /// NEW NOde creation
     node_AST_t *new_node        = ast_node_create(AST_BIN_OP);
     new_node->as.bin_op.op_type = stack->stack[stack->top_index - 1].data.Token.type;
 
