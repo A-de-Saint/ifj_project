@@ -432,7 +432,7 @@ semantic_datatype_t *ast_type_create();
 node_AST_t *ast_create_literal_node(literal_t lit);
 
 // Zkopíruje řetězec z Token->value.identifier na haldu
-char *ast_strdup_ident(token_t *Token);
+char *string_pointer_provider(token_t *Token);
 
 char *ast_strdup_interp_str(token_t *Token);
 // Připojí uzel/typ na konec spojového seznamu

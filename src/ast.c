@@ -41,3 +41,8 @@ void ast_type_add_base_type(semantic_datatype_t *type, datatype_t base_type)
 {
     type->base_type = DT_COMBINE_TYPES(type->base_type, base_type);
 }
+
+char * string_pointer_provider(token_t*Token)
+{
+    return Token->value.identifier.data;
+}

@@ -502,7 +502,7 @@ node_AST_t *case_class(scan_report_t *report, token_t *Token)
         DIE(SYNTAX_ERROR);
     }
     node_AST_t *friend         = ast_node_create(AST_CASE_CLASS);
-    friend->as.case_class.name = ast_strdup_ident(Token);
+    friend->as.case_class.name = string_pointer_provider(Token);
 
     // CHeck ME
     Nothing_Allowed(report, Token);
@@ -528,7 +528,7 @@ node_AST_t *Type(scan_report_t *report, token_t *Token)
         syntax_error("An identifier was expected");
         DIE(SYNTAX_ERROR);
     }
-    nnodek->as.type_alias.alias_name = ast_strdup_ident(Token);
+    nnodek->as.type_alias.alias_name = string_pointer_provider(Token);
 
     NoSemicolon(report, Token);
     if (Token->type != TT_ASSIGNMENT)
@@ -569,7 +569,7 @@ node_AST_t *Extension(scan_report_t *report, token_t *Token)
     }
 
     node_AST_t *ext_node             = ast_node_create(AST_EXTENSION);
-    ext_node->as.extension.recv_name = ast_strdup_ident(Token);
+    ext_node->as.extension.recv_name = string_pointer_provider(Token);
     /// OF TYPE
     NoSemicolon(report, Token);
     if (Token->type != TT_COLON)
@@ -676,7 +676,7 @@ node_AST_t *Extension_One_Line_no_DEF(scan_report_t *report, token_t *Token)
         syntax_error("Missing an identifier of a function");
         DIE(SYNTAX_ERROR);
     }
-    Method->as.fun_decl.name = ast_strdup_ident(Token);
+    Method->as.fun_decl.name = string_pointer_provider(Token);
 
     /// No semicolon or nothing allowed??
     NoSemicolon(report, Token);
@@ -716,7 +716,7 @@ node_AST_t *Fun_Decl(scan_report_t *report, token_t *Token)
         syntax_error("Missing an identifier of a function");
         DIE(SYNTAX_ERROR);
     }
-    char *name = ast_strdup_ident(Token);
+    char *name = string_pointer_provider(Token);
     Nothing_Allowed(report, Token);
     if (Token->type != TT_BRACKET_OPEN)
     {
@@ -759,7 +759,7 @@ node_AST_t *Parameter(scan_report_t *report, token_t *Token)
 {
 
     node_AST_t *param_node    = ast_node_create(AST_PARAM);
-    param_node->as.param.name = ast_strdup_ident(Token);
+    param_node->as.param.name = string_pointer_provider(Token);
 
     /// OF Type
     NoSemicolon(report, Token);
@@ -931,7 +931,7 @@ void Data_Type(scan_report_t *report, token_t *Token, semantic_datatype_t *sem_t
         }
     else
     {
-        char *name = ast_strdup_ident(Token);
+        char *name = string_pointer_provider(Token);
         ast_type_add_class_id(sem_type, name);
     }
 
@@ -1046,7 +1046,7 @@ node_AST_t *body_on_line(scan_report_t *report, token_t *Token)
     if (Token->type == TT_IDENTIFIER)
     {
         /// IDENTIF STUFF
-        char *name = ast_strdup_ident(Token);
+        char *name = string_pointer_provider(Token);
         All_Allowed(report, Token);
 
         if (Token->type == TT_ASSIGNMENT)
@@ -1092,7 +1092,7 @@ node_AST_t *body_on_line(scan_report_t *report, token_t *Token)
             DIE(SYNTAX_ERROR);
         }
 
-        can_be_anything->as.var_decl.name = ast_strdup_ident(Token);
+        can_be_anything->as.var_decl.name = string_pointer_provider(Token);
 
         /// OF TYPE
         NoSemicolon(report, Token);
@@ -1217,7 +1217,7 @@ node_AST_t *for_function(scan_report_t *report, token_t *Token)
         syntax_error("an identifier required");
         DIE(SYNTAX_ERROR);
     }
-    fr->as.for_stmt.iter_name = ast_strdup_ident(Token);
+    fr->as.for_stmt.iter_name = string_pointer_provider(Token);
 
     NoSemicolon(report, Token);
     // TT FOR ARROW
@@ -1459,7 +1459,7 @@ node_AST_t *dot_func_call_part(scan_report_t *report, token_t *Token, node_AST_t
             DIE(SYNTAX_ERROR);
         }
 
-        char *name = ast_strdup_ident(Token);
+        char *name = string_pointer_provider(Token);
         return identif_tail(report, Token, name, base_node);
     }
     hanging_token = true;
@@ -1526,7 +1526,7 @@ node_AST_t *case_loop(scan_report_t *report, token_t *Token)
         else if (Token->type == TT_IDENTIFIER)
         {
             // Uloží jméno proměnné (pro 'case x: Int') NEBO jméno třídy (pro 'case Trida(a, b)')
-            vratak->as.case_branch.ident_name = ast_strdup_ident(Token);
+            vratak->as.case_branch.ident_name = string_pointer_provider(Token);
 
             /// VAR OF TYPE
             NoSemicolon(report, Token);
@@ -1570,7 +1570,7 @@ node_AST_t *case_loop(scan_report_t *report, token_t *Token)
                 else if (Token->type == TT_IDENTIFIER)
                 {
                     // Pro případ 'case x: MujTyp =>'
-                    char *type_name = ast_strdup_ident(Token);
+                    char *type_name = string_pointer_provider(Token);
                     ast_type_add_class_id(typer, type_name);
                 }
 
@@ -1597,7 +1597,7 @@ node_AST_t *case_loop(scan_report_t *report, token_t *Token)
                 else if (Token->type == TT_IDENTIFIER)
                 {
                     node_AST_t *first_id    = ast_node_create(AST_IDENTIFIER);
-                    first_id->as.ident.name = ast_strdup_ident(Token);
+                    first_id->as.ident.name = string_pointer_provider(Token);
 
                     NoSemicolon(report, Token);
                     first_id->next = guts(report, Token);
@@ -1677,7 +1677,7 @@ node_AST_t *guts(scan_report_t *report, token_t *Token)
             else if (Token->type == TT_IDENTIFIER)
             {
                 member                = ast_node_create(AST_IDENTIFIER);
-                member->as.ident.name = ast_strdup_ident(Token);
+                member->as.ident.name = string_pointer_provider(Token);
 
                 NoSemicolon(report, Token);
                 member->next = guts(report, Token);
@@ -1694,7 +1694,7 @@ node_AST_t *guts(scan_report_t *report, token_t *Token)
             if (Token->type == TT_IDENTIFIER)
             {
                 member                = ast_node_create(AST_IDENTIFIER);
-                member->as.ident.name = ast_strdup_ident(Token);
+                member->as.ident.name = string_pointer_provider(Token);
 
                 NoSemicolon(report, Token);
                 member->next = guts(report, Token);
@@ -1801,7 +1801,7 @@ node_AST_t *IPS_string(scan_report_t *report, token_t *Token)
     {
         str = ast_node_create(AST_IDENTIFIER);
 
-        str->as.ident.name = ast_strdup_ident(Token);
+        str->as.ident.name = string_pointer_provider(Token);
 
         /// INTERP_VAR
         Nothing_Allowed(report, Token);
@@ -1899,7 +1899,7 @@ node_AST_t *atom2(scan_report_t *report, token_t *Token)
     node_AST_t *athom = NULL;
     if (Token->type == TT_IDENTIFIER)
     {
-        char *name = ast_strdup_ident(Token);
+        char *name = string_pointer_provider(Token);
         athom      = identif_tail(report, Token, name, NULL);
     }
     else
@@ -2021,7 +2021,7 @@ int Analysis()
         DIE(SYNTAX_ERROR);
     }
     /// NAme of main
-    char *id_name = ast_strdup_ident(&Token);
+    char *id_name = string_pointer_provider(&Token);
     Nothing_Allowed(&report, &Token);
     if (Token.type != TT_BRACKET_OPEN)
     {
