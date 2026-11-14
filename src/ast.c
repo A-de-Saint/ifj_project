@@ -46,3 +46,17 @@ char * string_pointer_provider(token_t*Token)
 {
     return Token->value.identifier.data;
 }
+
+void ast_append_node(node_AST_t **head, node_AST_t *new_node)
+{
+    if (head == NULL || new_node == NULL)
+        return;
+
+    while (*head != NULL)
+    {
+        head = &((*head)->next);
+    }
+
+    *head = new_node;
+}
+
