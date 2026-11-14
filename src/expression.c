@@ -9,6 +9,8 @@
 #include "error.h"
 #include "syntactic_analysis.h"
 
+#define buffer_start_capacity 16
+
 /**
  * @brief used after stack push in other than the initial functions beacause of &stack
  */
@@ -26,7 +28,7 @@
  */
 #define start_expression_analysis                              \
     stack_t stack;                                             \
-    if (!stack_init(&stack, 16))                               \
+    if (!stack_init(&stack, buffer_start_capacity))            \
     {                                                          \
         /* Could be changed*/                                  \
         stack_free(&stack);                                    \
