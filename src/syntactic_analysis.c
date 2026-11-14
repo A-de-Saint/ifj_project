@@ -1834,7 +1834,7 @@ node_AST_t *IPS_string(scan_report_t *report, token_t *Token)
         /// TEXT
         /// CHECK ME
         str                   = ast_node_create(AST_IPS_TEXT_PART);
-        str->as.ips_text.text = ast_strdup_interp_str(Token);
+        str->as.ips_text.text = string_pointer_provider(Token);
 
         Nothing_Allowed(report, Token);
         if (Token->type != TT_IPS_END)
