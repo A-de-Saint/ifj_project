@@ -145,7 +145,7 @@ stack_item_t *get_top_terminal(stack_t *stack)
 
 /*--------------------------STACK-END------------------------------------*/
 /**
- * @brief PSA table of operators relationships 
+ * @brief PSA table of operators relationships
  */
 const psa_rule_t psa_table[7][7] = {
     /*       || AND EQ REL ADD MUL $ */

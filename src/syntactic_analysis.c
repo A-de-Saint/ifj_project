@@ -202,7 +202,7 @@ semantic_datatype_t *Of_Type(scan_report_t *report, token_t *Token);
  * @attention Before calling we have to know we have datatype token
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
- * @param sem_type item in which all other datatypes are stored. |int |sring 
+ * @param sem_type item in which all other datatypes are stored. |int |sring
  */
 void Data_Type(scan_report_t *report, token_t *Token, semantic_datatype_t *sem_type);
 
@@ -330,8 +330,7 @@ node_AST_t *atom2(scan_report_t *report, token_t *Token);
 /**
  * @brief how many brackets deep i am nested
  */
-int how_deep_in_brackets=0;
-
+int how_deep_in_brackets = 0;
 
 bool have_seen_main = false;
 /// CHECK ME
@@ -1229,7 +1228,7 @@ node_AST_t *for_function(scan_report_t *report, token_t *Token)
 
     fr->as.for_stmt.start_expr = expression(report, Token);
     /// Ignoring trailing operator AND I CHOSE to do so.
-    ///WONT be fixed never.
+    /// WONT be fixed never.
     // (THIS MF NEEDS INDENT!) and other stuff, FIX ME perhaps
 
     NoSemicolon(report, Token);

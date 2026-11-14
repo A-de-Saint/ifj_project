@@ -42,7 +42,7 @@ void ast_type_add_base_type(semantic_datatype_t *type, datatype_t base_type)
     type->base_type = DT_COMBINE_TYPES(type->base_type, base_type);
 }
 
-char * string_pointer_provider(token_t*Token)
+char *string_pointer_provider(token_t *Token)
 {
     return Token->value.identifier.data;
 }
@@ -60,3 +60,140 @@ void ast_append_node(node_AST_t **head, node_AST_t *new_node)
     *head = new_node;
 }
 
+void ast_node_free(node_AST_t *node)
+{
+    if (node == NULL)
+        return;
+
+    ast_node_free(node->next);
+
+    /// FREE all strings and under nodes and datatypes and literals
+    switch (node->type)
+    {
+    case AST_PROGRAM:
+        ast_node_free(node->as.program.first_decl);
+        break;
+
+    case AST_FUN_DECL:
+        free(node->as.fun_decl.name);
+        ast_node_free(node->as.fun_decl.first_param);
+        ast_type_free(node->as.fun_decl.ret_type);
+        ast_node_free(node->as.fun_decl.body);
+        break;
+
+    case AST_EXTENSION:
+        free(node->as.extension.recv_name);
+        ast_type_free(node->as.extension.recv_type);
+        ast_node_free(node->as.extension.first_method);
+        break;
+
+    case AST_CASE_CLASS:
+        free(node->as.case_class.name);
+        ast_node_free(node->as.case_class.first_field);
+        break;
+
+    case AST_TYPE_ALIAS:
+        free(node->as.type_alias.alias_name);
+        ast_type_free(node->as.type_alias.target_type);
+        break;
+
+    case AST_PARAM:
+        free(node->as.param.name);
+        ast_type_free(node->as.param.data_type);
+        break;
+
+    case AST_BLOCK:
+        ast_node_free(node->as.block.first_stmt);
+        break;
+
+    case AST_VAR_DECL:
+        free(node->as.var_decl.name);
+        ast_type_free(node->as.var_decl.declared_type);
+        ast_node_free(node->as.var_decl.init_expr);
+        break;
+
+    case AST_ASSIGN:
+        free(node->as.assign.target_name);
+        ast_node_free(node->as.assign.expr);
+        break;
+
+    case AST_IF:
+        ast_node_free(node->as.if_stmt.cond);
+        ast_node_free(node->as.if_stmt.then_body);
+        ast_node_free(node->as.if_stmt.else_body);
+        break;
+
+    case AST_WHILE:
+        ast_node_free(node->as.while_stmt.cond);
+        ast_node_free(node->as.while_stmt.body);
+        break;
+
+    case AST_FOR:
+        free(node->as.for_stmt.iter_name);
+        ast_node_free(node->as.for_stmt.start_expr);
+        ast_node_free(node->as.for_stmt.end_expr);
+        ast_node_free(node->as.for_stmt.step_expr);
+        ast_node_free(node->as.for_stmt.first_guard);
+        ast_node_free(node->as.for_stmt.body);
+        break;
+
+    case AST_MATCH:
+        ast_node_free(node->as.match_stmt.tested_expr);
+        ast_node_free(node->as.match_stmt.first_case);
+        break;
+
+    case AST_CASE_BRANCH:
+        free(node->as.case_branch.ident_name);
+        ast_type_free(node->as.case_branch.pat_type);
+        ast_node_free(node->as.case_branch.pat_node);
+        ast_node_free(node->as.case_branch.first_destruct_id);
+        ast_node_free(node->as.case_branch.first_guard);
+        ast_node_free(node->as.case_branch.body_expr);
+        break;
+
+    case AST_BIN_OP:
+        ast_node_free(node->as.bin_op.left);
+        ast_node_free(node->as.bin_op.right);
+        break;
+
+    case AST_UNARY_OP:
+        ast_node_free(node->as.unary_op.operand);
+        break;
+
+    case AST_IDENTIFIER:
+        free(node->as.ident.name);
+        break;
+
+    case AST_FUNC_CALL:
+        free(node->as.func_call.func_name);
+        ast_node_free(node->as.func_call.first_arg);
+        break;
+
+    case AST_MEMBER_ACCESS:
+        ast_node_free(node->as.member_access.target);
+        free(node->as.member_access.member_name);
+        ast_node_free(node->as.member_access.first_arg);
+        break;
+
+    case AST_LITERAL:
+        if (node->as.literal.lit.lit_type == LT_STRING)
+        {
+            free(node->as.literal.lit.string_val);
+        }
+        break;
+
+    case AST_IPS_STRING:
+        ast_node_free(node->as.ips_string.first_part);
+        break;
+
+    case AST_IPS_TEXT_PART:
+        free(node->as.ips_text.text);
+        break;
+
+    case AST_CAST_INT2FLOAT:
+        ast_node_free(node->as.cast.operand);
+        break;
+    }
+
+    free(node);
+}

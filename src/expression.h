@@ -81,7 +81,7 @@ typedef struct {
 } stack_t;
 
 /**
- * @brief allocates stack 
+ * @brief allocates stack
  * @param stack pointer at stack to be alocated into
  * @param start_capacity how many stack items can stack initially accept
  */
