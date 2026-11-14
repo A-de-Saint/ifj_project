@@ -238,6 +238,183 @@ static void indent_stack_free(indent_stack_t *stack)
 
 /* ------------------------------------------------------------------ */
 
+/* ----------------------------MODE STACK---------------------------- */
+
+#define MODE_STACK_INITIAL_CAPACITY 8
+
+/**
+ * @brief Enum of scanner modes for strings and interpolated strings
+ */
+typedef enum {
+    SCANNER_MODE_DEFAULT = 0,    /// Default mode
+    SCANNER_MODE_IN_STRING,      /// Inside single-line regular string "..."
+    SCANNER_MODE_IN_MULTILINE,   /// Inside multiline regular string """..."""
+    SCANNER_MODE_IN_S_STRING,    /// Inside single-line interpolated string s"..."
+    SCANNER_MODE_IN_S_MULTILINE  /// Inside multiline interpolated string s"""..."""
+} scanner_mode_t;
+
+/**
+ * @brief Structure representing one entry in the scanner mode stack
+ */
+typedef struct {
+    scanner_mode_t mode; /// Mode of the scanner
+    int bracket_counter; /// Number of opened brackets () for this mode
+} mode_entry_t;
+
+/**
+ * @brief Dynamic stack used for tracking scanner modes and bracket counters
+ */
+typedef struct {
+    mode_entry_t *data; /// Dynamically allocated array of mode entries
+    size_t size;        /// Current number of elements
+    size_t capacity;    /// Max capacity of the array
+} mode_stack_t;
+
+static mode_stack_t mode_stack;
+
+/**
+ * @brief Initializes the mode stack with a default mode entry (SCANNER_MODE_DEFAULT, bracket_counter 0)
+ *
+ * @param stack Pointer to the mode stack to initialize
+ * @return true Initialization successful
+ * @return false Memory allocation failed
+ */
+static bool mode_stack_init(mode_stack_t *stack)
+{
+    stack->data = malloc(sizeof(mode_entry_t) * MODE_STACK_INITIAL_CAPACITY);
+    if (stack->data == NULL)
+    {
+        return false;
+    }
+
+    stack->capacity = MODE_STACK_INITIAL_CAPACITY;
+    stack->data[0].mode = SCANNER_MODE_DEFAULT;
+    stack->data[0].bracket_counter = 0;
+    stack->size = 1;
+
+    return true;
+}
+
+/**
+ * @brief Pushes a new mode entry into the stack
+ *
+ * Automatically reallocates the array if max capacity is reached
+ *
+ * @param stack Pointer to the mode stack
+ * @param mode The new scanner mode
+ * @param bracket_counter Initial bracket counter value for this mode
+ * @return true Pushed successfully
+ * @return false Reallocation failed
+ */
+static bool mode_stack_push(mode_stack_t *stack, const scanner_mode_t mode, const int bracket_counter)
+{
+    if (stack->size >= stack->capacity)
+    {
+        const size_t new_capacity = stack->capacity * 2;
+        mode_entry_t *new_data = realloc(stack->data, sizeof(mode_entry_t) * new_capacity);
+        if (new_data == NULL)
+        {
+            return false;
+        }
+
+        stack->data = new_data;
+        stack->capacity = new_capacity;
+    }
+
+    stack->data[stack->size].mode = mode;
+    stack->data[stack->size].bracket_counter = bracket_counter;
+    stack->size++;
+    return true;
+}
+
+/**
+ * @brief Pops the top mode entry from the stack
+ *
+ * Cannot pop the base default mode (at least one entry remains)
+ *
+ * @param stack Pointer to the mode stack
+ * @param popped_entry Optional pointer to store the popped entry (can be NULL)
+ * @return true Entry was popped successfully
+ * @return false Only the base mode remains or stack is invalid
+ */
+static bool mode_stack_pop(mode_stack_t *stack, mode_entry_t *popped_entry)
+{
+    if (stack->size <= 1)
+    {
+        return false;
+    }
+
+    stack->size--;
+    if (popped_entry != NULL)
+    {
+        *popped_entry = stack->data[stack->size];
+    }
+    return true;
+}
+
+/**
+ * @brief Returns a pointer to the top mode entry on the stack
+ *
+ * @param stack Pointer to the mode stack
+ * @return mode_entry_t* Pointer to the top entry, or NULL if empty
+ */
+static mode_entry_t *mode_stack_top(const mode_stack_t *stack)
+{
+    if (stack->size == 0)
+    {
+        return NULL;
+    }
+
+    return &stack->data[stack->size - 1];
+}
+
+/**
+ * @brief Helper function to get the current active mode
+ *
+ * @param stack Pointer to the mode stack
+ * @return scanner_mode_t Current active mode
+ */
+static scanner_mode_t mode_stack_get_current_mode(const mode_stack_t *stack)
+{
+    if (stack->size == 0)
+    {
+        return SCANNER_MODE_DEFAULT;
+    }
+
+    return stack->data[stack->size - 1].mode;
+}
+
+/**
+ * @brief Helper function to get the current bracket counter
+ *
+ * @param stack Pointer to the mode stack
+ * @return int Current bracket counter
+ */
+static int mode_stack_get_bracket_counter(const mode_stack_t *stack)
+{
+    if (stack->size == 0)
+    {
+        return 0;
+    }
+
+    return stack->data[stack->size - 1].bracket_counter;
+}
+
+/**
+ * @brief Frees dynamically allocated memory of the mode stack
+ *
+ * @param stack Pointer to the mode stack
+ */
+static void mode_stack_free(mode_stack_t *stack)
+{
+    free(stack->data);
+    stack->data = NULL;
+    stack->size = 0;
+    stack->capacity = 0;
+}
+
+/* ------------------------------------------------------------------ */
+
 void token_destructor(token_t *token)
 {
     if (token == NULL)
@@ -280,12 +457,23 @@ bool scanner_start(FILE *source)
         return false;
     }
 
+    if (!mode_stack_init(&mode_stack))
+    {
+        indent_stack_free(&indent_stack);
+        return false;
+    }
+
     // TBD - Temporary solution for compilability
     (void)&peek;
     (void)&consume;
     (void)&indent_stack_push;
     (void)&indent_stack_pop;
     (void)&indent_stack_top;
+    (void)&mode_stack_push;
+    (void)&mode_stack_pop;
+    (void)&mode_stack_top;
+    (void)&mode_stack_get_current_mode;
+    (void)&mode_stack_get_bracket_counter;
 
     return true;
 }
@@ -301,4 +489,5 @@ scan_report_t get_token(token_t *token, scan_options_t options)
 void scanner_end()
 {
     indent_stack_free(&indent_stack);
+    mode_stack_free(&mode_stack);
 }
