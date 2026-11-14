@@ -198,3 +198,17 @@ void ast_node_free(node_AST_t *node)
 
     free(node);
 }
+
+node_AST_t *ast_node_create(ast_node_type_t type)
+{
+    node_AST_t* result=calloc(1,sizeof(node_AST_t));
+    if (result=NULL)
+    {
+        return NULL;
+    }
+    
+    result->type = type;
+    result->next = NULL;
+
+    return result;
+}
