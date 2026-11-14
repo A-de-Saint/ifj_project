@@ -119,6 +119,125 @@ static int consume(void)
 
 /* ------------------------------------------------------------------ */
 
+/* ---------------------------INDENT STACK--------------------------- */
+
+#define INDENT_STACK_INITIAL_CAPACITY 8
+
+/**
+ * @brief Dynamic stack used for storing indentation values (spaces)
+ */
+typedef struct {
+    unsigned *data;  /// Dynamically allocated array of indentation values
+    size_t size;     /// Current total of items stored
+    size_t capacity; /// Allocated capacity of the array
+} indent_stack_t;
+
+static indent_stack_t indent_stack;
+
+/**
+ * @brief Initializes the indentation stack with a base indentation of 0
+ *
+ * @param stack Pointer to the indentation stack to initialize
+ * @return true Initialization successful
+ * @return false Memory allocation failed
+ */
+static bool indent_stack_init(indent_stack_t *stack)
+{
+    stack->data = malloc(sizeof(unsigned) * INDENT_STACK_INITIAL_CAPACITY);
+    if (stack->data == NULL)
+    {
+        return false;
+    }
+
+    stack->capacity = INDENT_STACK_INITIAL_CAPACITY;
+    stack->data[0] = 0; // Base indentation level is always zero
+    stack->size = 1;
+
+    return true;
+}
+
+/**
+ * @brief Pushes a new indentation level into the stack
+ *
+ * Automatically reallocates the array if capacity is reached.
+ *
+ * @param stack Pointer to the indentation stack
+ * @param spaces_count Number of spaces on the new line - indentation level
+ * @return true Pushed successfully
+ * @return false Reallocation failed
+ */
+static bool indent_stack_push(indent_stack_t *stack, unsigned spaces_count)
+{
+    if (stack->size >= stack->capacity)
+    {
+        size_t new_capacity = stack->capacity * 2;
+        unsigned *new_data = realloc(stack->data, sizeof(unsigned) * new_capacity);
+        if (new_data == NULL)
+        {
+            return false;
+        }
+
+        stack->data = new_data;
+        stack->capacity = new_capacity;
+    }
+
+    stack->data[stack->size] = spaces_count;
+    stack->size++;
+    return true;
+}
+
+/**
+ * @brief Pops and returns the top indentation level from the stack
+ *
+ * If the stack is empty - returns 0
+ *
+ * @param stack Pointer to the indentation stack
+ * @return unsigned The popped indentation space count
+ */
+static unsigned indent_stack_pop(indent_stack_t *stack)
+{
+    if (stack->size == 0)
+    {
+        return 0;
+    }
+
+    stack->size--;
+    return stack->data[stack->size];
+}
+
+/**
+ * @brief Returns the top indentation level without removing it
+ *
+ * If the stack is empty - returns 0
+ *
+ * @param stack Pointer to the indentation stack
+ * @return unsigned Current top indentation space count
+ */
+static unsigned indent_stack_top(const indent_stack_t *stack)
+{
+    if (stack->size == 0)
+    {
+        return 0;
+    }
+
+    return stack->data[stack->size - 1];
+}
+
+/**
+ * @brief Frees dynamically allocated memory of the indentation stack
+ *
+ * @param stack Pointer to the indentation stack
+ */
+static void indent_stack_free(indent_stack_t *stack)
+{
+    free(stack->data);
+    stack->data = NULL;
+    stack->size = 0;
+    stack->capacity = 0;
+}
+
+/* ------------------------------------------------------------------ */
+
 void token_destructor(token_t *token)
 {
     if (token == NULL)
@@ -143,6 +262,8 @@ void token_destructor(token_t *token)
     }
 }
 
+/* ------------------------------------------------------------------ */
+
 bool scanner_start(FILE *source)
 {
     if (source == NULL)
@@ -154,9 +275,17 @@ bool scanner_start(FILE *source)
     current_column = 0;
     ring_buffer_init(source);
 
+    if (!indent_stack_init(&indent_stack))
+    {
+        return false;
+    }
+
     // TBD - Temporary solution for compilability
     (void)&peek;
     (void)&consume;
+    (void)&indent_stack_push;
+    (void)&indent_stack_pop;
+    (void)&indent_stack_top;
 
     return true;
 }
@@ -171,5 +300,5 @@ scan_report_t get_token(token_t *token, scan_options_t options)
 
 void scanner_end()
 {
-    // TODO
+    indent_stack_free(&indent_stack);
 }
