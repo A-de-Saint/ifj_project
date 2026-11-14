@@ -57,6 +57,12 @@ foreach(TST ${TESTS})
         # add as static lib
         add_library(lib${ACT_NAME} STATIC ${C_SRC})
 
+        # make static functions of the code generator visible to its unit tests
+        if (ACT_NAME STREQUAL "code_generator")
+            target_compile_definitions(lib${ACT_NAME} PRIVATE UNIT_TEST)
+            target_link_libraries(lib${ACT_NAME} PUBLIC libutil)
+        endif()
+
         # include header and deps
         target_include_directories(lib${ACT_NAME} PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../src")
 
