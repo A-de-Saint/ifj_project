@@ -415,6 +415,142 @@ static void mode_stack_free(mode_stack_t *stack)
 
 /* ------------------------------------------------------------------ */
 
+/* ---------------------------TOKEN QUEUE--------------------------- */
+
+/**
+ * @brief One node of the token queue
+ */
+typedef struct token_queue_node {
+    token_t token;                 /// Token data stored in the node
+    struct token_queue_node *next; /// Pointer to the next node in the queue
+} token_queue_node_t;
+
+/**
+ * @brief FIFO queue for storing multiple tokens produced at once (e.g. INDENT, DEDENT)
+ */
+typedef struct {
+    token_queue_node_t *head; /// Pointer to the first element to be sent
+    token_queue_node_t *tail; /// Pointer to the last element appended
+    size_t count;             /// Number of tokens currently in the queue
+} token_queue_t;
+
+static token_queue_t token_queue;
+
+/**
+ * @brief Initializes the token queue
+ *
+ * @param queue Pointer to the token queue to be initialized
+ */
+static void token_queue_init(token_queue_t *queue)
+{
+    queue->head = NULL;
+    queue->tail = NULL;
+    queue->count = 0;
+}
+
+/**
+ * @brief Checks if the token queue is empty
+ *
+ * @param queue Pointer to the token queue
+ * @return true The queue contains no tokens
+ * @return false The queue contains at least one token
+ */
+static bool token_queue_is_empty(const token_queue_t *queue)
+{
+    return (queue->head == NULL);
+}
+
+/**
+ * @brief Adds a new token to the end of the queue
+ *
+ * @param queue Pointer to the token queue
+ * @param token Pointer to the token to be copied and inserted
+ * @return true Added successfully
+ * @return false Memory allocation failed
+ */
+static bool token_queue_push(token_queue_t *queue, const token_t *token)
+{
+    token_queue_node_t *new_node = malloc(sizeof(token_queue_node_t));
+    if (new_node == NULL)
+    {
+        return false;
+    }
+
+    new_node->token = *token;
+    new_node->next = NULL;
+
+    if (queue->tail == NULL)
+    {
+        queue->head = new_node;
+        queue->tail = new_node;
+    }
+    else
+    {
+        queue->tail->next = new_node;
+        queue->tail = new_node;
+    }
+
+    queue->count++;
+    return true;
+}
+
+/**
+ * @brief Removes the front token from the queue
+ *
+ * @param queue Pointer to the token queue
+ * @param out_token Pointer to store the token before removal (can be NULL)
+ * @return true Token was successfully removed
+ * @return false The queue was already empty
+ */
+static bool token_queue_pop(token_queue_t *queue, token_t *out_token)
+{
+    if (queue->head == NULL)
+    {
+        return false;
+    }
+
+    token_queue_node_t *node_to_remove = queue->head;
+
+    if (out_token != NULL)
+    {
+        *out_token = node_to_remove->token;
+    }
+
+    queue->head = node_to_remove->next;
+    if (queue->head == NULL)
+    {
+        queue->tail = NULL;
+    }
+
+    free(node_to_remove);
+    queue->count--;
+
+    return true;
+}
+
+/**
+ * @brief Clears the entire token queue and frees all token in there
+ *
+ * @param queue Pointer to the token queue
+ */
+static void token_queue_clear(token_queue_t *queue)
+{
+    token_queue_node_t *current = queue->head;
+    while (current != NULL)
+    {
+        token_queue_node_t *next = current->next;
+        token_destructor(&current->token);
+        free(current);
+        current = next;
+    }
+
+    queue->head = NULL;
+    queue->tail = NULL;
+    queue->count = 0;
+}
+
+/* ------------------------------------------------------------------ */
+
 void token_destructor(token_t *token)
 {
     if (token == NULL)
@@ -463,6 +599,8 @@ bool scanner_start(FILE *source)
         return false;
     }
 
+    token_queue_init(&token_queue);
+
     // TBD - Temporary solution for compilability
     (void)&peek;
     (void)&consume;
@@ -474,6 +612,10 @@ bool scanner_start(FILE *source)
     (void)&mode_stack_top;
     (void)&mode_stack_get_current_mode;
     (void)&mode_stack_get_bracket_counter;
+    (void)&token_queue_push;
+    (void)&token_queue_pop;
+    (void)&token_queue_is_empty;
+    (void)&token_queue_clear;
 
     return true;
 }
@@ -488,6 +630,7 @@ scan_report_t get_token(token_t *token, scan_options_t options)
 
 void scanner_end()
 {
+    token_queue_clear(&token_queue);
     indent_stack_free(&indent_stack);
     mode_stack_free(&mode_stack);
 }
