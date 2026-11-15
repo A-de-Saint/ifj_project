@@ -8,6 +8,7 @@
 #ifndef IFJ26_SYMTABLE_H
 #define IFJ26_SYMTABLE_H
 
+#include "ast.h"
 #include <stdbool.h>
 #include <stdint.h> //needed for datatypes
 #include <stdlib.h>
@@ -68,6 +69,25 @@ typedef uint8_t datatype_t;
 
 /* -----------------------SYMTABLE----------------------------------- */
 
+/* --- SYMTABLE ELEMENT --- */
+
+typedef enum {
+    STE_VAR,
+    STE_VAL,
+    STE_FUNCTION,
+    STE_EXTENSION,
+    STE_CASE_CLASS,
+    STE_TYPE_ALIAS
+} symtable_element_type_t;
+
+typedef struct symtable_element {
+    symtable_key_t key;
+    symtable_element_type_t type;
+    semantic_datatype_t *datatype;
+} symtable_element_t; // TODO
+
+/* ------------------------ */
+
 /**
  * @brief Encapsulated symtable structure
  *
@@ -78,12 +98,6 @@ struct symtable;
  * @brief Definition of the type of the key of symtable
  */
 typedef const char *symtable_key_t;
-
-typedef struct symtable_element {
-    symtable_key_t key;
-    unsigned scope_id;
-    /* TODO - add union and enum for different identifier types and values*/
-} symtable_element_t; // TODO
 
 /**
  * @brief Encapsulated definition of symtable
