@@ -646,6 +646,43 @@ static bool lf_valid(const scan_options_t options, scan_report_t *report)
     return false;
 }
 
+/**
+ * @brief Validates a semicolon character against parser scan options and updates scan report
+ *
+ * Consumes the semicolon character if it is valid in this context.
+ *
+ * @param options Scan options provided by the parser
+ * @param report Pointer to the scan report to update
+ * @return true The semicolon character is allowed or required in this context
+ * @return false The semicolon character is forbidden or unexpected
+ */
+static bool semicolon_valid(const scan_options_t options, scan_report_t *report)
+{
+    if (report == NULL)
+    {
+        return false;
+    }
+
+    if (OPTIONS_CONTAINS_FLAG(options, OPT_SEMICOLON_FORBIDDEN))
+    {
+        error_report(LEXICAL_ERROR, "Semicolon character is forbidden in this context");
+        *report |= REPORT_LEXICAL_ERROR;
+        return false;
+    }
+
+    if (OPTIONS_CONTAINS_FLAG(options, OPT_SEMICOLON_ALLOWED) ||
+        OPTIONS_EITHER_IS_REQUIRED(options))
+    {
+        consume();
+        *report |= REPORT_SEMICOLON_READ;
+        return true;
+    }
+
+    error_report(LEXICAL_ERROR, "Unexpected semicolon character");
+    *report |= REPORT_LEXICAL_ERROR;
+    return false;
+}
+
 /* ------------------------------------------------------------------ */
 
 bool scanner_start(FILE *source)
@@ -689,6 +726,7 @@ bool scanner_start(FILE *source)
     (void)&token_queue_clear;
     (void)&export_identifier_buffer;
     (void)&lf_valid;
+    (void)&semicolon_valid;
 
     return true;
 }
