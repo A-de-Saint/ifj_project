@@ -58,10 +58,10 @@ typedef unsigned char scan_options_t;
 #define OPT_ALL_FORBIDDEN ((scan_options_t)(OPT_NEWLINE_FORBIDDEN | OPT_SEMICOLON_FORBIDDEN))
 
 /// macro returning true if scan_options contains flag that newline is required
-#define OPTIONS_NEWLINE_IS_REQUIRED(scan_options) (((scan_options) & (OPT_NEWLINE_REQUIRED) != 0))
+#define OPTIONS_NEWLINE_IS_REQUIRED(scan_options) (((scan_options) & (OPT_NEWLINE_REQUIRED)) != 0)
 
 /// macro returning true if scan_options contains flag that either newline or semicolon is required
-#define OPTIONS_EITHER_IS_REQUIRED(scan_options) (((scan_options) & (OPT_EITHER_REQUIRED) != 0))
+#define OPTIONS_EITHER_IS_REQUIRED(scan_options) (((scan_options) & (OPT_EITHER_REQUIRED)) != 0)
 
 /// macro returning true if scan_options contains options_flag; scan flag should be one of the flag defining macros
 #define OPTIONS_CONTAINS_FLAG(scan_options, options_flag) (((scan_options) & (options_flag)) != 0)
