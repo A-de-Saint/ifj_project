@@ -804,6 +804,89 @@ static int skip_comments(void)
     }
 }
 
+/**
+ * @brief Updates the indentation stack and generates INDENT/DEDENT tokens
+ *
+ * Inside parentheses (bracket_counter > 0) doesn't check indentation, only
+ * whether new lines are indented deeper than the last logical line.
+ *
+ * Else (bracket_counter == 0):
+ * - If spaces_count >  current_indent: generates an INDENT token and pushes to the stack.
+ * - If spaces_count <  current_indent: pops indentation from stack, generating DEDENT tokens,
+ *   and checks that the target indentation (spaces_count) exists.
+ * - If spaces_count == current_indent: no tokens generates.
+ *
+ * @param spaces_count Number of spaces (indentation) at the start of current not empty line
+ * @return true Indentation updated successfully
+ * @return false Inconsistent indentation or memory error
+ */
+static bool update_indentation(const unsigned spaces_count)
+{
+    const int bracket_counter = mode_stack_get_bracket_counter(&mode_stack);
+
+    // Inside parentheses ( ... )
+    if (bracket_counter > 0)
+    {
+        const unsigned last_logical_line_indent = indent_stack_top(&indent_stack);
+        if (spaces_count <= last_logical_line_indent)
+        {
+            error_report(LEXICAL_ERROR, "New line inside parentheses must be indented more than the last logical line");
+            return false;
+        }
+
+        return true;
+    }
+
+    const unsigned current_indent = indent_stack_top(&indent_stack);
+
+    // Increased indentation - new block started
+    if (spaces_count > current_indent)
+    {
+        const token_t indent_token = { .type = TT_INDENT };
+        if (!token_queue_push(&token_queue, &indent_token))
+        {
+            error_report(INTERNAL_ERROR, "Memory allocation failed when queuing indent token");
+            return false;
+        }
+
+        if (!indent_stack_push(&indent_stack, spaces_count))
+        {
+            error_report(INTERNAL_ERROR, "Memory allocation failed when pushing to indent stack");
+            return false;
+        }
+
+        return true;
+    }
+
+    // Decreased indentation - one or more blocks ended
+    if (spaces_count < current_indent)
+    {
+        while (spaces_count < indent_stack_top(&indent_stack))
+        {
+            token_t dedent_token = { .type = TT_DEDENT };
+            if (!token_queue_push(&token_queue, &dedent_token))
+            {
+                error_report(INTERNAL_ERROR, "Memory allocation failed when queuing dedent token");
+                return false;
+            }
+
+            indent_stack_pop(&indent_stack);
+        }
+
+        // Verify that the new indentation level matches the spaces_count
+        if (spaces_count != indent_stack_top(&indent_stack))
+        {
+            error_report(LEXICAL_ERROR, "Inconsistent indentation level, does not match any outer block");
+            return false;
+        }
+
+        return true;
+    }
+
+    // Same indentation level - no indentation tokens needed
+    return true;
+}
+
 /* ------------------------------------------------------------------ */
 
 bool scanner_start(FILE *source)
@@ -849,6 +932,7 @@ bool scanner_start(FILE *source)
     (void)&lf_valid;
     (void)&semicolon_valid;
     (void)&skip_comments;
+    (void)&update_indentation;
 
     return true;
 }
