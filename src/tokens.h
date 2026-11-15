@@ -113,7 +113,7 @@ typedef enum {
  */
 typedef enum {
     /* base assignment */
-    TT_IDENTIFIER = 0, /// identifier              -> value: <char *> identifier
+    TT_IDENTIFIER = 0, /// identifier              -> value: <dynamic_buffer_t> identifier
     TT_KEYWORD,        /// keyword                 -> value: <keyword_t> keyword
     TT_LITERAL,        /// literal                 -> value: <literal_t> literal
     TT_ASSIGNMENT,     /// assignment '='          -> valueless
@@ -157,7 +157,7 @@ typedef enum {
  * @brief Union of all possible values of a token
  */
 typedef union {
-    char *identifier;            /// identifier string                       <char *>
+    dynamic_buffer_t identifier; /// identifier string                       (struct)<dynamic_buffer_t>
     unsigned indent;             /// number of spaces used on indentation    <unsigned>
     literal_t literal;           /// literal of some type                    (struct)<literal_t>
     keyword_t keyword;           /// keyword                                 (enum)<keyword_t>

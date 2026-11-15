@@ -7,6 +7,7 @@
 
 #include "scanner.h"
 #include <stdlib.h>
+#include <string.h>
 
 /* -----------------------LINE INFO DEFINITIONS---------------------- */
 
@@ -551,6 +552,37 @@ static void token_queue_clear(token_queue_t *queue)
 
 /* ------------------------------------------------------------------ */
 
+#define IDENTIFIER_EXTRA_CAPACITY 6
+
+/**
+ * @brief Exports an identifier from a dynamic buffer into a token with extra capacity
+ *
+ * Leaves extra capacity for semantic analysis (e.g. suffixes).
+ *
+ * @param source Pointer to the source dynamic buffer containing the read identifier
+ * @param destination Pointer to the destination dynamic buffer inside token_value_t
+ * @return true Finished successfully
+ * @return false Memory allocation failed
+ */
+static bool export_identifier_buffer(const dynamic_buffer_t *source, dynamic_buffer_t *destination)
+{
+    const size_t extra_capacity = source->size + IDENTIFIER_EXTRA_CAPACITY;
+    destination->data = malloc(sizeof(char) * extra_capacity);
+    if (destination->data == NULL)
+    {
+        destination->size = 0;
+        destination->capacity = 0;
+        return false;
+    }
+
+    destination->size = source->size;
+    destination->capacity = extra_capacity;
+    strncpy(destination->data, source->data, source->size);
+    destination->data[destination->size] = '\0';
+
+    return true;
+}
+
 void token_destructor(token_t *token)
 {
     if (token == NULL)
@@ -560,8 +592,7 @@ void token_destructor(token_t *token)
 
     if (token->type == TT_IDENTIFIER)
     {
-        free(token->value.identifier);
-        token->value.identifier = NULL;
+        dynamic_buffer_free(&token->value.identifier);
     }
     else if (token->type == TT_LITERAL && token->value.literal.lit_type == LT_STRING)
     {
@@ -616,6 +647,7 @@ bool scanner_start(FILE *source)
     (void)&token_queue_pop;
     (void)&token_queue_is_empty;
     (void)&token_queue_clear;
+    (void)&export_identifier_buffer;
 
     return true;
 }
