@@ -887,6 +887,96 @@ static bool update_indentation(const unsigned spaces_count)
     return true;
 }
 
+/**
+ * @brief Analyzes line after LF - checks if it's empty, and updates indentation where necessary
+ *
+ * Consumes whitespace and comments at the start of the line.
+ * Line only with whitespace/comments is empty and tabs are allowed (LF is consumed).
+ * If the line isn't empty:
+ * - Checks for tabs in indentation (lexical error)
+ * - Calls update_indentation(spaces_counter) to generate INDENT/DEDENT tokens
+ * - Does not consume any non-whitespace/comment characters
+ *
+ * @retval 1  The line is empty (LF consumed)
+ * @retval 0  The line is not empty (indentation updated, first code character in peek(0))
+ * @retval -1 Lexical or indentation error occurred
+ */
+static int is_line_empty(void)
+{
+    unsigned spaces_counter = 0;
+    bool tab_in_indentation = false;
+
+    while (true)
+    {
+        const int character = peek(0);
+
+        if (character == ' ')
+        {
+            spaces_counter++;
+            consume();
+        }
+        else if (character == '\t')
+        {
+            tab_in_indentation = true;
+            consume();
+        }
+        else if (character == '\r')
+        {
+            // Consume CR character before LF if present
+            consume();
+        }
+        else if (character == '\n')
+        {
+            // Empty line - contains only whitespace
+            consume();
+            return 1;
+        }
+        else if (character == EOF)
+        {
+            // End of file reached without code characters
+            return 1;
+        }
+        else if (character == '/' && (peek(1) == '/' || peek(1) == '*'))
+        {
+            const int comment_status = skip_comments();
+            if (comment_status == -1)
+            {
+                return -1;
+            }
+
+            if (comment_status == 0)
+            {
+                // Comment contained a newline, or it was a single line comment
+                // skip_comments leaves '\n' or EOF as peek(0)
+                if (peek(0) == '\n')
+                {
+                    consume();
+                }
+                return 1;
+            }
+
+            // comment_status == 1: single line block comment on this line
+            // Continue scanning the remainder of the line
+        }
+        else
+        {
+            // First non-whitespace code character encountered
+            if (tab_in_indentation)
+            {
+                error_report(LEXICAL_ERROR, "Tabulator character used for indentation on a non-empty line");
+                return -1;
+            }
+
+            if (!update_indentation(spaces_counter))
+            {
+                return -1;
+            }
+
+            return 0;
+        }
+    }
+}
+
 /* ------------------------------------------------------------------ */
 
 bool scanner_start(FILE *source)
@@ -933,6 +1023,7 @@ bool scanner_start(FILE *source)
     (void)&semicolon_valid;
     (void)&skip_comments;
     (void)&update_indentation;
+    (void)&is_line_empty;
 
     return true;
 }
