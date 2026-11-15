@@ -553,6 +553,118 @@ static void token_queue_clear(token_queue_t *queue)
 
 /* ------------------------------------------------------------------ */
 
+/* ------------------------TOKEN ACCUMULATOR------------------------- */
+
+#define TOKEN_DB_INITIAL_CAPACITY 32
+
+/**
+ * @brief Global dynamic buffer used as a reusable space for accumulating token values (characters)
+ */
+static dynamic_buffer_t token_db;
+
+/* ------------------------------------------------------------------ */
+
+/* ---------------------------KEYWORDS TABLE------------------------- */
+
+// The idea for this method of searching for keywords was suggested by xhrncia00
+
+#define KEYWORDS_COUNT 21
+
+/**
+ * @brief Array of keyword string literals indexed directly by keyword_t enum values
+ */
+static const char *const keyword_names[KEYWORDS_COUNT] = {
+    [K_DEF] = "def",
+    [K_DO] = "do",
+    [K_DOUBLE] = "Double",
+    [K_ELSE] = "else",
+    [K_IF] = "if",
+    [K_IMPORT] = "import",
+    [K_INT] = "Int",
+    [K_RETURN] = "return",
+    [K_STRING] = "String",
+    [K_THEN] = "then",
+    [K_UNIT] = "Unit",
+    [K_VAL] = "val",
+    [K_VAR] = "var",
+    [K_WHILE] = "while",
+    [K_BOOLEAN] = "Boolean",
+    [K_CASE] = "case",
+    [K_FOR] = "for",
+    [K_EXTENSION] = "extension",
+    [K_CLASS] = "class",
+    [K_MATCH] = "match",
+    [K_TYPE] = "type"
+};
+
+/**
+ * @brief Searches for a keyword in the given string
+ *
+ * @param string_to_find String to look up
+ * @param out_keyword Pointer to store the matched keyword enum value (can be NULL)
+ * @return true The string matches a keyword
+ * @return false The string is not a keyword
+ */
+static bool find_keyword(const char *string_to_find, keyword_t *out_keyword)
+{
+    if (string_to_find == NULL)
+    {
+        return false;
+    }
+
+    for (size_t index = 0; index < KEYWORDS_COUNT; index++)
+    {
+        if (keyword_names[index] != NULL && strcmp(string_to_find, keyword_names[index]) == 0)
+        {
+            if (out_keyword != NULL)
+            {
+                *out_keyword = (keyword_t)index;
+            }
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
+ * @brief Checks if a string is a boolean ("true" or "false")
+ *
+ * @param string_to_find String to look up
+ * @param out_boolean_value Pointer to store the boolean value (can be NULL)
+ * @return true The string matches "true" or "false"
+ * @return false The string is not a boolean literal
+ */
+static bool check_boolean_literal(const char *string_to_find, bool *out_boolean_value)
+{
+    if (string_to_find == NULL)
+    {
+        return false;
+    }
+
+    if (strcmp(string_to_find, "true") == 0)
+    {
+        if (out_boolean_value != NULL)
+        {
+            *out_boolean_value = true;
+        }
+        return true;
+    }
+
+    if (strcmp(string_to_find, "false") == 0)
+    {
+        if (out_boolean_value != NULL)
+        {
+            *out_boolean_value = false;
+        }
+        return true;
+    }
+
+    return false;
+}
+
+/* ------------------------------------------------------------------ */
+
 #define IDENTIFIER_EXTRA_CAPACITY 6
 
 /**
@@ -1001,6 +1113,13 @@ bool scanner_start(FILE *source)
         return false;
     }
 
+    if (!dynamic_buffer_init(&token_db, TOKEN_DB_INITIAL_CAPACITY))
+    {
+        indent_stack_free(&indent_stack);
+        mode_stack_free(&mode_stack);
+        return false;
+    }
+
     token_queue_init(&token_queue);
 
     // TBD - Temporary solution for compilability
@@ -1024,6 +1143,9 @@ bool scanner_start(FILE *source)
     (void)&skip_comments;
     (void)&update_indentation;
     (void)&is_line_empty;
+    (void)&token_db;
+    (void)&find_keyword;
+    (void)&check_boolean_literal;
 
     return true;
 }
@@ -1041,4 +1163,5 @@ void scanner_end()
     token_queue_clear(&token_queue);
     indent_stack_free(&indent_stack);
     mode_stack_free(&mode_stack);
+    dynamic_buffer_free(&token_db);
 }
