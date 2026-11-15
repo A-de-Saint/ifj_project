@@ -683,6 +683,127 @@ static bool semicolon_valid(const scan_options_t options, scan_report_t *report)
     return false;
 }
 
+/**
+ * @brief Skips single line and nested block comments
+ *
+ * Checks if the next character (after ' / ') starts a comment.
+ * If single line (//), characters are skipped until newline or EOF - without consuming the newline.
+ * If block comment (/ * ... * /), skips all nested levels.
+ * A single line block comment behaves as whitespace.
+ * A multiline block comment behaves as end of line and makes sure that no unexpected tokens follow on the rest of the same line.
+ *
+ * @retval 2  if not a comment (e. g. division operator),
+ * @retval 1  if single line block comment - still on the same line,
+ * @retval 0  if comment skipped with the next character being newline,
+ * @retval -1 if lexical error occurred (unclosed comment / token right after a multiline block comment)
+ */
+static int skip_comments(void)
+{
+    // Other character present - not even a division
+    if (peek(0) != '/')
+    {
+        return 2;
+    }
+
+    const int next_character = peek(1);
+    // Not a comment - it is division
+    if (next_character != '/' && next_character != '*')
+    {
+        return 2;
+    }
+
+    // Consumes the opening '/' and the second character '/' or '*'
+    consume();
+    consume();
+
+    if (next_character == '/')
+    {
+        // Single line comment - skip characters until newline or end of file
+        while (peek(0) != '\n' && peek(0) != EOF)
+        {
+            consume();
+        }
+
+        return 0;
+    }
+
+    // Block comment - can be nested and can be on multiple lines
+    size_t nest_level = 1;
+    bool newline_detected = false;
+
+    while (nest_level > 0)
+    {
+        if (peek(0) == EOF)
+        {
+            error_report(LEXICAL_ERROR, "Unclosed block comment before reaching end of file");
+            return -1;
+        }
+
+        if (peek(0) == '/' && peek(1) == '*')
+        {
+            consume();
+            consume();
+            nest_level++;
+        }
+        else if (peek(0) == '*' && peek(1) == '/')
+        {
+            consume();
+            consume();
+            nest_level--;
+        }
+        else if (peek(0) == '\n')
+        {
+            newline_detected = true;
+            consume();
+        }
+        else
+        {
+            consume();
+        }
+    }
+
+    // Still on the same line
+    if (!newline_detected)
+    {
+        return 1;
+    }
+
+    // Multiline block comment - no tokens are allowed on the rest of the line
+    while (true)
+    {
+        while (peek(0) == ' ' || peek(0) == '\t' || peek(0) == '\r')
+        {
+            consume();
+        }
+
+        if (peek(0) == '\n' || peek(0) == EOF)
+        {
+            return 0;
+        }
+
+        if (peek(0) == '/')
+        {
+            const int comment_result = skip_comments();
+            if (comment_result == -1)
+            {
+                return -1;
+            }
+
+            if (comment_result == 2)
+            {
+                error_report(LEXICAL_ERROR, "Unexpected token following multiline block comment on the same line");
+                return -1;
+            }
+
+            // If comment_result == 0 or 1, continue verifying the rest of the line
+            continue;
+        }
+
+        error_report(LEXICAL_ERROR, "Unexpected token following multiline block comment on the same line");
+        return -1;
+    }
+}
+
 /* ------------------------------------------------------------------ */
 
 bool scanner_start(FILE *source)
@@ -727,6 +848,7 @@ bool scanner_start(FILE *source)
     (void)&export_identifier_buffer;
     (void)&lf_valid;
     (void)&semicolon_valid;
+    (void)&skip_comments;
 
     return true;
 }
