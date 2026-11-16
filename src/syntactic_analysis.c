@@ -540,7 +540,7 @@ node_AST_t *Type(scan_report_t *report, token_t *Token)
     if (Is_Data_Type(Token))
     {
         Data_Type(report, Token, au);
-        // because data type without unification can occur and token is not |
+        // because data type without unification can occur and token is not
         hanging_token = true;
     }
     else
@@ -1203,6 +1203,20 @@ node_AST_t *body_on_line(scan_report_t *report, token_t *Token)
         /// CHECK WHETHER I BELONG HERE
         MATCH_OPT(can_be_anything);
     }
+    else if (Token->type == TT_KEYWORD && Token->value.keyword == K_RETURN)
+    {
+        can_be_anything=ast_node_create(RETURN_NODE);
+        can_be_anything->as.return.expression=NULL;
+        All_Allowed(report, Token);
+        if (is_standard_expression && !(REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) ||
+                                        REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ)))
+        {
+            can_be_anything->as.return.expression= expression(report, Token);
+        }
+        else
+            hanging_token = true;
+    }
+    // FIX ME? I might happe to be empty, so i should have an else branch to report error?
 
     return can_be_anything;
 }

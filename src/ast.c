@@ -6,8 +6,8 @@
  */
 
 #include "ast.h"
-#include <stdlib.h>
 #include "error.h"
+#include <stdlib.h>
 
 #define CLASS_IDS_VECTOR_START_CAPACITY 2
 
@@ -15,9 +15,9 @@
  * @brief checks for allocation fail
  * @param node newly created node
  */
-void node_null_check(node_AST_t*node)
+void node_null_check(node_AST_t *node)
 {
-    if(node==NULL)
+    if (node == NULL)
     {
         error_report(INTERNAL_ERROR, "allocation of ast node failed\n");
         exit(LEXICAL_ERROR);
@@ -55,7 +55,6 @@ void ast_type_add_base_type(semantic_datatype_t *type, datatype_t base_type)
 {
     type->base_type = DT_COMBINE_TYPES(type->base_type, base_type);
 }
-
 
 char *string_pointer_provider(token_t *Token)
 {
@@ -215,9 +214,9 @@ void ast_node_free(node_AST_t *node)
 
 node_AST_t *ast_node_create(ast_node_type_t type)
 {
-    node_AST_t* result=calloc(1,sizeof(node_AST_t));
+    node_AST_t *result = calloc(1, sizeof(node_AST_t));
     node_null_check(result);
-    
+
     result->type = type;
     result->next = NULL;
 
