@@ -1091,6 +1091,94 @@ static int is_line_empty(void)
 
 /* ------------------------------------------------------------------ */
 
+/**
+ * @brief Completes scan report by checking options
+ *
+ * @param report Current scan report
+ * @param options Requested scan options
+ * @return scan_report_t Updated scan report
+ */
+static scan_report_t finalize_report(const scan_report_t report, const scan_options_t options)
+{
+    // Error occurred
+    if (REPORT_CONTAINS_FLAG(report, REPORT_LEXICAL_ERROR) ||
+        REPORT_CONTAINS_FLAG(report, REPORT_ALLOC_FAIL))
+    {
+        return report;
+    }
+
+    // Newline wasn't read, but is required
+    if (OPTIONS_NEWLINE_IS_REQUIRED(options) && !REPORT_CONTAINS_FLAG(report, REPORT_NEWLINE_READ))
+    {
+        return report;
+    }
+
+    // Either is required, but either wasn't read
+    if (OPTIONS_EITHER_IS_REQUIRED(options) &&
+        !REPORT_CONTAINS_FLAG(report, REPORT_NEWLINE_READ) &&
+        !REPORT_CONTAINS_FLAG(report, REPORT_SEMICOLON_READ))
+    {
+        return report;
+    }
+
+    // Else it must be OK
+    return (scan_report_t)(report | REPORT_OK);
+}
+
+/**
+ * @brief Handles incoming newline - checks options and does line indentation
+ *
+ * @param options Parser scan options
+ * @param report Pointer to the scan report to update
+ * @param token Pointer to store an indentation token popped from queue
+ * @param out_has_token Pointer to flag - true if an indentation token was popped
+ * @return true Newline processed successfully
+ * @return false Error occurred (forbidden newline or indentation error)
+ */
+static bool handle_newline(const scan_options_t options, scan_report_t *report, token_t *token, bool *out_has_token)
+{
+    *out_has_token = false;
+
+    if (!lf_valid(options, report))
+    {
+        return false;
+    }
+
+    // Pass allowed '\n'
+    consume();
+
+    while (true)
+    {
+        const int line_status = is_line_empty();
+        if (line_status == -1)
+        {
+            *report |= REPORT_LEXICAL_ERROR;
+            return false;
+        }
+
+        if (line_status == 0)
+        {
+            // Not empty line reached - update_indentation was already executed
+            break;
+        }
+
+        // otherwise line_status == 1 - empty line consumed
+        if (peek(0) == EOF)
+        {
+            break;
+        }
+    }
+
+    if (token_queue_pop(&token_queue, token))
+    {
+        *out_has_token = true;
+    }
+
+    return true;
+}
+
+/* ------------------------------------------------------------------ */
+
 bool scanner_start(FILE *source)
 {
     if (source == NULL)
@@ -1133,17 +1221,7 @@ bool scanner_start(FILE *source)
     (void)&mode_stack_top;
     (void)&mode_stack_get_current_mode;
     (void)&mode_stack_get_bracket_counter;
-    (void)&token_queue_push;
-    (void)&token_queue_pop;
-    (void)&token_queue_is_empty;
-    (void)&token_queue_clear;
     (void)&export_identifier_buffer;
-    (void)&lf_valid;
-    (void)&semicolon_valid;
-    (void)&skip_comments;
-    (void)&update_indentation;
-    (void)&is_line_empty;
-    (void)&token_db;
     (void)&find_keyword;
     (void)&check_boolean_literal;
 
@@ -1152,10 +1230,127 @@ bool scanner_start(FILE *source)
 
 scan_report_t get_token(token_t *token, scan_options_t options)
 {
-    // TODO
-    (void)token;
-    (void)options;
-    return REPORT_EMPTY;
+    if (token == NULL)
+    {
+        return REPORT_LEXICAL_ERROR;
+    }
+
+    // First - check token queue - if it isn't empty, return token from there
+    if (token_queue_pop(&token_queue, token))
+    {
+        return REPORT_OK;
+    }
+
+    // Set report to zeros
+    scan_report_t report = REPORT_EMPTY;
+
+    // Main loop for handling stuff between code characters (whitespaces, comments, ;, newline, EOF)
+    while (true)
+    {
+        const int character = peek(0);
+
+        // Token separators
+        if (character == ' ' || character == '\t' || character == '\r')
+        {
+            consume();
+            continue;
+        }
+
+        // Semicolon - error or as a separator
+        if (character == ';')
+        {
+            if (!semicolon_valid(options, &report))
+            {
+                return report;
+            }
+            continue;
+        }
+
+        // Comments - skip // and / * ... * /
+        if (character == '/' && (peek(1) == '/' || peek(1) == '*'))
+        {
+            const int comment_status = skip_comments();
+            if (comment_status == -1)
+            {
+                report |= REPORT_LEXICAL_ERROR;
+                return report;
+            }
+
+            if (comment_status == 0)
+            {
+                // Comment ended with newline
+                if (peek(0) == '\n')
+                {
+                    bool has_indent_token = false;
+                    if (!handle_newline(options, &report, token, &has_indent_token))
+                    {
+                        return report;
+                    }
+
+                    // Indentation changed
+                    if (has_indent_token)
+                    {
+                        return finalize_report(report, options);
+                    }
+                }
+            }
+
+            // comment_status == 1 - single line block comment
+            continue;
+        }
+
+        // Newline
+        if (character == '\n')
+        {
+            bool has_indent_token = false;
+            if (!handle_newline(options, &report, token, &has_indent_token))
+            {
+                return report;
+            }
+
+            // Indentation changed
+            if (has_indent_token)
+            {
+                return finalize_report(report, options);
+            }
+            continue;
+        }
+
+        // End of file
+        if (character == EOF)
+        {
+            // Generate all remaining indentation tokens
+            if (!update_indentation(0))
+            {
+                report |= REPORT_LEXICAL_ERROR;
+                return report;
+            }
+
+            if (!token_queue_is_empty(&token_queue))
+            {
+                const token_t eof_token = { .type = TT_EOF };
+                if (!token_queue_push(&token_queue, &eof_token))
+                {
+                    report |= REPORT_ALLOC_FAIL;
+                    return report;
+                }
+
+                token_queue_pop(&token_queue, token);
+                return finalize_report(report, options);
+            }
+
+            // Queue is empty return end of file immediately
+            token->type = TT_EOF;
+            return finalize_report(report, options);
+        }
+
+        // Code token encountered
+        break;
+    }
+
+    // Temporary placeholder
+    token->type = TT_EOF;
+    return finalize_report(report, options);
 }
 
 void scanner_end()
