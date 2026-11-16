@@ -1519,6 +1519,178 @@ static bool read_number_literal(token_t *token, scan_report_t *report)
     return true;
 }
 
+/**
+ * @brief Processes a single line or multiline string literal
+ *
+ * Handles single line strings with escape sequences
+ * and multiline strings with characters as they are
+ *
+ * @param token Pointer to token where the parsed string is stored
+ * @param report Pointer to scan report to update in case of lexical or allocation error
+ * @return true String parsed successfully
+ * @return false Lexical or allocation error occurred
+ */
+static bool read_string_literal(token_t *token, scan_report_t *report)
+{
+    dynamic_buffer_reset(&token_db);
+
+    // Check if it is a multiline string literal (""")
+    if (peek(0) == '"' && peek(1) == '"' && peek(2) == '"')
+    {
+        consume(); // '"'
+        consume(); // '"'
+        consume(); // '"'
+
+        while (true)
+        {
+            int current_character = peek(0);
+
+            if (current_character == EOF)
+            {
+                error_report(LEXICAL_ERROR, "Unclosed multiline string literal before end of file");
+                dynamic_buffer_reset(&token_db);
+                *report |= REPORT_LEXICAL_ERROR;
+                return false;
+            }
+
+            if (current_character == '"' && peek(1) == '"' && peek(2) == '"')
+            {
+                consume(); // '"'
+                consume(); // '"'
+                consume(); // '"'
+                break;
+            }
+
+            current_character = consume();
+            if (!dynamic_buffer_putchar(&token_db, (char)current_character))
+            {
+                dynamic_buffer_reset(&token_db);
+                *report |= REPORT_ALLOC_FAIL;
+                return false;
+            }
+        }
+    }
+    else
+    {
+        // Single line string literal ("...")
+        consume(); // opening '"'
+
+        while (true)
+        {
+            const int current_character = peek(0);
+
+            if (current_character == EOF)
+            {
+                error_report(LEXICAL_ERROR, "Unclosed string literal before end of file");
+                dynamic_buffer_reset(&token_db);
+                *report |= REPORT_LEXICAL_ERROR;
+                return false;
+            }
+
+            if (current_character == '\n' || current_character == '\r')
+            {
+                error_report(LEXICAL_ERROR, "Unclosed string literal on line");
+                dynamic_buffer_reset(&token_db);
+                *report |= REPORT_LEXICAL_ERROR;
+                return false;
+            }
+
+            if (current_character == '"')
+            {
+                consume(); // closing '"'
+                break;
+            }
+
+            if (current_character == '\\')
+            {
+                consume(); // '\'
+                const int escape_character = peek(0);
+
+                if (escape_character == '\\')
+                {
+                    consume();
+                    if (!dynamic_buffer_putchar(&token_db, '\\'))
+                    {
+                        dynamic_buffer_reset(&token_db);
+                        *report |= REPORT_ALLOC_FAIL;
+                        return false;
+                    }
+                }
+                else if (escape_character == '"')
+                {
+                    consume();
+                    if (!dynamic_buffer_putchar(&token_db, '"'))
+                    {
+                        dynamic_buffer_reset(&token_db);
+                        *report |= REPORT_ALLOC_FAIL;
+                        return false;
+                    }
+                }
+                else if (escape_character == 'n')
+                {
+                    consume();
+                    if (!dynamic_buffer_putchar(&token_db, '\n'))
+                    {
+                        dynamic_buffer_reset(&token_db);
+                        *report |= REPORT_ALLOC_FAIL;
+                        return false;
+                    }
+                }
+                else if (escape_character == 'r')
+                {
+                    consume();
+                    if (!dynamic_buffer_putchar(&token_db, '\r'))
+                    {
+                        dynamic_buffer_reset(&token_db);
+                        *report |= REPORT_ALLOC_FAIL;
+                        return false;
+                    }
+                }
+                else if (escape_character == 't')
+                {
+                    consume();
+                    if (!dynamic_buffer_putchar(&token_db, '\t'))
+                    {
+                        dynamic_buffer_reset(&token_db);
+                        *report |= REPORT_ALLOC_FAIL;
+                        return false;
+                    }
+                }
+                else
+                {
+                    error_report(LEXICAL_ERROR, "Invalid escape sequence in string literal");
+                    dynamic_buffer_reset(&token_db);
+                    *report |= REPORT_LEXICAL_ERROR;
+                    return false;
+                }
+            }
+            else
+            {
+                consume();
+                if (!dynamic_buffer_putchar(&token_db, (char)current_character))
+                {
+                    dynamic_buffer_reset(&token_db);
+                    *report |= REPORT_ALLOC_FAIL;
+                    return false;
+                }
+            }
+        }
+    }
+
+    token->type = TT_LITERAL;
+    token->value.literal.lit_type = LT_STRING;
+    token->value.literal.string_val = dynamic_buffer_export(&token_db);
+    if (token->value.literal.string_val == NULL)
+    {
+        dynamic_buffer_reset(&token_db);
+        *report |= REPORT_ALLOC_FAIL;
+        return false;
+    }
+
+    dynamic_buffer_reset(&token_db);
+    return true;
+}
+
 scan_report_t get_token(token_t *token, scan_options_t options)
 {
     if (token == NULL)
@@ -1930,9 +2102,18 @@ scan_report_t get_token(token_t *token, scan_options_t options)
             return finalize_report(report, options);
         }
 
-        // Characters belonging to strings and interpolated strings
-        if ((character == 's' && peek(1) == '"') ||
-            (character == '"'))
+        // String literals - single line and multiline
+        if (character == '"')
+        {
+            if (!read_string_literal(token, &report))
+            {
+                return report;
+            }
+            return finalize_report(report, options);
+        }
+
+        // TODO Characters belonging to interpolated strings
+        if (character == 's' && peek(1) == '"')
         {
             break;
         }
