@@ -111,7 +111,7 @@ static inline char *class_ids_vector_get_data(class_ids_vector_t class_ids_vecto
     return *((char **)(vector_get_data(&class_ids_vector, idx)));
 }
 
-static inline bool class_ids_vector_add(class_ids_vector_t class_ids_vector, dynamic_buffer_t* data)
+static inline bool class_ids_vector_add(class_ids_vector_t class_ids_vector, dynamic_buffer_t *data)
 {
     return vector_add(&class_ids_vector, (void *)(data));
 }

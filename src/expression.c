@@ -199,15 +199,16 @@ static Prec_table_index_enum get_prec_table_index(scan_report_t *report, token_t
         }
         else
         {
-            ///FOR Identifs handling
-            if (for_expression && Token->type==TT_IDENTIFIER && (dynamic_buffer_strcmp( &Token->value.identifier, "to")==0|| 
-                dynamic_buffer_strcmp(&Token->value.identifier,"by")==0 || dynamic_buffer_strcmp(&Token->value.identifier,"until")==0 ))
-                {
-                    hanging_token = true;
-                    return I_DOLLAR;
-                }
+            /// FOR Identifs handling
+            if (for_expression && Token->type == TT_IDENTIFIER &&
+                (dynamic_buffer_strcmp(&Token->value.identifier, "to") == 0 ||
+                 dynamic_buffer_strcmp(&Token->value.identifier, "by") == 0 ||
+                 dynamic_buffer_strcmp(&Token->value.identifier, "until") == 0))
+            {
+                hanging_token = true;
+                return I_DOLLAR;
+            }
             return -1; // Maybe CHECK ME
-
         }
     }
 }

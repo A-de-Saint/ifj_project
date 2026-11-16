@@ -1205,13 +1205,13 @@ node_AST_t *body_on_line(scan_report_t *report, token_t *Token)
     }
     else if (Token->type == TT_KEYWORD && Token->value.keyword == K_RETURN)
     {
-        can_be_anything=ast_node_create(AST_RETURN);
-        can_be_anything->as._return.expression=NULL;
+        can_be_anything                        = ast_node_create(AST_RETURN);
+        can_be_anything->as._return.expression = NULL;
         All_Allowed(report, Token);
         if (is_standard_expression && !(REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) ||
                                         REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ)))
         {
-            can_be_anything->as._return.expression= expression(report, Token);
+            can_be_anything->as._return.expression = expression(report, Token);
         }
         else
             hanging_token = true;
@@ -1235,47 +1235,47 @@ node_AST_t *for_function(scan_report_t *report, token_t *Token)
     NoSemicolon(report, Token);
 
     /// TT FOR ARROW
-    if (!( Token->type == TT_BOOL_OPERATOR && Token->value.bool_op==BOP_LT ))
+    if (!(Token->type == TT_BOOL_OPERATOR && Token->value.bool_op == BOP_LT))
     {
         syntax_error("\"->\" is required after identifier in for header ");
         DIE(SYNTAX_ERROR);
     }
-    NoSemicolon(report,Token);
+    NoSemicolon(report, Token);
 
-    if (!(Token->type== TT_OPERATOR && Token->value.op==OP_MINUS))
+    if (!(Token->type == TT_OPERATOR && Token->value.op == OP_MINUS))
     {
         syntax_error("\"->\" is required after identifier in for header ");
         DIE(SYNTAX_ERROR);
     }
 
-    for_expression=true;
+    for_expression             = true;
     fr->as.for_stmt.start_expr = expression(report, Token);
     /// Ignoring trailing operator AND I CHOSE to do so.
     /// WONT be fixed never.
     // (THIS MF NEEDS INDENT!) and other stuff, FIX ME perhaps
 
-    for_expression=false;
+    for_expression = false;
     NoSemicolon(report, Token);
-    ///FIX ME I am not token I am an identifier and that might fuck me up
-    if (Token->type == TT_IDENTIFIER && dynamic_buffer_strcmp(&Token->value.identifier,"to")==0)
-    {   
-        for_expression=true;
+    /// FIX ME I am not token I am an identifier and that might fuck me up
+    if (Token->type == TT_IDENTIFIER && dynamic_buffer_strcmp(&Token->value.identifier, "to") == 0)
+    {
+        for_expression             = true;
         fr->as.for_stmt.range_kind = FOR_RANGE_TO;
         fr->as.for_stmt.end_expr   = expression(report, Token);
-        for_expression=false;
+        for_expression             = false;
         NoSemicolon(report, Token);
         fr->as.for_stmt.step_expr = NULL;
-        //FIX ME am an identifier 
-        //NEED some expression magic  ATOM and expression when identifier is not expected
-        if (Token->type == TT_IDENTIFIER && dynamic_buffer_strcmp(&Token->value.identifier,"by"))
+        // FIX ME am an identifier
+        // NEED some expression magic  ATOM and expression when identifier is not expected
+        if (Token->type == TT_IDENTIFIER && dynamic_buffer_strcmp(&Token->value.identifier, "by"))
         {
             /// BY part
             fr->as.for_stmt.step_expr = expression(report, Token);
             NoSemicolon(report, Token);
         }
     }
-    //else if (Token->type == TT_FOR_UNTIL)   CHECK ME
-    else if (Token->type==TT_IDENTIFIER && dynamic_buffer_strcmp(&Token->value.identifier,"until")==0)
+    // else if (Token->type == TT_FOR_UNTIL)   CHECK ME
+    else if (Token->type == TT_IDENTIFIER && dynamic_buffer_strcmp(&Token->value.identifier, "until") == 0)
     {
         fr->as.for_stmt.range_kind = FOR_RANGE_UNTIL;
 
@@ -1547,8 +1547,8 @@ node_AST_t *case_loop(scan_report_t *report, token_t *Token)
         /// CASE NOT END
         if (Token->type == TT_LITERAL)
         {
-            vratak->as.case_branch.pat_node   = ast_create_literal_node(Token->value.literal);
-            vratak->as.case_branch.pat_kind   = CASE_PAT_LITERAL;
+            vratak->as.case_branch.pat_node = ast_create_literal_node(Token->value.literal);
+            vratak->as.case_branch.pat_kind = CASE_PAT_LITERAL;
         }
         else if (Token->type == TT_IDENTIFIER)
         {
@@ -1927,7 +1927,7 @@ node_AST_t *atom2(scan_report_t *report, token_t *Token)
     if (Token->type == TT_IDENTIFIER)
     {
         dynamic_buffer_t name = string_pointer_provider(Token);
-        athom      = identif_tail(report, Token, name, NULL);
+        athom                 = identif_tail(report, Token, name, NULL);
     }
     else
     {
