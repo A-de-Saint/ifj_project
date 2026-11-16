@@ -353,7 +353,12 @@ bool resolve_expression(node_AST_t *expr, symtable_t symtable, scope_stack_t *st
     // fun call
     case AST_FUNC_CALL:
 
-        // try to find the function in symtable - if not there, open 'request'
+        //! TODO
+        // if the function datatype is unresolved, "reserve the stack"
+        // if I'm not mistaken, it can be done by pushing an extra 0 (global stack)
+        // then, the stack for the next function will be built on top of the current stack
+        // I must not forget to pop the stack at the end
+        // then, of course, resolve
 
         break;
     }
@@ -543,7 +548,6 @@ semantic_datatype_t *resolve_function_body(node_AST_t *fun_node, symtable_t *sym
         }
         elem->datatype = param->as.param.data_type;
         elem->type     = STE_VAL; // parameters are read-only
-        elem->resolved = true;
 
         param = param->next;
     }
@@ -661,19 +665,153 @@ bool semantic_analysis(node_AST_t *ast_head)
     curr_node             = ast_head->as.program.first_decl; // global node
     bool main_encountered = false; // info on whether main function has been encountered already
 
-    // global functions and variables
+    // load all top-level constructs
+    // basically, I'm loading them all to minimise unresolved issues
+    // and then to make resolution possible
     while (curr_node != NULL)
     {
         switch (curr_node->type)
         {
         case AST_FUN_DECL:
+
             // check main
             if (curr_node->as.fun_decl.is_main)
             {
-                if (!main_encountered)
-                    main_encountered = true;
-                // TODO else - error
+                if (curr_node->as.fun_decl.is_main)
+                {
+                    if (!main_encountered)
+                        main_encountered = true;
+                    // TODO else - error
+                }
             }
+
+            // add to symtable
+            symtable_element_t *fun_elem = symtable_lookup_add(&symtable, curr_node->as.fun_decl.name.data);
+
+            // if not first occurence
+            if (fun_elem->datatype != STE_UNKNOWN)
+            {
+                // TODO error - double occurence
+                return false;
+            }
+
+            fun_elem->type = STE_FUNCTION;
+
+            // if explicit return type, set it
+            if (curr_node->as.fun_decl.ret_type != NULL)
+                fun_elem->datatype = curr_node->as.fun_decl.ret_type;
+
+            // not resolved yet
+            fun_elem->fun_res_state = RS_UNRESOLVED;
+
+            // set reference here
+            fun_elem->fun_node = curr_node;
+
+            fun_elem->is_member_function = false;
+
+            break;
+
+        case AST_EXTENSION:
+
+            //! TODO convert to equivalent function form
+
+            break;
+
+        case AST_CASE_CLASS:
+
+            // add to symtable
+            symtable_element_t *class_elem = symtable_lookup_add(&symtable, curr_node->as.case_class.name.data);
+
+            // if not first occurence
+            if (class_elem->datatype != STE_UNKNOWN)
+            {
+                // TODO error - double occurence
+                return false;
+            }
+
+            class_elem->type = STE_CASE_CLASS;
+
+            // create datatype for this (I STILL HATE ALGEBDT)
+            semantic_datatype_t *class_dt = ast_type_create();
+            class_dt->base_type           = DT_EMPTY;
+
+            // create vector for datatype array
+            semantic_class_type_t *dt_cl_type = malloc(sizeof(semantic_class_type_t));
+            datatype_vector_t *dt_vec         = &dt_cl_type->base_types;
+            if (dt_vec == NULL || !vector_init(dt_vec, sizeof(datatype_t), 4))
+            {
+                // TODO internal error
+                return false;
+            }
+
+            // iterate through parameters - add that to the datatype
+            node_AST_t *curr_dt = curr_node->as.case_class.first_field;
+            assert(curr_dt != NULL); // TODO debug
+            while (curr_dt != NULL)
+            {
+                if (curr_dt->as.param.data_type == NULL)
+                {
+                    // TODO error - must be explicit
+                    return false;
+                }
+                if (curr_dt->as.param.data_type->class_types_count > 0)
+                {
+                    // TODO error - don't support nested classes
+                    return false;
+                }
+
+                // add datatype to vector
+                if (!datatype_vector_add(dt_vec, curr_dt->as.param.data_type->base_type))
+                {
+                    // TODO internal error
+                    return false;
+                }
+
+                curr_dt = curr_dt->next;
+            }
+
+            // add to semantic_datatype
+            class_dt->class_types_count       = 1;
+            class_dt->class_types.class_types = dt_cl_type;
+
+            // finally, add the damn type to the symtable
+            class_elem->datatype = class_dt;
+
+            break;
+
+        case AST_TYPE_ALIAS:
+
+            // add to symtable
+            symtable_element_t *alias_elem = symtable_lookup_add(&symtable, curr_node->as.type_alias.alias_name.data);
+
+            // if not first occurence
+            if (alias_elem->datatype != STE_UNKNOWN)
+            {
+                // TODO error - double occurence
+                return false;
+            }
+
+            alias_elem->type = STE_TYPE_ALIAS;
+
+            alias_elem->datatype = curr_node->as.type_alias.target_type;
+
+            break;
+        }
+
+        curr_node = curr_node->next;
+    }
+
+    // reset the curr node to the start
+    curr_node = ast_head->as.program.first_decl;
+
+    // global functions and variables
+    while (curr_node != NULL)
+    {
+        //! TODO probably rewrite all
+
+        switch (curr_node->type)
+        {
+        case AST_FUN_DECL:
 
             // construct unique id for function
             if (!add_scope_id(&curr_node->as.fun_decl.name, &scope_stack))

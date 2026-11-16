@@ -81,12 +81,20 @@ typedef enum {
     STE_TYPE_ALIAS
 } symtable_element_type_t;
 
+typedef enum {
+    RS_UNRESOLVED = 0,
+    RS_RESOLVING,
+    RS_RESOLVED
+} resolution_state_t;
+
 typedef struct symtable_element {
     symtable_key_t key;
     symtable_element_type_t type;
     semantic_datatype_t *datatype;
-    bool resolved;
-} symtable_element_t; // TODO
+    resolution_state_t fun_res_state;
+    node_AST_t *fun_node;
+    bool is_member_function; // TODO maybe remove
+} symtable_element_t;
 
 /* ------------------------ */
 
