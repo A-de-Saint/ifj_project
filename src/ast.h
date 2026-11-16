@@ -216,6 +216,7 @@ typedef enum {
     AST_FOR,         // for_function + body
     AST_MATCH,       // MATCH_OPT + match
     AST_CASE_BRANCH, // Jedna větev v case_loop
+    AST_RETURN,      // Return and following expression
 
     // Výrazy a atomy (expression, PSA, atom, identif_tail, dot_func_call_part)
     AST_BIN_OP,        // Binární operátor z PSA redukce
@@ -406,6 +407,11 @@ struct node_AST {
         struct {
             node_AST_t *operand;
         } cast;
+
+        // 24. AST_RETURN
+        struct {
+            node_AST_t *expression;
+        } _return;
     } as;
 };
 
