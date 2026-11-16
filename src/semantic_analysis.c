@@ -160,6 +160,12 @@ void datatypes_combine(semantic_datatype_t *dst, semantic_datatype_t *src)
     }
 }
 
+static inline void semantic_datatype_clear(semantic_datatype_t *datatype)
+{
+    datatype->base_type         = DT_EMPTY;
+    datatype->class_types_count = 0;
+}
+
 symtable_element_t *find_id_in_symtable(dynamic_buffer_t *identifier, symtable_t symtable, scope_stack_t *stack)
 {
     size_t orig_stack_count = stack->count;
@@ -203,7 +209,8 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
 
     while (curr_node != NULL)
     {
-        //! TODO clear ret_dt if not NULL
+        if (ret_dt != NULL)
+            semantic_datatype_clear(ret_dt);
 
         switch (curr_node->type)
         {
@@ -237,6 +244,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                 var_elem->type = STE_VAR;
 
             //! TODO eval expression
+            //! TODO set ret_dt
 
             break;
 
@@ -257,6 +265,8 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
             }
 
             //! TODO eval expression
+
+            // !TODO ret_dt set
 
             break;
 
@@ -279,7 +289,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
             {
                 scope_number++;
                 scope_stack_push(stack, scope_number);
-                semantic_datatype_t *else_dt = ast_type_create();
+                semantic_datatype_t *else_dt = ast_type_create(); // need to create a completely new datatype
                 if (!resolve_block(curr_node->as.if_stmt.else_body, symtable, stack, else_dt))
                 {
                     // TODO error
@@ -288,10 +298,20 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                 }
                 scope_stack_pop(stack);
 
-                //! TODO combine types of then and else and set them to ret_dt
+                // combine types of then and else - that is the resulting ret_dt
+                if (ret_dt != NULL)
+                {
+                    datatypes_combine(ret_dt, else_dt);
+                }
+
                 ast_type_free(else_dt);
             }
-            //! TODO else - add Unit to then_dt and set to ret_dt
+            // if else is missing, the evaluation is whatever the body of if returns plus Unit
+            else if (ret_dt != NULL)
+            {
+                ret_dt->base_type |= DT_UNIT;
+            }
+
             break;
 
         // while
@@ -303,7 +323,9 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
             resolve_block(curr_node->as.while_stmt.body, symtable, stack, NULL);
             scope_stack_pop(stack);
 
-            //! TODO set ret_dt to unit (if not NULL)
+            // value of while loop is unit
+            if (ret_dt != NULL)
+                ret_dt->base_type = DT_UNIT;
             break;
 
         case AST_FOR:
@@ -318,10 +340,13 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
             }
             scope_stack_pop(stack);
 
-            //! TODO set ret_type to unit (if !NULL)
+            // datatype of for is unit
+            if (ret_dt != NULL)
+                ret_dt->base_type = DT_UNIT;
+
             break;
 
-        // case class match (I HATE ALGEBDT
+        // case class match (I HATE ALGEBDT)
         case AST_MATCH:
             //! TODO resolve tested_expr
             //! TODO all match cases MUST be a subset of tested_expr
