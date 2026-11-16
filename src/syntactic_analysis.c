@@ -1205,13 +1205,13 @@ node_AST_t *body_on_line(scan_report_t *report, token_t *Token)
     }
     else if (Token->type == TT_KEYWORD && Token->value.keyword == K_RETURN)
     {
-        can_be_anything=ast_node_create(RETURN_NODE);
-        can_be_anything->as.return.expression=NULL;
+        can_be_anything=ast_node_create(AST_RETURN);
+        can_be_anything->as._return.expression=NULL;
         All_Allowed(report, Token);
         if (is_standard_expression && !(REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) ||
                                         REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ)))
         {
-            can_be_anything->as.return.expression= expression(report, Token);
+            can_be_anything->as._return.expression= expression(report, Token);
         }
         else
             hanging_token = true;
@@ -1233,12 +1233,21 @@ node_AST_t *for_function(scan_report_t *report, token_t *Token)
     fr->as.for_stmt.iter_name = string_pointer_provider(Token);
 
     NoSemicolon(report, Token);
-    // TT FOR ARROW
-    if (Token->type != TT_FOR_ARROW)
+
+    /// TT FOR ARROW
+    if (!( Token->type == TT_BOOL_OPERATOR && Token->value.bool_op==BOP_LT ))
     {
         syntax_error("\"->\" is required after identifier in for header ");
         DIE(SYNTAX_ERROR);
     }
+    NoSemicolon(report,Token);
+
+    if (!(Token->type== TT_OPERATOR && Token->value.op==OP_MINUS))
+    {
+        syntax_error("\"->\" is required after identifier in for header ");
+        DIE(SYNTAX_ERROR);
+    }
+
 
     fr->as.for_stmt.start_expr = expression(report, Token);
     /// Ignoring trailing operator AND I CHOSE to do so.
@@ -1246,12 +1255,15 @@ node_AST_t *for_function(scan_report_t *report, token_t *Token)
     // (THIS MF NEEDS INDENT!) and other stuff, FIX ME perhaps
 
     NoSemicolon(report, Token);
+    ///FIX ME I am not token I am an identifier and that might fuck me up
     if (Token->type == TT_FOR_TO)
     {
         fr->as.for_stmt.range_kind = FOR_RANGE_TO;
         fr->as.for_stmt.end_expr   = expression(report, Token);
         NoSemicolon(report, Token);
         fr->as.for_stmt.step_expr = NULL;
+        //FIX ME am an identifier 
+        //NEED some expression magic  ATOM and expression when identifier is not expected
         if (Token->type == TT_FOR_BY)
         {
 
@@ -1260,7 +1272,8 @@ node_AST_t *for_function(scan_report_t *report, token_t *Token)
             NoSemicolon(report, Token);
         }
     }
-    else if (Token->type == TT_FOR_UNTIL)
+    //else if (Token->type == TT_FOR_UNTIL)   CHECK ME
+    else if (Token->type==TT_IDENTIFIER && dynamic_buffer_strcmp(Token->value.identifier.data,"until"))
     {
         fr->as.for_stmt.range_kind = FOR_RANGE_UNTIL;
 
