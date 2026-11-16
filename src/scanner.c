@@ -2280,7 +2280,8 @@ scan_report_t get_token(token_t *token, scan_options_t options)
             }
 
             consume();
-            token->type = TT_LOGICAL_NOT;
+            token->type = TT_BOOL_OPERATOR;
+            token->value.bool_op = BOP_NOT;
             return finalize_report(report, options);
         }
 
@@ -2291,7 +2292,8 @@ scan_report_t get_token(token_t *token, scan_options_t options)
             {
                 consume();
                 consume();
-                token->type = TT_LOGICAL_OR;
+                token->type = TT_BOOL_OPERATOR;
+                token->value.bool_op = BOP_OR;
                 return finalize_report(report, options);
             }
 
@@ -2307,7 +2309,8 @@ scan_report_t get_token(token_t *token, scan_options_t options)
             {
                 consume();
                 consume();
-                token->type = TT_LOGICAL_AND;
+                token->type = TT_BOOL_OPERATOR;
+                token->value.bool_op = BOP_AND;
                 return finalize_report(report, options);
             }
 

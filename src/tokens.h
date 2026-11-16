@@ -70,7 +70,10 @@ typedef enum {
     BOP_GT,     /// greater than '>' (a > b)
     BOP_GTE,    /// greater than or equal ">=" (a >= b)
     BOP_EQ,     /// equals "==" (a == b)
-    BOP_NE      /// does not equal "!=" (a != b)
+    BOP_NE,     /// does not equal "!=" (a != b)
+    BOP_OR,     /// ||
+    BOP_AND,    /// &&
+    BOP_NOT     /// !
 } bool_operator_t;
 
 /* ------------------------------------------------------------------ */
@@ -129,9 +132,6 @@ typedef enum {
 
     /* BOOLTHEN extension */
     TT_BOOL_OPERATOR, /// boolean operator     -> value: <bool_operator_t> bool_op
-    TT_LOGICAL_AND,       /// logical and '&&' -> valueless
-    TT_LOGICAL_OR,        /// logical or '||'  -> valueless
-    TT_LOGICAL_NOT,       /// logical nor '!'  -> valueless
 
     /* VALMEM extension */
     TT_MEMBER_DOT, /// member '.' (smth.toString)   -> valueless
