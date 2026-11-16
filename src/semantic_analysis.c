@@ -9,18 +9,19 @@
 #include "symtable.h"
 #include "util.h"
 #include <assert.h>
+#include <string.h>
 
 /// The length of UINT32_MAX if written as a string
 #define UINT_LIMIT_STRLEN 10
 
 unsigned scope_number = 0;
 
-static inline bool add_scope_id(dynamic_buffer_t *identifier)
+static inline bool add_scope_id(dynamic_buffer_t *identifier, scope_stack_t *stack)
 {
     // +2 for '&' and '\0', UINT_LIMIT_STRLEN for 1 uint
     char scope_id[UINT_LIMIT_STRLEN + 2];
     snprintf(scope_id, sizeof(scope_id) / sizeof(scope_id[0]), "&%u",
-             scope_number); // TODO fix (need to add from top of the stack, not the number)
+             *((unsigned *)(vector_get_data(stack, stack->count - 1))));
     return dynamic_buffer_concat(identifier, scope_id);
 }
 
@@ -67,13 +68,105 @@ static inline unsigned scope_stack_pop(scope_stack_t *scope_stack)
 
 /* ------------------------------------------------------------------ */
 
+bool are_same_types(semantic_datatype_t *type_1, semantic_datatype_t *type_2)
+{
+    if (!DT_ARE_SAME_DATATYPES(type_1->base_type, type_2->base_type))
+        return false;
+
+    if (type_1->class_types_count != type_2->class_types_count)
+        return false;
+
+    // gotta do this O(N^2) search, because of random order (I HATE ALGEBDT)
+    for (unsigned i = 0; i < type_1->class_types_count; i++)
+    {
+        // TODO fix in ast.h
+        char *class_id_1 = class_ids_vector_get_data(&type_1->class_types.class_ids, i);
+        bool found       = false;
+
+        for (unsigned j = 0; j < type_2->class_types_count; j++)
+        {
+            char *class_id_2 = class_ids_vector_get_data(&type_2->class_types.class_ids, j);
+
+            if (strcmp(class_id_1, class_id_2) == 0)
+            {
+                found = true;
+                break;
+            }
+        }
+
+        if (!found)
+            return false;
+    }
+
+    return true;
+}
+
+bool datatype_is_subset(semantic_datatype_t *set, semantic_datatype_t *subset)
+{
+    // masking with set should return subset (set:1110 & subset:0100 = 0100)
+    if (((set->base_type) & (subset->base_type)) != subset->base_type)
+        return false;
+
+    // check all classes
+    if (subset->class_types_count > set->class_types_count)
+        return false;
+
+    // set must contain all classes of subset
+    for (unsigned i = 0; i < subset->class_types_count; i++)
+    {
+        char *class_id_1 = class_ids_vector_get_data(&subset->class_types.class_ids, i);
+        bool found       = false;
+
+        for (unsigned j = 0; j < set->class_types_count; j++)
+        {
+            char *class_id_2 = class_ids_vector_get_data(&set->class_types.class_ids, j);
+            if (strcmp(class_id_1, class_id_2) == 0)
+            {
+                found = true;
+                break;
+            }
+        }
+
+        if (!found)
+            return false;
+    }
+
+    return true;
+}
+
+void datatypes_combine(semantic_datatype_t *dst, semantic_datatype_t *src)
+{
+    // macro bitwise OR magic
+    dst->base_type |= src->base_type;
+
+    for (unsigned i = 0; i < src->class_types_count; i++)
+    {
+        char *class_id_1 = class_ids_vector_get_data(&src->class_types.class_ids, i);
+        bool found       = false;
+
+        for (unsigned j = 0; j < dst->class_types_count; j++)
+        {
+            char *class_id_2 = class_ids_vector_get_data(&dst->class_types.class_ids, i);
+            if (strcmp(class_id_1, class_id_2) == true)
+            {
+                found = true;
+                break;
+            }
+        }
+
+        // add only if not already contained
+        if (!found)
+            class_ids_vector_add(&dst->class_types.class_ids, class_id_1);
+    }
+}
+
 symtable_element_t *find_id_in_symtable(dynamic_buffer_t *identifier, symtable_t symtable, scope_stack_t *stack)
 {
     size_t orig_stack_count = stack->count;
     unsigned curr_scope_id;
 
     // need to add something first so that the change_scope_id function works
-    if (!add_scope_id(identifier))
+    if (!add_scope_id(identifier, stack))
         return NULL; // alloc fail
 
     // pop from stack until the id is found
@@ -103,25 +196,24 @@ symtable_element_t *find_id_in_symtable(dynamic_buffer_t *identifier, symtable_t
 }
 
 // PRE - THIS FUNCTION DOES NOT INCREASE SCOPE_NUMBER (need to do it beforehand)
-semantic_datatype_t *resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *stack)
+bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *stack, semantic_datatype_t *ret_dt)
 {
-    // get return semantic datatype
-    semantic_datatype_t *ret_dt = ast_type_create();
-
     node_AST_t *curr_node = block_p->as.block.first_stmt;
     assert(curr_node != NULL); // TODO remove - debug
 
     while (curr_node != NULL)
     {
+        //! TODO clear ret_dt if not NULL
+
         switch (curr_node->type)
         {
         // var/val declaration and assignment
         case AST_VAR_DECL:
             // add to symtable
-            if (!add_scope_id(&curr_node->as.var_decl.name))
+            if (!add_scope_id(&curr_node->as.var_decl.name, stack))
             {
                 // TODO internal error
-                return NULL;
+                return false;
             }
             symtable_element_t *var_elem = symtable_lookup_add(symtable, curr_node->as.var_decl.name.data);
 
@@ -129,11 +221,11 @@ semantic_datatype_t *resolve_block(node_AST_t *block_p, symtable_t *symtable, sc
             if (var_elem->type != STE_UNKNOWN)
             {
                 // TODO err - redefinition
-                return NULL;
+                return false;
             }
 
             // assign declared datype
-            if (curr_node->as.var_decl.declared_type != NULL)
+            if (curr_node->as.var_decl.declared_type != false)
             {
                 var_elem->datatype = curr_node->as.var_decl.declared_type;
             }
@@ -155,13 +247,13 @@ semantic_datatype_t *resolve_block(node_AST_t *block_p, symtable_t *symtable, sc
             if (var == NULL)
             {
                 // TODO err - undefined variable
-                return NULL;
+                return false;
             }
 
             if (var->type != STE_VAR)
             {
                 // TODO unmatching type for assignment or val editation
-                return NULL;
+                return false;
             }
 
             //! TODO eval expression
@@ -175,7 +267,11 @@ semantic_datatype_t *resolve_block(node_AST_t *block_p, symtable_t *symtable, sc
             // resolve then
             scope_number++;
             scope_stack_push(stack, scope_number);
-            semantic_datatype_t *then_dt = resolve_block(curr_node->as.if_stmt.then_body, symtable, stack);
+            if (!resolve_block(curr_node->as.if_stmt.then_body, symtable, stack, ret_dt))
+            {
+                // TODO error
+                return false;
+            }
             scope_stack_pop(stack);
 
             // if there is else, resolve it
@@ -183,14 +279,19 @@ semantic_datatype_t *resolve_block(node_AST_t *block_p, symtable_t *symtable, sc
             {
                 scope_number++;
                 scope_stack_push(stack, scope_number);
-                semantic_datatype_t *else_dt = resolve_block(curr_node->as.if_stmt.else_body, symtable, stack);
+                semantic_datatype_t *else_dt = ast_type_create();
+                if (!resolve_block(curr_node->as.if_stmt.else_body, symtable, stack, else_dt))
+                {
+                    // TODO error
+                    ast_type_free(else_dt);
+                    return false;
+                }
                 scope_stack_pop(stack);
 
                 //! TODO combine types of then and else and set them to ret_dt
                 ast_type_free(else_dt);
             }
-            //! TODO add Unit to then_dt and set to ret_dt
-            ast_type_free(then_dt);
+            //! TODO else - add Unit to then_dt and set to ret_dt
             break;
 
         // while
@@ -199,10 +300,10 @@ semantic_datatype_t *resolve_block(node_AST_t *block_p, symtable_t *symtable, sc
 
             scope_number++;
             scope_stack_push(stack, scope_number);
-            semantic_datatype_t *while_dt = resolve_block(curr_node->as.while_stmt.body, symtable, stack);
+            resolve_block(curr_node->as.while_stmt.body, symtable, stack, NULL);
             scope_stack_pop(stack);
 
-            //! TODO set ret_dt to while_dt (which will be Unit, so maybe skip?)
+            //! TODO set ret_dt to unit (if not NULL)
             break;
 
         case AST_FOR:
@@ -210,11 +311,14 @@ semantic_datatype_t *resolve_block(node_AST_t *block_p, symtable_t *symtable, sc
 
             scope_number++;
             scope_stack_push(stack, scope_number);
-            semantic_datatype_t *for_dt =
-                resolve_block(curr_node->as.for_stmt.body, symtable, stack); // TODO also unneeded
+            if (!resolve_block(curr_node->as.for_stmt.body, symtable, stack, NULL))
+            {
+                // TODO err
+                return false;
+            }
             scope_stack_pop(stack);
 
-            //! TODO set ret_type to unit
+            //! TODO set ret_type to unit (if !NULL)
             break;
 
         // case class match (I HATE ALGEBDT
@@ -243,7 +347,7 @@ semantic_datatype_t *resolve_function_body(node_AST_t *fun_node, symtable_t *sym
     node_AST_t *param = fun_node->as.fun_decl.first_param;
     while (param != NULL)
     {
-        if (!add_scope_id(&param->as.param.name))
+        if (!add_scope_id(&param->as.param.name, stack))
         {
             // TODO internal error
             return NULL;
@@ -270,7 +374,7 @@ semantic_datatype_t *resolve_function_body(node_AST_t *fun_node, symtable_t *sym
         // var/val declaration and assignment
         case AST_VAR_DECL:
             // add to symtable
-            if (!add_scope_id(&body_command->as.var_decl.name))
+            if (!add_scope_id(&body_command->as.var_decl.name, stack))
             {
                 // TODO internal error
                 return NULL;
@@ -389,7 +493,7 @@ bool semantic_analysis(node_AST_t *ast_head)
             }
 
             // construct unique id for function
-            if (!add_scope_id(&curr_node->as.fun_decl.name))
+            if (!add_scope_id(&curr_node->as.fun_decl.name, &scope_stack))
             {
                 // TODO internal error, free all
                 return false;
