@@ -39,6 +39,11 @@ extern bool hanging_token;
 extern bool in_brackets;
 
 /**
+ * @brief to know when to check identifier for, To or until or other things
+ */
+extern bool for_expression;
+
+/**
  * @brief Creates nodes for expression.
  * @param Token A structure to store current token
  * @param report A variable to store scan reports

@@ -1248,32 +1248,34 @@ node_AST_t *for_function(scan_report_t *report, token_t *Token)
         DIE(SYNTAX_ERROR);
     }
 
-
+    for_expression=true;
     fr->as.for_stmt.start_expr = expression(report, Token);
     /// Ignoring trailing operator AND I CHOSE to do so.
     /// WONT be fixed never.
     // (THIS MF NEEDS INDENT!) and other stuff, FIX ME perhaps
 
+    for_expression=false;
     NoSemicolon(report, Token);
     ///FIX ME I am not token I am an identifier and that might fuck me up
-    if (Token->type == TT_FOR_TO)
-    {
+    if (Token->type == TT_IDENTIFIER && dynamic_buffer_strcmp(&Token->value.identifier,"to")==0)
+    {   
+        for_expression=true;
         fr->as.for_stmt.range_kind = FOR_RANGE_TO;
         fr->as.for_stmt.end_expr   = expression(report, Token);
+        for_expression=false;
         NoSemicolon(report, Token);
         fr->as.for_stmt.step_expr = NULL;
         //FIX ME am an identifier 
         //NEED some expression magic  ATOM and expression when identifier is not expected
-        if (Token->type == TT_FOR_BY)
+        if (Token->type == TT_IDENTIFIER && dynamic_buffer_strcmp(&Token->value.identifier,"by"))
         {
-
             /// BY part
             fr->as.for_stmt.step_expr = expression(report, Token);
             NoSemicolon(report, Token);
         }
     }
     //else if (Token->type == TT_FOR_UNTIL)   CHECK ME
-    else if (Token->type==TT_IDENTIFIER && dynamic_buffer_strcmp(Token->value.identifier.data,"until"))
+    else if (Token->type==TT_IDENTIFIER && dynamic_buffer_strcmp(&Token->value.identifier,"until")==0)
     {
         fr->as.for_stmt.range_kind = FOR_RANGE_UNTIL;
 
