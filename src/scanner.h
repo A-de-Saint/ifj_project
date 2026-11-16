@@ -85,6 +85,6 @@ scan_report_t get_token(token_t *token, scan_options_t options);
 /**
  * @brief Frees all scanner's globally allocated resources
  */
-void scanner_end();
+void scanner_end(void);
 
 #endif

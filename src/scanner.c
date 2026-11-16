@@ -353,22 +353,6 @@ static bool mode_stack_pop(mode_stack_t *stack, mode_entry_t *popped_entry)
 }
 
 /**
- * @brief Returns a pointer to the top mode entry on the stack
- *
- * @param stack Pointer to the mode stack
- * @return mode_entry_t* Pointer to the top entry, or NULL if empty
- */
-static mode_entry_t *mode_stack_top(const mode_stack_t *stack)
-{
-    if (stack->size == 0)
-    {
-        return NULL;
-    }
-
-    return &stack->data[stack->size - 1];
-}
-
-/**
  * @brief Helper function to get the current active mode
  *
  * @param stack Pointer to the mode stack
@@ -1239,6 +1223,9 @@ bool scanner_start(FILE *source)
         return false;
     }
 
+    // Clean up any previously allocated state before starting a new scan
+    scanner_end();
+
     current_line = 1;
     current_column = 0;
     ring_buffer_init(source);
@@ -1262,14 +1249,6 @@ bool scanner_start(FILE *source)
     }
 
     token_queue_init(&token_queue);
-
-    // TBD - Temporary solution for compilability
-    (void)&peek;
-    (void)&consume;
-    (void)&indent_stack_push;
-    (void)&indent_stack_pop;
-    (void)&indent_stack_top;
-    (void)&mode_stack_top;
 
     return true;
 }
@@ -2446,7 +2425,7 @@ scan_report_t get_token(token_t *token, scan_options_t options)
     }
 }
 
-void scanner_end()
+void scanner_end(void)
 {
     token_queue_clear(&token_queue);
     indent_stack_free(&indent_stack);
