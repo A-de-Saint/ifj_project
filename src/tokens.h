@@ -55,10 +55,12 @@ typedef struct {
  * @brief Enum of arithmetic operators
  */
 typedef enum {
-    OP_PLUS = 0,       /// symbol '+' (a+b) (+a)
-    OP_MINUS,          /// symbol '-' (a-b) (-a)
+    OP_UNARY_PLUS = 0, /// unary '+' (+a)
+    OP_UNARY_MINUS,    /// unary '-' (-a)
     OP_MUL,            /// multiplication '*' (a*b)
-    OP_DIV             /// division '/' (a/b)
+    OP_DIV,            /// division '/' (a/b)
+    OP_PLUS,           /// addition '+' (a+b)
+    OP_MINUS           /// subtraction '-' (a-b)
 } operator_t;
 
 /**
@@ -133,6 +135,12 @@ typedef enum {
     /* BOOLTHEN extension */
     TT_BOOL_OPERATOR, /// boolean operator     -> value: <bool_operator_t> bool_op
 
+    /* CONTROL extension */
+    TT_FOR_ARROW, /// for assignment arrow '<-' -> valueless
+    TT_FOR_TO,    /// for magic word 'to'       -> valueless
+    TT_FOR_UNTIL, /// for magic word 'from'     -> valueless
+    TT_FOR_BY,    /// for magic word 'by'       -> valueless
+
     /* VALMEM extension */
     TT_MEMBER_DOT, /// member '.' (smth.toString)   -> valueless
 
@@ -144,6 +152,7 @@ typedef enum {
     /* INTERPOLATEDS extension */
     TT_IPS_START,            /// start of an interpolated string 's"'          -> valueless
     TT_IPS_STRING_LITERAL,   /// string literal part of an interpolated string -> value: <char*> interps_str_lit
+    TT_IPS_IDENTIFIER,       /// interpolated string identifier ("$id$")       -> value: <dynamic_buffer_t> identifier
     TT_IPS_EXPRESSION_START, /// interpolated string expression start ("${")   -> valueless
     TT_IPS_EXPRESSION_END,   /// interpolated string expression end ("}")      -> valueless
     TT_IPS_END               /// end of an interpolated string '"'             -> valueless

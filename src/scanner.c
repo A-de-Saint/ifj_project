@@ -740,7 +740,7 @@ void token_destructor(token_t *token)
         return;
     }
 
-    if (token->type == TT_IDENTIFIER)
+    if (token->type == TT_IDENTIFIER || token->type == TT_IPS_IDENTIFIER)
     {
         dynamic_buffer_free(&token->value.identifier);
     }
@@ -1879,7 +1879,7 @@ static bool read_interpolated_string_chunk(token_t *token, scan_report_t *report
                     }
                 }
 
-                token_t identifier_token = { .type = TT_IDENTIFIER };
+                token_t identifier_token = { .type = TT_IPS_IDENTIFIER };
                 if (!export_identifier_buffer(&identifier_buffer, &identifier_token.value.identifier))
                 {
                     dynamic_buffer_free(&identifier_buffer);
