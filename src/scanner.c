@@ -2055,10 +2055,16 @@ scan_report_t get_token(token_t *token, scan_options_t options)
         if (character == EOF)
         {
             // Generate all remaining indentation tokens
-            if (!update_indentation(0))
+            while (indent_stack_top(&indent_stack) > 0)
             {
-                report |= REPORT_LEXICAL_ERROR;
-                return report;
+                const token_t dedent_token = { .type = TT_DEDENT };
+                if (!token_queue_push(&token_queue, &dedent_token))
+                {
+                    report |= REPORT_ALLOC_FAIL;
+                    return report;
+                }
+
+                indent_stack_pop(&indent_stack);
             }
 
             if (!token_queue_is_empty(&token_queue))
