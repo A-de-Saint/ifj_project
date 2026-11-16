@@ -201,6 +201,164 @@ symtable_element_t *find_id_in_symtable(dynamic_buffer_t *identifier, symtable_t
     return NULL;
 }
 
+bool resolve_expression(node_AST_t *expr, symtable_t symtable, scope_stack_t *stack, semantic_datatype_t *res_dt)
+{
+    // To resolve an expression, all datatypes included must be the same (I think (hope))
+    switch (expr->type)
+    {
+    // binary operator
+    case AST_BIN_OP:
+
+        // both sides must be the same datatype
+        semantic_datatype_t *left_res_dt = ast_type_create();
+        if (!resolve_expression(expr->as.bin_op.left, symtable, stack, left_res_dt))
+            goto ast_bin_err;
+        if (!resolve_expression(expr->as.bin_op.right, symtable, stack, res_dt))
+            goto ast_bin_err;
+
+        // binary operations are undefined on classes (I hope)
+        if (left_res_dt->class_types_count > 0 || res_dt->class_types_count > 0)
+        {
+            // TODO err report
+            goto ast_bin_err;
+        }
+
+        // '&&' and '||' must be between booleans
+        if (expr->as.bin_op.op_type == TT_BOOL_OPERATOR) //! TODO logical operators (&& type == BOP_AND)
+        {
+            if (!(DT_ARE_SAME_DATATYPES(left_res_dt->base_type, DT_BOOL) &&
+                  DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_BOOL)))
+            {
+                // TODO err report
+                goto ast_bin_err;
+            }
+        }
+        // not a logical operator, therefore must be numbers or string concatenation
+        else
+        {
+            // binary operations are only defined on numbers
+            datatype_t unwanted_types_mask = DT_UNIT | DT_BOOL | DT_STRING;
+            if ((unwanted_types_mask & left_res_dt->base_type) != 0)
+            {
+                // only let pass if plus and both are strictly strings
+                if (!((expr->as.bin_op.op_type == TT_OPERATOR) && expr->as.bin_op.op == OP_PLUS &&
+                      DT_ARE_SAME_DATATYPES(left_res_dt->base_type, DT_STRING) &&
+                      DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_STRING)))
+                {
+                    // TODO error report
+                    goto ast_bin_err;
+                }
+            }
+
+            // resolved now, check if both same type
+            // TODO maybe both should be only ONE datatype
+            if (!DT_ARE_SAME_DATATYPES(left_res_dt->base_type, res_dt->base_type))
+            {
+                // there can only be one case in which this passes
+                // when one is STRICTLY Int and the other one is STRICTLY Double
+
+                // left is int
+                if ((DT_ARE_SAME_DATATYPES(left_res_dt->base_type, DT_INT) &&
+                     DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_DOUBLE)))
+                {
+                    // add cast2float
+                    node_AST_t *cast_node = ast_node_create(AST_CAST_INT2FLOAT);
+                    if (cast_node == NULL)
+                    {
+                        // TODO internal error
+                        goto ast_bin_err;
+                    }
+
+                    cast_node->as.cast.operand = expr->as.bin_op.left;
+                    expr->as.bin_op.left       = cast_node;
+
+                    goto ast_bin_pass;
+                }
+
+                // right is int
+                if ((DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_INT) &&
+                     DT_ARE_SAME_DATATYPES(left_res_dt->base_type, DT_DOUBLE)))
+                {
+                    // add cast2float
+                    node_AST_t *cast_node = ast_node_create(AST_CAST_INT2FLOAT);
+                    if (cast_node == NULL)
+                    {
+                        // TODO internal error
+                        goto ast_bin_err;
+                    }
+
+                    cast_node->as.cast.operand = expr->as.bin_op.right;
+                    expr->as.bin_op.right      = cast_node;
+
+                    goto ast_bin_pass;
+                }
+
+                // TODO possibly error report
+                goto ast_bin_err;
+            }
+        }
+
+    ast_bin_pass:
+        // now we know they are the same types
+        ast_type_free(left_res_dt);
+        return true;
+
+    ast_bin_err:
+        ast_type_free(left_res_dt);
+        return false;
+
+    // unary operator
+    case AST_UNARY_OP:
+
+        // resolve datatype
+        if (!resolve_expression(expr->as.unary_op.operand, symtable, stack, res_dt))
+        {
+            // TODO internal error
+            return false;
+        }
+
+        // check if the datatype is valid for this operator
+
+        // classes definitely undefined
+        if (res_dt->class_types_count > 0)
+        {
+            // TODO error report
+            return false;
+        }
+
+        // if unary NOT, must be bool
+        if (expr->as.unary_op.op_type == TT_BOOL_OPERATOR)
+        {
+            // assert(expr->as.unary_op.bool_op == ) //TODO must be the not //TODO debug
+            if (!DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_BOOL))
+            {
+                // TODO err
+                return false;
+            }
+        }
+        else
+        {
+            assert(expr->as.unary_op.op_type == TT_OPERATOR); // TODO debug
+            datatype_t unwanted_types_mask = DT_UNIT | DT_BOOL | DT_STRING;
+            if ((res_dt->base_type & unwanted_types_mask) != 0)
+            {
+                // TODO err
+                return false;
+            }
+        }
+
+        // here, it got through all checks, so valid
+        return true;
+
+    // fun call
+    case AST_FUNC_CALL:
+
+        // try to find the function in symtable - if not there, open 'request'
+
+        break;
+    }
+}
+
 // PRE - THIS FUNCTION DOES NOT INCREASE SCOPE_NUMBER (need to do it beforehand)
 bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *stack, semantic_datatype_t *ret_dt)
 {
