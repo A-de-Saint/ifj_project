@@ -72,6 +72,7 @@ typedef uint8_t datatype_t;
 /* --- SYMTABLE ELEMENT --- */
 
 typedef enum {
+    STE_UNKNOWN = 0,
     STE_VAR,
     STE_VAL,
     STE_FUNCTION,
@@ -84,6 +85,7 @@ typedef struct symtable_element {
     symtable_key_t key;
     symtable_element_type_t type;
     semantic_datatype_t *datatype;
+    bool resolved;
 } symtable_element_t; // TODO
 
 /* ------------------------ */
