@@ -1280,6 +1280,245 @@ bool scanner_start(FILE *source)
     return true;
 }
 
+/**
+ * @brief Reads decimal digits (with optional underscores) and puts them into dynamic buffer
+ *
+ * @param buffer Pointer to dynamic buffer to gather digits
+ * @param out_ended_with_digit Pointer to boolean - to set whether the last character consumed was a digit
+ * @param report Pointer to scan report to set if allocation fails
+ * @return true Read successfully
+ * @return false Allocation failed
+ */
+static bool read_digits_and_underscores(dynamic_buffer_t *buffer, bool *out_ended_with_digit, scan_report_t *report)
+{
+    // To be able to tell if there was digit on either side of a '_'
+    bool ended_with_digit = false;
+
+    while ((peek(0) >= '0' && peek(0) <= '9') || peek(0) == '_')
+    {
+        const int current_character = consume();
+        if (current_character == '_')
+        {
+            ended_with_digit = false;
+        }
+        else
+        {
+            if (!dynamic_buffer_putchar(buffer, (char)current_character))
+            {
+                *report |= REPORT_ALLOC_FAIL;
+                return false;
+            }
+            ended_with_digit = true;
+        }
+    }
+
+    *out_ended_with_digit = ended_with_digit;
+    return true;
+}
+
+/**
+ * @brief Reads an integer or floating point number literal
+ *
+ * Handles integers and doubles with optional decimal parts, e exponents, underscores and 'd'/'D' suffixes
+ *
+ * @param token Pointer to token where the number is stored
+ * @param report Pointer to scan report to update in case of error
+ * @return true Number processed successfully
+ * @return false Lexical or allocation error occurred
+ */
+static bool read_number_literal(token_t *token, scan_report_t *report)
+{
+    bool is_double = false;
+    bool integer_starts_with_zero = false;
+    bool integer_has_multiple_digits = false;
+    dynamic_buffer_reset(&token_db);
+
+    const int initial_character = peek(0);
+
+    // Number starts with decimal point without integer part (e.g. '.42')
+    if (initial_character == '.')
+    {
+        is_double = true;
+        consume(); // '.'
+        if (!dynamic_buffer_putchar(&token_db, '0') ||
+            !dynamic_buffer_putchar(&token_db, '.'))
+        {
+            dynamic_buffer_reset(&token_db);
+            *report |= REPORT_ALLOC_FAIL;
+            return false;
+        }
+
+        bool decimal_ended_with_digit = false;
+        if (!read_digits_and_underscores(&token_db, &decimal_ended_with_digit, report))
+        {
+            dynamic_buffer_reset(&token_db);
+            return false;
+        }
+
+        // Ended with '_' (e. g. '.42_')
+        if (!decimal_ended_with_digit)
+        {
+            error_report(LEXICAL_ERROR, "Decimal part of number literal must end with a number");
+            dynamic_buffer_reset(&token_db);
+            *report |= REPORT_LEXICAL_ERROR;
+            return false;
+        }
+    }
+    else
+    {
+        // Starts with integer digits
+        integer_starts_with_zero = (initial_character == '0');
+        if (integer_starts_with_zero)
+        {
+            const int next_character = peek(1);
+            if ((next_character >= '0' && next_character <= '9') || next_character == '_')
+            {
+                integer_has_multiple_digits = true;
+            }
+        }
+
+        bool integer_ended_with_digit = false;
+        if (!read_digits_and_underscores(&token_db, &integer_ended_with_digit, report))
+        {
+            dynamic_buffer_reset(&token_db);
+            return false;
+        }
+
+        if (!integer_ended_with_digit)
+        {
+            error_report(LEXICAL_ERROR, "Integer literal must end with a number");
+            dynamic_buffer_reset(&token_db);
+            *report |= REPORT_LEXICAL_ERROR;
+            return false;
+        }
+
+        // Check if decimal point follows with digit
+        if (peek(0) == '.' && peek(1) >= '0' && peek(1) <= '9')
+        {
+            is_double = true;
+            consume(); // '.'
+            if (!dynamic_buffer_putchar(&token_db, '.'))
+            {
+                dynamic_buffer_reset(&token_db);
+                *report |= REPORT_ALLOC_FAIL;
+                return false;
+            }
+
+            bool decimal_ended_with_digit = false;
+            if (!read_digits_and_underscores(&token_db, &decimal_ended_with_digit, report))
+            {
+                dynamic_buffer_reset(&token_db);
+                return false;
+            }
+
+            if (!decimal_ended_with_digit)
+            {
+                error_report(LEXICAL_ERROR, "Decimal part of number literal must end with a number");
+                dynamic_buffer_reset(&token_db);
+                *report |= REPORT_LEXICAL_ERROR;
+                return false;
+            }
+        }
+    }
+
+    // Check for exponent - 'e' or 'E'
+    if (peek(0) == 'e' || peek(0) == 'E')
+    {
+        const int character_after_exponent = peek(1);
+        const bool has_sign = (character_after_exponent == '+' || character_after_exponent == '-');
+        const int digit_after_exponent = has_sign ? peek(2) : character_after_exponent;
+
+        if (digit_after_exponent >= '0' && digit_after_exponent <= '9')
+        {
+            is_double = true;
+            consume(); // 'e' or 'E'
+            if (!dynamic_buffer_putchar(&token_db, 'e'))
+            {
+                dynamic_buffer_reset(&token_db);
+                *report |= REPORT_ALLOC_FAIL;
+                return false;
+            }
+
+            if (has_sign)
+            {
+                const int sign_character = consume();
+                if (!dynamic_buffer_putchar(&token_db, (char)sign_character))
+                {
+                    dynamic_buffer_reset(&token_db);
+                    *report |= REPORT_ALLOC_FAIL;
+                    return false;
+                }
+            }
+
+            bool exponent_ended_with_digit = false;
+            if (!read_digits_and_underscores(&token_db, &exponent_ended_with_digit, report))
+            {
+                dynamic_buffer_reset(&token_db);
+                return false;
+            }
+
+            if (!exponent_ended_with_digit)
+            {
+                error_report(LEXICAL_ERROR, "Exponent part of number literal must end with a number");
+                dynamic_buffer_reset(&token_db);
+                *report |= REPORT_LEXICAL_ERROR;
+                return false;
+            }
+        }
+        else
+        {
+            error_report(LEXICAL_ERROR, "Invalid exponent in number literal");
+            dynamic_buffer_reset(&token_db);
+            *report |= REPORT_LEXICAL_ERROR;
+            return false;
+        }
+    }
+
+    // Check for optional Double suffix ('d' or 'D')
+    if (peek(0) == 'd' || peek(0) == 'D')
+    {
+        if (!is_identifier_part_char(peek(1)))
+        {
+            consume(); // 'd' or 'D'
+            is_double = true;
+        }
+    }
+
+    // Check for invalid trailing characters (e.g. 123a, 1.5foo)
+    if (is_identifier_start_char(peek(0)))
+    {
+        error_report(LEXICAL_ERROR, "Invalid character following number literal");
+        dynamic_buffer_reset(&token_db);
+        *report |= REPORT_LEXICAL_ERROR;
+        return false;
+    }
+
+    // Check for integer literal with zeros at start (not allowed for Int)
+    if (!is_double && integer_starts_with_zero && integer_has_multiple_digits)
+    {
+        error_report(LEXICAL_ERROR, "Non-zero integer literal cannot start with zeros");
+        dynamic_buffer_reset(&token_db);
+        *report |= REPORT_LEXICAL_ERROR;
+        return false;
+    }
+
+    // Create final token
+    token->type = TT_LITERAL;
+    if (is_double)
+    {
+        token->value.literal.lit_type = LT_DOUBLE;
+        token->value.literal.double_val = strtod(token_db.data, NULL);
+    }
+    else
+    {
+        token->value.literal.lit_type = LT_INT;
+        token->value.literal.integer_val = (int)strtoll(token_db.data, NULL, 10);
+    }
+
+    dynamic_buffer_reset(&token_db);
+    return true;
+}
+
 scan_report_t get_token(token_t *token, scan_options_t options)
 {
     if (token == NULL)
@@ -1438,8 +1677,11 @@ scan_report_t get_token(token_t *token, scan_options_t options)
             const int next_character = peek(1);
             if (next_character >= '0' && next_character <= '9')
             {
-                // TODO Number starting with decimal point (e.g. .42)
-                break;
+                if (!read_number_literal(token, &report))
+                {
+                    return report;
+                }
+                return finalize_report(report, options);
             }
 
             consume();
@@ -1678,9 +1920,18 @@ scan_report_t get_token(token_t *token, scan_options_t options)
             return finalize_report(report, options);
         }
 
-        // TODO Characters belonging to numbers, strings, and interpolated strings
+        // Numeric literals
+        if (character >= '0' && character <= '9')
+        {
+            if (!read_number_literal(token, &report))
+            {
+                return report;
+            }
+            return finalize_report(report, options);
+        }
+
+        // Characters belonging to strings and interpolated strings
         if ((character == 's' && peek(1) == '"') ||
-            (character >= '0' && character <= '9') ||
             (character == '"'))
         {
             break;
