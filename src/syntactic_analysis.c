@@ -255,7 +255,7 @@ node_AST_t *body_forced(scan_report_t *report, token_t *Token);
  * @param name of variable that is going to have the dotfunctions added
  * @param node to become a target of member acces
  */
-node_AST_t *identif_tail(scan_report_t *report, token_t *Token, char *name, node_AST_t *node);
+node_AST_t *identif_tail(scan_report_t *report, token_t *Token, dynamic_buffer_t name, node_AST_t *node);
 
 /**
  * @brief Parameters inside of a call of a function
@@ -715,7 +715,7 @@ node_AST_t *Fun_Decl(scan_report_t *report, token_t *Token)
         syntax_error("Missing an identifier of a function");
         DIE(SYNTAX_ERROR);
     }
-    char *name = string_pointer_provider(Token);
+    dynamic_buffer_t name = string_pointer_provider(Token);
     Nothing_Allowed(report, Token);
     if (Token->type != TT_BRACKET_OPEN)
     {
@@ -930,7 +930,7 @@ void Data_Type(scan_report_t *report, token_t *Token, semantic_datatype_t *sem_t
         }
     else
     {
-        char *name = string_pointer_provider(Token);
+        dynamic_buffer_t name = string_pointer_provider(Token);
         ast_type_add_class_id(sem_type, name);
     }
 
@@ -1045,7 +1045,7 @@ node_AST_t *body_on_line(scan_report_t *report, token_t *Token)
     if (Token->type == TT_IDENTIFIER)
     {
         /// IDENTIF STUFF
-        char *name = string_pointer_provider(Token);
+        dynamic_buffer_t name = string_pointer_provider(Token);
         All_Allowed(report, Token);
 
         if (Token->type == TT_ASSIGNMENT)
@@ -1393,7 +1393,7 @@ node_AST_t *while_function(scan_report_t *report, token_t *Token)
 }
 
 // Check me
-node_AST_t *identif_tail(scan_report_t *report, token_t *Token, char *name, node_AST_t *node)
+node_AST_t *identif_tail(scan_report_t *report, token_t *Token, dynamic_buffer_t name, node_AST_t *node)
 {
     /// CALL PART EXCL
     All_Allowed(report, Token);
@@ -1487,7 +1487,7 @@ node_AST_t *dot_func_call_part(scan_report_t *report, token_t *Token, node_AST_t
             DIE(SYNTAX_ERROR);
         }
 
-        char *name = string_pointer_provider(Token);
+        dynamic_buffer_t name = string_pointer_provider(Token);
         return identif_tail(report, Token, name, base_node);
     }
     hanging_token = true;
@@ -1549,7 +1549,6 @@ node_AST_t *case_loop(scan_report_t *report, token_t *Token)
         {
             vratak->as.case_branch.pat_node   = ast_create_literal_node(Token->value.literal);
             vratak->as.case_branch.pat_kind   = CASE_PAT_LITERAL;
-            vratak->as.case_branch.ident_name = NULL;
         }
         else if (Token->type == TT_IDENTIFIER)
         {
@@ -1598,7 +1597,7 @@ node_AST_t *case_loop(scan_report_t *report, token_t *Token)
                 else if (Token->type == TT_IDENTIFIER)
                 {
                     // Pro případ 'case x: MujTyp =>'
-                    char *type_name = string_pointer_provider(Token);
+                    dynamic_buffer_t type_name = string_pointer_provider(Token);
                     ast_type_add_class_id(typer, type_name);
                 }
 
@@ -1862,7 +1861,7 @@ node_AST_t *IPS_string(scan_report_t *report, token_t *Token)
         /// TEXT
         /// CHECK ME
         str                   = ast_node_create(AST_IPS_TEXT_PART);
-        str->as.ips_text.text = string_pointer_provider(Token);
+        str->as.ips_text.text = Token->value.interps_str_lit;
 
         Nothing_Allowed(report, Token);
         if (Token->type != TT_IPS_END)
@@ -1927,7 +1926,7 @@ node_AST_t *atom2(scan_report_t *report, token_t *Token)
     node_AST_t *athom = NULL;
     if (Token->type == TT_IDENTIFIER)
     {
-        char *name = string_pointer_provider(Token);
+        dynamic_buffer_t name = string_pointer_provider(Token);
         athom      = identif_tail(report, Token, name, NULL);
     }
     else
@@ -2049,7 +2048,7 @@ int Analysis()
         DIE(SYNTAX_ERROR);
     }
     /// NAme of main
-    char *id_name = string_pointer_provider(&Token);
+    dynamic_buffer_t id_name = string_pointer_provider(&Token);
     Nothing_Allowed(&report, &Token);
     if (Token.type != TT_BRACKET_OPEN)
     {
