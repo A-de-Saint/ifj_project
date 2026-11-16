@@ -245,12 +245,10 @@ static void indent_stack_free(indent_stack_t *stack)
 #define MODE_STACK_INITIAL_CAPACITY 8
 
 /**
- * @brief Enum of scanner modes for strings and interpolated strings
+ * @brief Enum of scanner modes for interpolated strings
  */
 typedef enum {
     SCANNER_MODE_DEFAULT = 0,    /// Default mode
-    SCANNER_MODE_IN_STRING,      /// Inside single-line regular string "..."
-    SCANNER_MODE_IN_MULTILINE,   /// Inside multiline regular string """..."""
     SCANNER_MODE_IN_S_STRING,    /// Inside single-line interpolated string s"..."
     SCANNER_MODE_IN_S_MULTILINE  /// Inside multiline interpolated string s"""..."""
 } scanner_mode_t;
@@ -1271,11 +1269,7 @@ bool scanner_start(FILE *source)
     (void)&indent_stack_push;
     (void)&indent_stack_pop;
     (void)&indent_stack_top;
-    (void)&mode_stack_push;
-    (void)&mode_stack_pop;
     (void)&mode_stack_top;
-    (void)&mode_stack_get_current_mode;
-    (void)&mode_stack_get_bracket_counter;
 
     return true;
 }
@@ -1691,6 +1685,273 @@ static bool read_string_literal(token_t *token, scan_report_t *report)
     return true;
 }
 
+/**
+ * @brief Reads a chunk of an interpolated string (text until '$', '${', or closing quote)
+ *
+ * @param token Pointer to token where result is stored
+ * @param report Pointer to scan report to update in case of error
+ * @param mode Current active scanner mode (SCANNER_MODE_IN_S_STRING or SCANNER_MODE_IN_S_MULTILINE)
+ * @return true Chunk or token processed successfully
+ * @return false Lexical or allocation error occurred
+ */
+static bool read_interpolated_string_chunk(token_t *token, scan_report_t *report, const scanner_mode_t mode)
+{
+    dynamic_buffer_reset(&token_db);
+
+    while (true)
+    {
+        const int current_character = peek(0);
+
+        if (current_character == EOF)
+        {
+            error_report(LEXICAL_ERROR, "Unclosed interpolated string literal before end of file");
+            dynamic_buffer_reset(&token_db);
+            *report |= REPORT_LEXICAL_ERROR;
+            return false;
+        }
+
+        // Check for closing """
+        if (mode == SCANNER_MODE_IN_S_MULTILINE)
+        {
+            if (current_character == '"' && peek(1) == '"' && peek(2) == '"')
+            {
+                consume(); // '"'
+                consume(); // '"'
+                consume(); // '"'
+
+                mode_stack_pop(&mode_stack, NULL);
+
+                const token_t end_token = { .type = TT_IPS_END };
+                if (!token_queue_push(&token_queue, &end_token))
+                {
+                    dynamic_buffer_reset(&token_db);
+                    *report |= REPORT_ALLOC_FAIL;
+                    return false;
+                }
+
+                // token_db contains the string chunk up to this point and will be exported as TT_IPS_STRING_LITERAL below
+                break;
+            }
+        }
+        else
+        {
+            // Single line interpolated string
+
+            // Check for closing "
+            if (current_character == '"')
+            {
+                consume(); // '"'
+                mode_stack_pop(&mode_stack, NULL);
+
+                const token_t end_token = { .type = TT_IPS_END };
+                if (!token_queue_push(&token_queue, &end_token))
+                {
+                    dynamic_buffer_reset(&token_db);
+                    *report |= REPORT_ALLOC_FAIL;
+                    return false;
+                }
+
+                // token_db contains the string chunk up to this point and will be exported as TT_IPS_STRING_LITERAL below
+                break;
+            }
+
+            if (current_character == '\n' || current_character == '\r')
+            {
+                error_report(LEXICAL_ERROR, "Unclosed interpolated string literal on line");
+                dynamic_buffer_reset(&token_db);
+                *report |= REPORT_LEXICAL_ERROR;
+                return false;
+            }
+        }
+
+        // Check for escape sequences in single-line interpolated string
+        if (mode == SCANNER_MODE_IN_S_STRING && current_character == '\\')
+        {
+            consume(); // '\'
+            const int escape_character = peek(0);
+
+            if (escape_character == '\\')
+            {
+                consume();
+                if (!dynamic_buffer_putchar(&token_db, '\\'))
+                {
+                    dynamic_buffer_reset(&token_db);
+                    *report |= REPORT_ALLOC_FAIL;
+                    return false;
+                }
+            }
+            else if (escape_character == '"')
+            {
+                consume();
+                if (!dynamic_buffer_putchar(&token_db, '"'))
+                {
+                    dynamic_buffer_reset(&token_db);
+                    *report |= REPORT_ALLOC_FAIL;
+                    return false;
+                }
+            }
+            else if (escape_character == 'n')
+            {
+                consume();
+                if (!dynamic_buffer_putchar(&token_db, '\n'))
+                {
+                    dynamic_buffer_reset(&token_db);
+                    *report |= REPORT_ALLOC_FAIL;
+                    return false;
+                }
+            }
+            else if (escape_character == 'r')
+            {
+                consume();
+                if (!dynamic_buffer_putchar(&token_db, '\r'))
+                {
+                    dynamic_buffer_reset(&token_db);
+                    *report |= REPORT_ALLOC_FAIL;
+                    return false;
+                }
+            }
+            else if (escape_character == 't')
+            {
+                consume();
+                if (!dynamic_buffer_putchar(&token_db, '\t'))
+                {
+                    dynamic_buffer_reset(&token_db);
+                    *report |= REPORT_ALLOC_FAIL;
+                    return false;
+                }
+            }
+            else
+            {
+                error_report(LEXICAL_ERROR, "Invalid escape sequence in interpolated string literal");
+                dynamic_buffer_reset(&token_db);
+                *report |= REPORT_LEXICAL_ERROR;
+                return false;
+            }
+            continue;
+        }
+
+        // Check for '$'
+        if (current_character == '$')
+        {
+            const int next_character = peek(1);
+
+            // Double '$$' stores one '$'
+            if (next_character == '$')
+            {
+                consume(); // '$'
+                consume(); // '$'
+                if (!dynamic_buffer_putchar(&token_db, '$'))
+                {
+                    dynamic_buffer_reset(&token_db);
+                    *report |= REPORT_ALLOC_FAIL;
+                    return false;
+                }
+                continue;
+            }
+
+            // '${' - start of expression
+            if (next_character == '{')
+            {
+                consume(); // '$'
+                consume(); // '{'
+
+                if (!mode_stack_push(&mode_stack, SCANNER_MODE_DEFAULT, 0))
+                {
+                    dynamic_buffer_reset(&token_db);
+                    *report |= REPORT_ALLOC_FAIL;
+                    return false;
+                }
+
+                const token_t expr_start_token = { .type = TT_IPS_EXPRESSION_START };
+                if (!token_queue_push(&token_queue, &expr_start_token))
+                {
+                    dynamic_buffer_reset(&token_db);
+                    *report |= REPORT_ALLOC_FAIL;
+                    return false;
+                }
+
+                // token_db contains the string chunk before '${' and will be exported as TT_IPS_STRING_LITERAL below
+                break;
+            }
+
+            // '$id' - identifier
+            if (is_identifier_start_char(next_character) &&
+                !(next_character == '_' && !is_identifier_part_char(peek(2))))
+            {
+                consume(); // '$'
+
+                dynamic_buffer_t identifier_buffer;
+                if (!dynamic_buffer_init(&identifier_buffer, 16))
+                {
+                    dynamic_buffer_reset(&token_db);
+                    *report |= REPORT_ALLOC_FAIL;
+                    return false;
+                }
+
+                while (is_identifier_part_char(peek(0)))
+                {
+                    const int identifier_character = consume();
+                    if (!dynamic_buffer_putchar(&identifier_buffer, (char)identifier_character))
+                    {
+                        dynamic_buffer_free(&identifier_buffer);
+                        dynamic_buffer_reset(&token_db);
+                        *report |= REPORT_ALLOC_FAIL;
+                        return false;
+                    }
+                }
+
+                token_t identifier_token = { .type = TT_IDENTIFIER };
+                if (!export_identifier_buffer(&identifier_buffer, &identifier_token.value.identifier))
+                {
+                    dynamic_buffer_free(&identifier_buffer);
+                    dynamic_buffer_reset(&token_db);
+                    *report |= REPORT_ALLOC_FAIL;
+                    return false;
+                }
+                dynamic_buffer_free(&identifier_buffer);
+
+                if (!token_queue_push(&token_queue, &identifier_token))
+                {
+                    token_destructor(&identifier_token);
+                    dynamic_buffer_reset(&token_db);
+                    *report |= REPORT_ALLOC_FAIL;
+                    return false;
+                }
+
+                // token_db contains the string chunk before '$id' and will be exported as TT_IPS_STRING_LITERAL below
+                break;
+            }
+
+            // Invalid '$'
+            error_report(LEXICAL_ERROR, "Invalid character after '$' in interpolated string literal");
+            dynamic_buffer_reset(&token_db);
+            *report |= REPORT_LEXICAL_ERROR;
+            return false;
+        }
+
+        // Regular character
+        consume();
+        if (!dynamic_buffer_putchar(&token_db, (char)current_character))
+        {
+            dynamic_buffer_reset(&token_db);
+            *report |= REPORT_ALLOC_FAIL;
+            return false;
+        }
+    }
+
+    token->type = TT_IPS_STRING_LITERAL;
+    token->value.interps_str_lit = dynamic_buffer_export(&token_db);
+    if (token->value.interps_str_lit == NULL)
+    {
+        dynamic_buffer_reset(&token_db);
+        *report |= REPORT_ALLOC_FAIL;
+        return false;
+    }
+
+    dynamic_buffer_reset(&token_db);
+    return true;
+}
+
 scan_report_t get_token(token_t *token, scan_options_t options)
 {
     if (token == NULL)
@@ -1706,6 +1967,17 @@ scan_report_t get_token(token_t *token, scan_options_t options)
 
     // Set report to zeros
     scan_report_t report = REPORT_EMPTY;
+
+    // Check if scanner is inside an interpolated string
+    const scanner_mode_t current_mode = mode_stack_get_current_mode(&mode_stack);
+    if (current_mode == SCANNER_MODE_IN_S_STRING || current_mode == SCANNER_MODE_IN_S_MULTILINE)
+    {
+        if (!read_interpolated_string_chunk(token, &report, current_mode))
+        {
+            return report;
+        }
+        return finalize_report(report, options);
+    }
 
     // Main loop for handling stuff between code characters (whitespaces, comments, ;, newline, EOF)
     while (true)
@@ -1825,6 +2097,26 @@ scan_report_t get_token(token_t *token, scan_options_t options)
             mode_stack_decrement_bracket_counter(&mode_stack);
             token->type = TT_BRACKET_CLOSE;
             return finalize_report(report, options);
+        }
+
+        // Interpolated string expression end '}'
+        if (character == '}')
+        {
+            if (mode_stack.size > 1)
+            {
+                const scanner_mode_t parent_mode = mode_stack.data[mode_stack.size - 2].mode;
+                if (parent_mode == SCANNER_MODE_IN_S_STRING || parent_mode == SCANNER_MODE_IN_S_MULTILINE)
+                {
+                    consume(); // '}'
+                    mode_stack_pop(&mode_stack, NULL);
+                    token->type = TT_IPS_EXPRESSION_END;
+                    return finalize_report(report, options);
+                }
+            }
+
+            error_report(LEXICAL_ERROR, "Unexpected '}' character outside interpolated string expression");
+            report |= REPORT_LEXICAL_ERROR;
+            return report;
         }
 
         // Colon ':'
@@ -2112,10 +2404,33 @@ scan_report_t get_token(token_t *token, scan_options_t options)
             return finalize_report(report, options);
         }
 
-        // TODO Characters belonging to interpolated strings
+        // Interpolated string start - s" or s"""
         if (character == 's' && peek(1) == '"')
         {
-            break;
+            consume(); // 's'
+            if (peek(0) == '"' && peek(1) == '"' && peek(2) == '"')
+            {
+                consume(); // '"'
+                consume(); // '"'
+                consume(); // '"'
+                if (!mode_stack_push(&mode_stack, SCANNER_MODE_IN_S_MULTILINE, 0))
+                {
+                    report |= REPORT_ALLOC_FAIL;
+                    return report;
+                }
+            }
+            else
+            {
+                consume(); // '"'
+                if (!mode_stack_push(&mode_stack, SCANNER_MODE_IN_S_STRING, 0))
+                {
+                    report |= REPORT_ALLOC_FAIL;
+                    return report;
+                }
+            }
+
+            token->type = TT_IPS_START;
+            return finalize_report(report, options);
         }
 
         // Unknown character
@@ -2123,10 +2438,6 @@ scan_report_t get_token(token_t *token, scan_options_t options)
         report |= REPORT_LEXICAL_ERROR;
         return report;
     }
-
-    // Temporary placeholder
-    token->type = TT_EOF;
-    return finalize_report(report, options);
 }
 
 void scanner_end()
