@@ -111,7 +111,7 @@ static inline char *class_ids_vector_get_data(class_ids_vector_t class_ids_vecto
     return *((char **)(vector_get_data(&class_ids_vector, idx)));
 }
 
-static inline bool class_ids_vector_add(class_ids_vector_t class_ids_vector, char *data)
+static inline bool class_ids_vector_add(class_ids_vector_t class_ids_vector, dynamic_buffer_t* data)
 {
     return vector_add(&class_ids_vector, (void *)(data));
 }
@@ -455,7 +455,7 @@ void ast_append_type(semantic_datatype_t **head, semantic_datatype_t *new_type);
  *
  * @pre if class_id is a shared pointer, maybe strdup it
  */
-bool ast_type_add_class_id(semantic_datatype_t *type, char *class_id);
+bool ast_type_add_class_id(semantic_datatype_t *type, dynamic_buffer_t class_id);
 
 /**
  * @brief Adds base_type to type
