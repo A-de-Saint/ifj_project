@@ -35,17 +35,17 @@ semantic_datatype_t *ast_type_create()
     return new_datatype;
 }
 
-bool ast_type_add_class_id(semantic_datatype_t *type, char *class_id)
+bool ast_type_add_class_id(semantic_datatype_t *type, dynamic_buffer_t class_id)
 {
     // if no classes yet, no malloc done
     if (type->class_types_count == 0)
     {
-        if (!vector_init(&type->class_types.class_ids, sizeof(char *), CLASS_IDS_VECTOR_START_CAPACITY))
+        if (!vector_init(&type->class_types.class_ids, sizeof(dynamic_buffer_t), CLASS_IDS_VECTOR_START_CAPACITY))
             return false;
     }
 
     // attempt to add using the inline function
-    bool res = class_ids_vector_add(type->class_types.class_ids, class_id);
+    bool res = class_ids_vector_add(type->class_types.class_ids, &class_id);
     if (res)
         type->class_types_count++;
     return res;
