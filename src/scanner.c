@@ -403,6 +403,34 @@ static int mode_stack_get_bracket_counter(const mode_stack_t *stack)
 }
 
 /**
+ * @brief Increments the bracket counter of the mode on top of the mode stack
+ *
+ * @param stack Pointer to the mode stack
+ */
+static void mode_stack_increment_bracket_counter(const mode_stack_t *stack)
+{
+    // If the stack is not empty
+    if (stack->size > 0)
+    {
+        stack->data[stack->size - 1].bracket_counter++;
+    }
+}
+
+/**
+ * @brief Decrements the bracket counter of the mode on top of the mode stack
+ *
+ * @param stack Pointer to the mode stack
+ */
+static void mode_stack_decrement_bracket_counter(const mode_stack_t *stack)
+{
+    // If the stack is not empty & bracket counter is already not zero (in case of unpair () - this error would be identified by parser)
+    if (stack->size > 0 && stack->data[stack->size - 1].bracket_counter > 0)
+    {
+        stack->data[stack->size - 1].bracket_counter--;
+    }
+}
+
+/**
  * @brief Frees dynamically allocated memory of the mode stack
  *
  * @param stack Pointer to the mode stack
@@ -661,6 +689,33 @@ static bool check_boolean_literal(const char *string_to_find, bool *out_boolean_
     }
 
     return false;
+}
+
+/**
+ * @brief Checks if a character can start an identifier
+ *
+ * @param character Character to check
+ * @return true Character is a letter or underscore
+ * @return false Otherwise
+ */
+static inline bool is_identifier_start_char(const int character)
+{
+    return (character >= 'a' && character <= 'z') ||
+           (character >= 'A' && character <= 'Z') ||
+           (character == '_');
+}
+
+/**
+ * @brief Checks if a character can be part of an identifier
+ *
+ * @param character Character to check
+ * @return true Character is a letter, digit, or underscore
+ * @return false Otherwise
+ */
+static inline bool is_identifier_part_char(const int character)
+{
+    return is_identifier_start_char(character) ||
+           (character >= '0' && character <= '9');
 }
 
 /* ------------------------------------------------------------------ */
@@ -1221,9 +1276,6 @@ bool scanner_start(FILE *source)
     (void)&mode_stack_top;
     (void)&mode_stack_get_current_mode;
     (void)&mode_stack_get_bracket_counter;
-    (void)&export_identifier_buffer;
-    (void)&find_keyword;
-    (void)&check_boolean_literal;
 
     return true;
 }
@@ -1344,8 +1396,300 @@ scan_report_t get_token(token_t *token, scan_options_t options)
             return finalize_report(report, options);
         }
 
-        // Code token encountered
-        break;
+        // ------------------ PUNCTUATION AND OPERATORS ------------------
+
+        // Left bracket '('
+        if (character == '(')
+        {
+            consume();
+            mode_stack_increment_bracket_counter(&mode_stack);
+            token->type = TT_BRACKET_OPEN;
+            return finalize_report(report, options);
+        }
+
+        // Right bracket ')'
+        if (character == ')')
+        {
+            consume();
+            mode_stack_decrement_bracket_counter(&mode_stack);
+            token->type = TT_BRACKET_CLOSE;
+            return finalize_report(report, options);
+        }
+
+        // Colon ':'
+        if (character == ':')
+        {
+            consume();
+            token->type = TT_COLON;
+            return finalize_report(report, options);
+        }
+
+        // Comma ','
+        if (character == ',')
+        {
+            consume();
+            token->type = TT_COMMA;
+            return finalize_report(report, options);
+        }
+
+        // Member dot '.'
+        if (character == '.')
+        {
+            const int next_character = peek(1);
+            if (next_character >= '0' && next_character <= '9')
+            {
+                // TODO Number starting with decimal point (e.g. .42)
+                break;
+            }
+
+            consume();
+            token->type = TT_MEMBER_DOT;
+            return finalize_report(report, options);
+        }
+
+        // Standalone underscore '_'
+        if (character == '_')
+        {
+            const int next_character = peek(1);
+            if (!is_identifier_part_char(next_character))
+            {
+                consume();
+                token->type = TT_UNDERSCORE;
+                return finalize_report(report, options);
+            }
+        }
+
+        // Annotation '@main'
+        if (character == '@')
+        {
+            if (peek(1) == 'm' && peek(2) == 'a' && peek(3) == 'i' && peek(4) == 'n' &&
+                !is_identifier_part_char(peek(5)))
+            {
+                consume(); // '@'
+                consume(); // 'm'
+                consume(); // 'a'
+                consume(); // 'i'
+                consume(); // 'n'
+                token->type = TT_AT_MAIN;
+                return finalize_report(report, options);
+            }
+
+            error_report(LEXICAL_ERROR, "Unexpected '@' character, expected '@main'");
+            report |= REPORT_LEXICAL_ERROR;
+            return report;
+        }
+
+        // Plus '+'
+        if (character == '+')
+        {
+            consume();
+            token->type = TT_OPERATOR;
+            token->value.op = OP_PLUS;
+            return finalize_report(report, options);
+        }
+
+        // Minus '-'
+        if (character == '-')
+        {
+            consume();
+            token->type = TT_OPERATOR;
+            token->value.op = OP_MINUS;
+            return finalize_report(report, options);
+        }
+
+        // Multiplication '*'
+        if (character == '*')
+        {
+            consume();
+            token->type = TT_OPERATOR;
+            token->value.op = OP_MUL;
+            return finalize_report(report, options);
+        }
+
+        // Division '/' (comments already skipped above)
+        if (character == '/')
+        {
+            consume();
+            token->type = TT_OPERATOR;
+            token->value.op = OP_DIV;
+            return finalize_report(report, options);
+        }
+
+        // Assignment '=', Equality '==', Case arrow '=>'
+        if (character == '=')
+        {
+            const int next_character = peek(1);
+            if (next_character == '=')
+            {
+                consume();
+                consume();
+                token->type = TT_BOOL_OPERATOR;
+                token->value.bool_op = BOP_EQ;
+                return finalize_report(report, options);
+            }
+            if (next_character == '>')
+            {
+                consume();
+                consume();
+                token->type = TT_CASE_ARROW;
+                return finalize_report(report, options);
+            }
+
+            consume();
+            token->type = TT_ASSIGNMENT;
+            return finalize_report(report, options);
+        }
+
+        // Less than '<', Less than or equal '<='
+        if (character == '<')
+        {
+            if (peek(1) == '=')
+            {
+                consume();
+                consume();
+                token->type = TT_BOOL_OPERATOR;
+                token->value.bool_op = BOP_LTE;
+                return finalize_report(report, options);
+            }
+
+            consume();
+            token->type = TT_BOOL_OPERATOR;
+            token->value.bool_op = BOP_LT;
+            return finalize_report(report, options);
+        }
+
+        // Greater than '>', Greater than or equal '>='
+        if (character == '>')
+        {
+            if (peek(1) == '=')
+            {
+                consume();
+                consume();
+                token->type = TT_BOOL_OPERATOR;
+                token->value.bool_op = BOP_GTE;
+                return finalize_report(report, options);
+            }
+
+            consume();
+            token->type = TT_BOOL_OPERATOR;
+            token->value.bool_op = BOP_GT;
+            return finalize_report(report, options);
+        }
+
+        // Negation '!', Not equal '!='
+        if (character == '!')
+        {
+            if (peek(1) == '=')
+            {
+                consume();
+                consume();
+                token->type = TT_BOOL_OPERATOR;
+                token->value.bool_op = BOP_NE;
+                return finalize_report(report, options);
+            }
+
+            consume();
+            token->type = TT_LOGICAL_NOT;
+            return finalize_report(report, options);
+        }
+
+        // Union bar '|', Logical OR '||'
+        if (character == '|')
+        {
+            if (peek(1) == '|')
+            {
+                consume();
+                consume();
+                token->type = TT_LOGICAL_OR;
+                return finalize_report(report, options);
+            }
+
+            consume();
+            token->type = TT_UNION_BAR;
+            return finalize_report(report, options);
+        }
+
+        // Logical AND '&&'
+        if (character == '&')
+        {
+            if (peek(1) == '&')
+            {
+                consume();
+                consume();
+                token->type = TT_LOGICAL_AND;
+                return finalize_report(report, options);
+            }
+
+            error_report(LEXICAL_ERROR, "Unexpected '&' character, expected '&&'");
+            report |= REPORT_LEXICAL_ERROR;
+            return report;
+        }
+
+        // Identifiers, keywords, and boolean literals
+        if (((character >= 'a' && character <= 'z') ||
+             (character >= 'A' && character <= 'Z') ||
+             (character == '_' && is_identifier_part_char(peek(1)))) &&
+            !(character == 's' && peek(1) == '"'))
+        {
+            dynamic_buffer_reset(&token_db);
+
+            while (is_identifier_part_char(peek(0)))
+            {
+                const int current_character = consume();
+                if (!dynamic_buffer_putchar(&token_db, (char)current_character))
+                {
+                    dynamic_buffer_reset(&token_db);
+                    report |= REPORT_ALLOC_FAIL;
+                    return report;
+                }
+            }
+
+            // Check if it is a boolean literal ("true" or "false")
+            bool boolean_value = false;
+            if (check_boolean_literal(token_db.data, &boolean_value))
+            {
+                token->type = TT_LITERAL;
+                token->value.literal.lit_type = LT_BOOL;
+                token->value.literal.bool_val = boolean_value;
+                dynamic_buffer_reset(&token_db);
+                return finalize_report(report, options);
+            }
+
+            // Check if it is a keyword
+            keyword_t keyword = K_DEF;
+            if (find_keyword(token_db.data, &keyword))
+            {
+                token->type = TT_KEYWORD;
+                token->value.keyword = keyword;
+                dynamic_buffer_reset(&token_db);
+                return finalize_report(report, options);
+            }
+
+            // Otherwise, it is an identifier
+            token->type = TT_IDENTIFIER;
+            if (!export_identifier_buffer(&token_db, &token->value.identifier))
+            {
+                dynamic_buffer_reset(&token_db);
+                report |= REPORT_ALLOC_FAIL;
+                return report;
+            }
+
+            dynamic_buffer_reset(&token_db);
+            return finalize_report(report, options);
+        }
+
+        // TODO Characters belonging to numbers, strings, and interpolated strings
+        if ((character == 's' && peek(1) == '"') ||
+            (character >= '0' && character <= '9') ||
+            (character == '"'))
+        {
+            break;
+        }
+
+        // Unknown character
+        error_report(LEXICAL_ERROR, "Unexpected character '%c'", character);
+        report |= REPORT_LEXICAL_ERROR;
+        return report;
     }
 
     // Temporary placeholder
