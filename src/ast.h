@@ -215,6 +215,7 @@ typedef enum {
     AST_FOR,         // for_function + body
     AST_MATCH,       // MATCH_OPT + match
     AST_CASE_BRANCH, // Jedna větev v case_loop
+    AST_RETURN,      // Return and following expression
 
     // Výrazy a atomy (expression, PSA, atom, identif_tail, dot_func_call_part)
     AST_BIN_OP,        // Binární operátor z PSA redukce
@@ -254,7 +255,7 @@ struct node_AST {
         struct {
             bool is_main;                  // true pro @main
             bool has_param_parens;         // u extension metod rozliší 'def f =' od 'def f() ='
-            char *name;                    // Název funkce
+            dynamic_buffer_t name;         // Název funkce
             node_AST_t *first_param;       // Seznam AST_PARAM (přes ->next)
             semantic_datatype_t *ret_type; // Návratový typ z Of_Type (NULL, pokud chybí)
             node_AST_t *body;              // AST_BLOCK z funkce body()
@@ -262,26 +263,26 @@ struct node_AST {
 
         // 3. AST_EXTENSION
         struct {
-            char *recv_name;                // Identifikátor v 'extension (id: Type)'
+            dynamic_buffer_t recv_name;     // Identifikátor v 'extension (id: Type)'
             semantic_datatype_t *recv_type; // Typ z Of_Type v hlavičce extension
             node_AST_t *first_method;       // Seznam AST_FUN_DECL (přes ->next)
         } extension;
 
         // 4. AST_CASE_CLASS
         struct {
-            char *name;
+            dynamic_buffer_t name;
             node_AST_t *first_field; // Seznam AST_PARAM z Parameter() (přes ->next)
         } case_class;
 
         // 5. AST_TYPE_ALIAS
         struct {
-            char *alias_name;
+            dynamic_buffer_t alias_name;
             semantic_datatype_t *target_type; // Zřetězené typy z Data_Type()
         } type_alias;
 
         // 6. AST_PARAM
         struct {
-            char *name;
+            dynamic_buffer_t name;
             semantic_datatype_t *data_type;
         } param;
 
@@ -293,14 +294,14 @@ struct node_AST {
         // 8. AST_VAR_DECL
         struct {
             var_kind_t kind; // VAR_KIND_VAL (K_VAL) nebo VAR_KIND_VAR (K_VAR)
-            char *name;
+            dynamic_buffer_t name;
             semantic_datatype_t *declared_type; // Typ z Of_Type (NULL, pokud nebyl zadán)
             node_AST_t *init_expr;              // Výraz za '='
         } var_decl;
 
         // 9. AST_ASSIGN
         struct {
-            char *target_name;
+            dynamic_buffer_t target_name;
             node_AST_t *expr;
         } assign;
 
@@ -320,7 +321,7 @@ struct node_AST {
 
         // 12. AST_FOR
         struct {
-            char *iter_name;             // Řídicí proměnná před '<-'
+            dynamic_buffer_t iter_name;  // Řídicí proměnná před '<-'
             for_range_kind_t range_kind; // FOR_RANGE_TO nebo FOR_RANGE_UNTIL
             node_AST_t *start_expr;      // Výraz za '<-'
             node_AST_t *end_expr;        // Výraz za 'to' / 'until'
@@ -338,7 +339,7 @@ struct node_AST {
         // 14. AST_CASE_BRANCH
         struct {
             case_pattern_kind_t pat_kind;
-            char *ident_name;              // Jméno proměnné (TYPED_VAR) nebo třídy (DESTRUCT)
+            dynamic_buffer_t ident_name;   // Jméno proměnné (TYPED_VAR) nebo třídy (DESTRUCT)
             semantic_datatype_t *pat_type; // Typ u CASE_PAT_TYPED_VAR
             node_AST_t *pat_node;          // Uzel AST_LITERAL nebo AST_IPS_STRING
             node_AST_t *first_destruct_id; // Seznam AST_IDENTIFIER z guts() (přes ->next)
@@ -369,21 +370,21 @@ struct node_AST {
 
         // 17. AST_IDENTIFIER
         struct {
-            char *name;
+            dynamic_buffer_t name;
         } ident;
 
         // 18. AST_FUNC_CALL
         struct {
-            char *func_name;
+            dynamic_buffer_t func_name;
             node_AST_t *first_arg; // Seznam argumentů z argument() (přes ->next)
         } func_call;
 
         // 19. AST_MEMBER_ACCESS (dot_func_call_part)
         struct {
-            node_AST_t *target;    // Výraz před tečkou '.'
-            char *member_name;     // Identifikátor za tečkou
-            bool has_parens;       // true, pokud za jménem následovaly závorky (...)
-            node_AST_t *first_arg; // Argumenty v závorkách (přes ->next) nebo NULL
+            node_AST_t *target;           // Výraz před tečkou '.'
+            dynamic_buffer_t member_name; // Identifikátor za tečkou
+            bool has_parens;              // true, pokud za jménem následovaly závorky (...)
+            node_AST_t *first_arg;        // Argumenty v závorkách (přes ->next) nebo NULL
         } member_access;
 
         // 20. AST_LITERAL (využívá přímo literal_t z tokens.h!)
@@ -405,6 +406,11 @@ struct node_AST {
         struct {
             node_AST_t *operand;
         } cast;
+
+        // 24. AST_RETURN
+        struct {
+            node_AST_t *expression;
+        } _return;
     } as;
 };
 
@@ -431,7 +437,7 @@ semantic_datatype_t *ast_type_create();
 node_AST_t *ast_create_literal_node(literal_t lit);
 
 // Zkopíruje řetězec z Token->value.identifier na haldu
-char *string_pointer_provider(token_t *Token);
+dynamic_buffer_t string_pointer_provider(token_t *Token);
 
 // Připojí uzel/typ na konec spojového seznamu
 void ast_append_node(node_AST_t **head, node_AST_t *new_node);

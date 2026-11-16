@@ -56,9 +56,9 @@ void ast_type_add_base_type(semantic_datatype_t *type, datatype_t base_type)
     type->base_type = DT_COMBINE_TYPES(type->base_type, base_type);
 }
 
-char *string_pointer_provider(token_t *Token)
+dynamic_buffer_t string_pointer_provider(token_t *Token)
 {
-    return Token->value.identifier.data;
+    return Token->value.identifier;
 }
 
 void ast_append_node(node_AST_t **head, node_AST_t *new_node)
@@ -89,30 +89,30 @@ void ast_node_free(node_AST_t *node)
         break;
 
     case AST_FUN_DECL:
-        free(node->as.fun_decl.name);
+        dynamic_buffer_free(&node->as.fun_decl.name);
         ast_node_free(node->as.fun_decl.first_param);
         ast_type_free(node->as.fun_decl.ret_type);
         ast_node_free(node->as.fun_decl.body);
         break;
 
     case AST_EXTENSION:
-        free(node->as.extension.recv_name);
+        dynamic_buffer_free(&node->as.extension.recv_name);
         ast_type_free(node->as.extension.recv_type);
         ast_node_free(node->as.extension.first_method);
         break;
 
     case AST_CASE_CLASS:
-        free(node->as.case_class.name);
+        dynamic_buffer_free(&node->as.case_class.name);
         ast_node_free(node->as.case_class.first_field);
         break;
 
     case AST_TYPE_ALIAS:
-        free(node->as.type_alias.alias_name);
+        dynamic_buffer_free(&node->as.type_alias.alias_name);
         ast_type_free(node->as.type_alias.target_type);
         break;
 
     case AST_PARAM:
-        free(node->as.param.name);
+        dynamic_buffer_free(&node->as.param.name);
         ast_type_free(node->as.param.data_type);
         break;
 
@@ -121,13 +121,13 @@ void ast_node_free(node_AST_t *node)
         break;
 
     case AST_VAR_DECL:
-        free(node->as.var_decl.name);
+        dynamic_buffer_free(&node->as.var_decl.name);
         ast_type_free(node->as.var_decl.declared_type);
         ast_node_free(node->as.var_decl.init_expr);
         break;
 
     case AST_ASSIGN:
-        free(node->as.assign.target_name);
+        dynamic_buffer_free(&node->as.assign.target_name);
         ast_node_free(node->as.assign.expr);
         break;
 
@@ -143,7 +143,7 @@ void ast_node_free(node_AST_t *node)
         break;
 
     case AST_FOR:
-        free(node->as.for_stmt.iter_name);
+        dynamic_buffer_free(&node->as.for_stmt.iter_name);
         ast_node_free(node->as.for_stmt.start_expr);
         ast_node_free(node->as.for_stmt.end_expr);
         ast_node_free(node->as.for_stmt.step_expr);
@@ -157,7 +157,7 @@ void ast_node_free(node_AST_t *node)
         break;
 
     case AST_CASE_BRANCH:
-        free(node->as.case_branch.ident_name);
+        dynamic_buffer_free(&node->as.case_branch.ident_name);
         ast_type_free(node->as.case_branch.pat_type);
         ast_node_free(node->as.case_branch.pat_node);
         ast_node_free(node->as.case_branch.first_destruct_id);
@@ -175,17 +175,17 @@ void ast_node_free(node_AST_t *node)
         break;
 
     case AST_IDENTIFIER:
-        free(node->as.ident.name);
+        dynamic_buffer_free(&node->as.ident.name);
         break;
 
     case AST_FUNC_CALL:
-        free(node->as.func_call.func_name);
+        dynamic_buffer_free(&node->as.func_call.func_name);
         ast_node_free(node->as.func_call.first_arg);
         break;
 
     case AST_MEMBER_ACCESS:
         ast_node_free(node->as.member_access.target);
-        free(node->as.member_access.member_name);
+        dynamic_buffer_free(&node->as.member_access.member_name);
         ast_node_free(node->as.member_access.first_arg);
         break;
 
