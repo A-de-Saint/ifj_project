@@ -418,6 +418,10 @@ struct node_AST {
 // ============================================================================
 // 4. DEKLARACE FUNKCÍ PRO PRÁCI S AST (v ast.c)
 // ============================================================================
+
+/**
+ * @brief handles allocation errors 
+ */
 node_AST_t *ast_node_create(ast_node_type_t type);
 #ifdef CLANKER_VERSION
 semantic_datatype_t *ast_type_create(sem_base_type_t base, const char *custom_name);

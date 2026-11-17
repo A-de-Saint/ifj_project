@@ -94,8 +94,10 @@ bool ast_type_add_class_type(semantic_datatype_t *type, datatype_vector_t *dt_ve
 }
 
 dynamic_buffer_t string_pointer_provider(token_t *Token)
-{
-    return Token->value.identifier;
+{   
+    dynamic_buffer_t vracenka= Token->value.identifier;
+    Token->value.identifier.data=NULL;
+    return vracenka;
 }
 
 void ast_append_node(node_AST_t **head, node_AST_t *new_node)
@@ -274,4 +276,12 @@ void ast_type_free(semantic_datatype_t *type)
             }
         }
     }
+}
+
+node_AST_t *ast_create_literal_node(literal_t lit)
+{
+    node_AST_t* literalek= ast_node_create(AST_LITERAL);
+    
+    literalek->as.literal.lit=lit;
+    return literalek;
 }
