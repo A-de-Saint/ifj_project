@@ -843,6 +843,34 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                         // TODO maybe
                         return false;
                     }
+
+                    assert(tmp_dt->class_types_count == 0); // TODO debug
+
+                    if (!datatype_is_subset(tested_dt, tmp_dt))
+                    {
+                        // TODO unmatchable value err
+                        return false;
+                    }
+
+                    semantic_datatype_clear(tmp_dt); // clear for next usage
+
+                    break;
+
+                //"case x: Int"
+                case CASE_PAT_TYPED_VAR:
+                    // pat_type must be a subset of tested_dt
+                    if (!datatype_is_subset(tested_dt, match_case->as.case_branch.pat_kind))
+                    {
+                        // TODO unmatchable value err
+                        return false;
+                    }
+
+                    //! TODO add ident name with scope to symtable
+
+                    break;
+
+                case CASE_PAT_CONSTRUCT:
+                    //!!TODO f*ck algebdt // ISSUE - not sure where to store the datatype
                 }
 
                 match_case = match_case->next;
