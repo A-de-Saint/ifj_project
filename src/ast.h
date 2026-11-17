@@ -147,7 +147,7 @@ struct semantic_datatype {
 
     // this union is represented by an array of identifiers (filled in by syntax)
     // semantics then take the identifiers and turn them into class_info array
-    union {
+    struct {
         class_ids_vector_t class_ids;       // this one is for syntax
         semantic_class_type_t *class_types; // this one is for semantics (and code generator)
     } class_types;
@@ -471,5 +471,9 @@ void ast_type_add_base_type(semantic_datatype_t *type, datatype_t base_type);
 // Uvolnění paměti (voláno i ve stack_free v expression.c)
 void ast_node_free(node_AST_t *node);
 void ast_type_free(semantic_datatype_t *type);
+
+// TODO doc
+bool ast_type_alloc_class_types(semantic_datatype_t *type);
+bool ast_type_add_class_type(semantic_datatype_t *type, datatype_vector_t *dt_vec, size_t idx);
 
 #endif // IFJ26_AST_H
