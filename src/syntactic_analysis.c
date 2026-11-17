@@ -930,7 +930,7 @@ void Data_Type(scan_report_t *report, token_t *Token, semantic_datatype_t *sem_t
         }
     else
     {
-        dynamic_buffer_t name = string_pointer_provider(Token);
+        char *name = Token->value.identifier.data;
         ast_type_add_class_id(sem_type, name);
     }
 
@@ -1548,7 +1548,7 @@ node_AST_t *case_loop(scan_report_t *report, token_t *Token)
         if (Token->type == TT_LITERAL)
         {
             vratak->as.case_branch.pat_node = ast_create_literal_node(Token->value.literal);
-            Token->value.literal.string_val=NULL;
+            Token->value.literal.string_val = NULL;
             vratak->as.case_branch.pat_kind = CASE_PAT_LITERAL;
         }
         else if (Token->type == TT_IDENTIFIER)
@@ -1598,7 +1598,7 @@ node_AST_t *case_loop(scan_report_t *report, token_t *Token)
                 else if (Token->type == TT_IDENTIFIER)
                 {
                     // Pro případ 'case x: MujTyp =>'
-                    dynamic_buffer_t type_name = string_pointer_provider(Token);
+                    char *type_name = Token->value.identifier.data;
                     ast_type_add_class_id(typer, type_name);
                 }
 
