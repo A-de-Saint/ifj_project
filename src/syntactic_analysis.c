@@ -1548,6 +1548,7 @@ node_AST_t *case_loop(scan_report_t *report, token_t *Token)
         if (Token->type == TT_LITERAL)
         {
             vratak->as.case_branch.pat_node = ast_create_literal_node(Token->value.literal);
+            Token->value.literal.string_val=NULL;
             vratak->as.case_branch.pat_kind = CASE_PAT_LITERAL;
         }
         else if (Token->type == TT_IDENTIFIER)
