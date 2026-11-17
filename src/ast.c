@@ -45,7 +45,7 @@ bool ast_type_add_class_id(semantic_datatype_t *type, dynamic_buffer_t class_id)
     }
 
     // attempt to add using the inline function
-    bool res = class_ids_vector_add(type->class_types.class_ids, &class_id);
+    bool res = class_ids_vector_add(&type->class_types.class_ids, &class_id);
     if (res)
         type->class_types_count++;
     return res;
@@ -54,6 +54,43 @@ bool ast_type_add_class_id(semantic_datatype_t *type, dynamic_buffer_t class_id)
 void ast_type_add_base_type(semantic_datatype_t *type, datatype_t base_type)
 {
     type->base_type = DT_COMBINE_TYPES(type->base_type, base_type);
+}
+
+bool ast_type_alloc_class_types(semantic_datatype_t *type)
+{
+    assert(type->class_types.class_types == NULL); // TODO debug
+    if (type->class_types_count > 0)
+    {
+        // allocate as many places for vectors as needed
+        type->class_types.class_types = malloc(sizeof(semantic_class_type_t) * type->class_types_count);
+        if (type->class_types.class_types == NULL)
+            return false; // alloc fail
+
+        // init individual vectors
+        for (size_t i = 0; i < type->class_types_count; i++)
+        {
+            if (!vector_init(&type->class_types.class_types[i].base_types, sizeof(datatype_t), 8))
+            {
+                // TODO free
+                return false;
+            }
+        }
+    }
+
+    return true;
+}
+
+// copies the data from one vector to the other
+bool ast_type_add_class_type(semantic_datatype_t *type, datatype_vector_t *dt_vec, size_t idx)
+{
+    datatype_vector_t *dst = &type->class_types.class_types[idx].base_types;
+
+    for (size_t i = 0; i < dt_vec->count; i++)
+    {
+        if (!datatype_vector_add(dst, datatype_vector_get_data(dt_vec, i)))
+            return false;
+    }
+    return true;
 }
 
 dynamic_buffer_t string_pointer_provider(token_t *Token)
@@ -221,4 +258,20 @@ node_AST_t *ast_node_create(ast_node_type_t type)
     result->next = NULL;
 
     return result;
+}
+
+void ast_type_free(semantic_datatype_t *type)
+{
+    // TODO check if this is still true (this is only after-semantic free, can NOT be used during syntactic analysis)
+    if (type->class_types_count > 0)
+    {
+        vector_free(&type->class_types.class_types->base_types);
+        if (type->class_types.class_types != NULL)
+        {
+            for (unsigned i = 0; i < type->class_types_count; i++)
+            {
+                vector_free(&type->class_types.class_types[i].base_types);
+            }
+        }
+    }
 }
