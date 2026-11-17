@@ -802,14 +802,50 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
 
             break;
 
-        // case class match (I HATE ALGEBDT)
+        // case class match (I HATE ALGEBDT (unfathomably much))
         case AST_MATCH:
-            //! TODO resolve tested_expr
+
+            // resolve tested expression
             semantic_datatype_t *tested_dt = ast_type_create();
             if (tested_dt == NULL)
             {
                 // TODO internal error
                 return false;
+            }
+            if (!resolve_expression(curr_node->as.match_stmt.tested_expr, symtable, stack, tested_dt))
+            {
+                // TODO maybe
+                return false;
+            }
+
+            // temporary helper datatype - for match cases
+            semantic_datatype_t *tmp_dt = ast_type_create();
+            if (tmp_dt == NULL)
+            {
+                // TODO internal error
+                return false;
+            }
+
+            // now, all match cases must be a subset of tested_expr
+            node_AST_t *match_case = curr_node->as.match_stmt.first_case;
+            while (match_case != NULL)
+            {
+                assert(match_case->type == AST_CASE_BRANCH); // TODO debug
+
+                // find the pattern
+                switch (match_case->as.case_branch.pat_kind)
+                {
+                //"case 0 => ..."
+                case CASE_PAT_LITERAL:
+                    // the literal type must be a subset of tested_dt
+                    if (!resolve_expression(match_case->as.case_branch.pat_node, symtable, stack, tmp_dt))
+                    {
+                        // TODO maybe
+                        return false;
+                    }
+                }
+
+                match_case = match_case->next;
             }
 
             //! TODO all match cases MUST be a subset of tested_expr
