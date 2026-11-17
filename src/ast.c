@@ -35,17 +35,17 @@ semantic_datatype_t *ast_type_create()
     return new_datatype;
 }
 
-bool ast_type_add_class_id(semantic_datatype_t *type, dynamic_buffer_t class_id)
+bool ast_type_add_class_id(semantic_datatype_t *type, char *class_id)
 {
     // if no classes yet, no malloc done
     if (type->class_types_count == 0)
     {
-        if (!vector_init(&type->class_types.class_ids, sizeof(dynamic_buffer_t), CLASS_IDS_VECTOR_START_CAPACITY))
+        if (!vector_init(&type->class_types.class_ids, sizeof(char *), CLASS_IDS_VECTOR_START_CAPACITY))
             return false;
     }
 
     // attempt to add using the inline function
-    bool res = class_ids_vector_add(&type->class_types.class_ids, &class_id);
+    bool res = class_ids_vector_add(&type->class_types.class_ids, class_id);
     if (res)
         type->class_types_count++;
     return res;
@@ -94,9 +94,9 @@ bool ast_type_add_class_type(semantic_datatype_t *type, datatype_vector_t *dt_ve
 }
 
 dynamic_buffer_t string_pointer_provider(token_t *Token)
-{   
-    dynamic_buffer_t vracenka= Token->value.identifier;
-    Token->value.identifier.data=NULL;
+{
+    dynamic_buffer_t vracenka    = Token->value.identifier;
+    Token->value.identifier.data = NULL;
     return vracenka;
 }
 
@@ -246,6 +246,10 @@ void ast_node_free(node_AST_t *node)
     case AST_CAST_INT2FLOAT:
         ast_node_free(node->as.cast.operand);
         break;
+
+    case AST_RETURN:
+        ast_node_free(node->as._return.expression);
+        break;
     }
 
     free(node);
@@ -280,8 +284,8 @@ void ast_type_free(semantic_datatype_t *type)
 
 node_AST_t *ast_create_literal_node(literal_t lit)
 {
-    node_AST_t* literalek= ast_node_create(AST_LITERAL);
-    
-    literalek->as.literal.lit=lit;
+    node_AST_t *literalek = ast_node_create(AST_LITERAL);
+
+    literalek->as.literal.lit = lit;
     return literalek;
 }
