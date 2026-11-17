@@ -596,9 +596,11 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
 {
     node_AST_t *curr_node = block_p->as.block.first_stmt;
     assert(curr_node != NULL); // TODO remove - debug
+    assert(ret_dt != NULL);    // TODO remove - debug
 
     while (curr_node != NULL)
     {
+        // always reset return type - return value is the result of the last command on that block
         if (ret_dt != NULL)
             semantic_datatype_clear(ret_dt);
 
@@ -606,6 +608,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
         {
         // var/val declaration and assignment
         case AST_VAR_DECL:
+
             // add to symtable
             if (!add_scope_id(&curr_node->as.var_decl.name, stack))
             {
@@ -621,25 +624,62 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                 return false;
             }
 
-            // assign declared datype
-            if (curr_node->as.var_decl.declared_type != false)
-            {
-                var_elem->datatype = curr_node->as.var_decl.declared_type;
-            }
-
             // determine type (val/var)
             if (curr_node->as.var_decl.kind == VAR_KIND_VAL)
                 var_elem->type = STE_VAL;
             else
                 var_elem->type = STE_VAR;
 
-            //! TODO eval expression
-            //! TODO set ret_dt
+            // eval expression
+            if (!resolve_expression(curr_node->as.var_decl.init_expr, symtable, stack, ret_dt))
+            {
+                // TODO maybe
+                return false;
+            }
+
+            // now, if datatype declared, check if it matches (only needs to be a subset)
+            // if datatype not declared, assign it
+
+            // declared
+            if (curr_node->as.var_decl.declared_type != NULL)
+            {
+                // evaluated datatype must be a subset of declared datatype
+                if (!datatype_is_subset(curr_node->as.var_decl.declared_type, ret_dt))
+                {
+                    // TODO error - unmatching types during var init
+                    return false;
+                }
+
+                // still, the type MUST be the declared type
+                var_elem->datatype = curr_node->as.var_decl.declared_type;
+            }
+            // undeclared
+            else // set to the determined datatype
+            {
+                semantic_datatype_t *new_dt = ast_create_type();
+                if (new_dt == NULL)
+                {
+                    // TODO internal error
+                    return false;
+                }
+
+                // works like datatypes_add
+                if (!datatypes_combine(new_dt, ret_dt))
+                {
+                    // TODO internal error
+                    return false;
+                }
+
+                curr_node->as.var_decl.declared_type = new_dt;
+                var_elem->datatype                   = new_dt;
+            }
 
             break;
 
         // assignment
         case AST_ASSIGN:
+
+            // find in symtable, taking into account all previous scopes
             symtable_element_t *var = find_id_in_symtable(&curr_node->as.assign.target_name, *symtable, stack);
 
             if (var == NULL)
@@ -654,47 +694,124 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                 return false;
             }
 
-            //! TODO eval expression
+            // eval the expression
+            if (!resolve_expression(curr_node->as.assign.expr, symtable, stack, ret_dt))
+            {
+                // TODO maybe
+                return false;
+            }
 
-            // !TODO ret_dt set
+            // check if types match
+            if (!are_same_types(var->datatype, ret_dt))
+            {
+                // TODO unmatching types for assignment
+                return false;
+            }
+
+            // all seems to be fine
 
             break;
 
         // while
         case AST_WHILE:
-            //! TODO eval expression with cond, must be Bool
+
+            if (!resolve_expression(curr_node->as.while_stmt.cond, symtable, stack, ret_dt))
+            {
+                // TODO maybe
+                return false;
+            }
+            // the condition datatype must be strictly bool
+            if (ret_dt->class_types_count > 0 || !DT_ARE_SAME_DATATYPES(ret_dt->base_type, DT_BOOL))
+            {
+                // TODO condition must be bool err
+                return false;
+            }
+            semantic_datatype_clear(ret_dt); // clear for next checks
 
             scope_number++;
             scope_stack_push(stack, scope_number);
-            resolve_block(curr_node->as.while_stmt.body, symtable, stack, NULL);
+            resolve_block(curr_node->as.while_stmt.body, symtable, stack, ret_dt);
+            semantic_datatype_clear(ret_dt); // clear, since I dont't care (again)
             scope_stack_pop(stack);
 
             // value of while loop is unit
-            if (ret_dt != NULL)
-                ret_dt->base_type = DT_UNIT;
+            ret_dt->base_type = DT_UNIT;
             break;
 
         case AST_FOR:
-            //! TODO resolve start expression, end expression, step expression and all guard expressions
 
+            // expressions before and after by/until must lead to the same datatype
+            if (!resolve_expression(curr_node->as.for_stmt.start_expr, symtable, stack, ret_dt))
+            {
+                // TODO maybe
+                return false;
+            }
+            semantic_datatype_t *end_expr_dt = ast_create_type(); // datatype for end_expr
+            if (end_expr_dt == NULL)
+            {
+                // TODO internal error
+                return false;
+            }
+            if (!resolve_expression(curr_node->as.for_stmt.end_expr, symtable, stack, end_expr_dt))
+            {
+                // TODO maybe
+                return false;
+            }
+            if (!are_same_types(end_expr_dt, ret_dt))
+            {
+                // TODO different datatypes of expressions in for
+                ast_type_free(end_expr_dt);
+                return false;
+            }
+            ast_type_free(end_expr_dt);
+            semantic_datatype_clear(ret_dt); // clear for future checks
+
+            // now, check if all if guards' expressions return strictly Bool
+            node_AST_t *guard = curr_node->as.for_stmt.first_guard;
+            while (guard != NULL)
+            {
+                if (!resolve_expression(guard, symtable, stack, ret_dt))
+                {
+                    // TODO maybe
+                    return false;
+                }
+                // the condition datatype must be strictly bool
+                if (ret_dt->class_types_count > 0 || !DT_ARE_SAME_DATATYPES(ret_dt->base_type, DT_BOOL))
+                {
+                    // TODO condition must be bool err
+                    return false;
+                }
+                semantic_datatype_clear(ret_dt); // clear for next checks
+
+                guard = guard->next;
+            }
+
+            // now, resolve the body
             scope_number++;
             scope_stack_push(stack, scope_number);
-            if (!resolve_block(curr_node->as.for_stmt.body, symtable, stack, NULL))
+            if (!resolve_block(curr_node->as.for_stmt.body, symtable, stack, ret_dt))
             {
                 // TODO err
                 return false;
             }
+            semantic_datatype_clear(ret_dt); // clear for unit
             scope_stack_pop(stack);
 
             // datatype of for is unit
-            if (ret_dt != NULL)
-                ret_dt->base_type = DT_UNIT;
+            ret_dt->base_type = DT_UNIT;
 
             break;
 
         // case class match (I HATE ALGEBDT)
         case AST_MATCH:
             //! TODO resolve tested_expr
+            semantic_datatype_t *tested_dt = ast_type_create();
+            if (tested_dt == NULL)
+            {
+                // TODO internal error
+                return false;
+            }
+
             //! TODO all match cases MUST be a subset of tested_expr
             break;
 
