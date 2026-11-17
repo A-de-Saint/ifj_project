@@ -807,37 +807,24 @@ bool semantic_analysis(node_AST_t *ast_head)
     // global functions and variables
     while (curr_node != NULL)
     {
-        //! TODO probably rewrite all
-
-        switch (curr_node->type)
+        if (curr_node->type == AST_FUN_DECL)
         {
-        case AST_FUN_DECL:
-
-            // construct unique id for function
-            if (!add_scope_id(&curr_node->as.fun_decl.name, &scope_stack))
-            {
-                // TODO internal error, free all
-                return false;
-            }
-
             // add to symtable
             symtable_element_t *fun_elem = symtable_lookup_add(&symtable, curr_node->as.fun_decl.name.data);
 
-            // if not first occurence
-            if (fun_elem->datatype != STE_UNKNOWN)
-            {
-                // TODO error - double occurence
-                return false;
-            }
+            // fun_elem will definitely be found, since it's already been added
+            assert(fun_elem != NULL); // TODO debug
 
-            fun_elem->type = STE_FUNCTION;
+            // if resolved, nothing to add to that
+            if (fun_elem->fun_res_state == RS_RESOLVED)
+                break;
 
-            // if explicit return type, set it
-            if (curr_node->as.fun_decl.ret_type != NULL)
-                fun_elem->datatype = curr_node->as.fun_decl.ret_type;
+            assert(fun_elem->fun_res_state != RS_RESOLVING); // should not happen // TODO debug
 
-            break;
+            //! TODO resolve function
         }
+
+        // if not a function, resolved // TODO make sure this is true
 
         curr_node = curr_node->next;
     }
