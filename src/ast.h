@@ -106,12 +106,12 @@ typedef uint8_t datatype_t;
 /* -----------------------CLASS IDS VECTOR--------------------------- */
 typedef vector_t class_ids_vector_t;
 
-static inline char *class_ids_vector_get_data(class_ids_vector_t class_ids_vector, size_t idx)
+static inline char *class_ids_vector_get_data(class_ids_vector_t *class_ids_vector, size_t idx)
 {
     return *((char **)(vector_get_data(&class_ids_vector, idx)));
 }
 
-static inline bool class_ids_vector_add(class_ids_vector_t class_ids_vector, char *data)
+static inline bool class_ids_vector_add(class_ids_vector_t *class_ids_vector, dynamic_buffer_t *data)
 {
     return vector_add(&class_ids_vector, (void *)(data));
 }
@@ -216,6 +216,7 @@ typedef enum {
     AST_FOR,         // for_function + body
     AST_MATCH,       // MATCH_OPT + match
     AST_CASE_BRANCH, // Jedna větev v case_loop
+    AST_RETURN,      // Return and following expression
 
     // Výrazy a atomy (expression, PSA, atom, identif_tail, dot_func_call_part)
     AST_BIN_OP,        // Binární operátor z PSA redukce
@@ -406,6 +407,11 @@ struct node_AST {
         struct {
             node_AST_t *operand;
         } cast;
+
+        // 24. AST_RETURN
+        struct {
+            node_AST_t *expression;
+        } _return;
     } as;
 };
 
@@ -450,7 +456,7 @@ void ast_append_type(semantic_datatype_t **head, semantic_datatype_t *new_type);
  *
  * @pre if class_id is a shared pointer, maybe strdup it
  */
-bool ast_type_add_class_id(semantic_datatype_t *type, char *class_id);
+bool ast_type_add_class_id(semantic_datatype_t *type, dynamic_buffer_t class_id);
 
 /**
  * @brief Adds base_type to type
