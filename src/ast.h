@@ -106,12 +106,12 @@ typedef uint8_t datatype_t;
 /* -----------------------CLASS IDS VECTOR--------------------------- */
 typedef vector_t class_ids_vector_t;
 
-static inline char *class_ids_vector_get_data(class_ids_vector_t class_ids_vector, size_t idx)
+static inline char *class_ids_vector_get_data(class_ids_vector_t *class_ids_vector, size_t idx)
 {
     return *((char **)(vector_get_data(&class_ids_vector, idx)));
 }
 
-static inline bool class_ids_vector_add(class_ids_vector_t class_ids_vector, dynamic_buffer_t *data)
+static inline bool class_ids_vector_add(class_ids_vector_t *class_ids_vector, dynamic_buffer_t *data)
 {
     return vector_add(&class_ids_vector, (void *)(data));
 }
