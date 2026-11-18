@@ -225,6 +225,9 @@ static inline void semantic_datatype_clear(semantic_datatype_t *datatype)
 
 bool semantic_datatype_input_classes(semantic_datatype_t *datatype, symtable_t symtable)
 {
+    // shouldnt happen
+    assert(!datatype->has_been_semantized); // TODO debug
+
     // if no classes present, no need to do anything
     if (datatype->class_types_count == 0)
         return true;
@@ -270,6 +273,9 @@ bool semantic_datatype_input_classes(semantic_datatype_t *datatype, symtable_t s
         {
             datatype->base_type |= class_st->datatype->base_type;
         }
+
+        // free the string
+        free(((char **)(datatype->class_types.class_ids.data))[i]);
     }
 
     // now, free all the vectors that weren't classes
@@ -277,6 +283,9 @@ bool semantic_datatype_input_classes(semantic_datatype_t *datatype, symtable_t s
     {
         vector_free(&datatype->class_types.class_types[i]);
     }
+
+    // also free the id vector itself
+    vector_free(&datatype->class_types.class_ids);
 
     datatype->class_types_count = measured_count;
 
