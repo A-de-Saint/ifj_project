@@ -75,6 +75,8 @@ static inline unsigned scope_stack_pop(scope_stack_t *scope_stack)
 
 /* ------------------------------------------------------------------ */
 
+/* -----------------------DATATYPE HANDLING-------------------------- */
+
 bool are_same_types(semantic_datatype_t *type_1, semantic_datatype_t *type_2)
 {
     if (!DT_ARE_SAME_DATATYPES(type_1->base_type, type_2->base_type))
@@ -223,6 +225,14 @@ static inline void semantic_datatype_clear(semantic_datatype_t *datatype)
     datatype->class_types_count = 0;
 }
 
+//! TODO fix ast_type_free() in ast.c - the char * stays in the end
+/**
+ * @brief Inputs classes' own datatypes into the datatype
+ *
+ * @param datatype datatype upon which this action takes place
+ * @param symtable symtable with which to work
+ * @return //TODO
+ */
 bool semantic_datatype_input_classes(semantic_datatype_t *datatype, symtable_t symtable)
 {
     // shouldnt happen
@@ -272,25 +282,30 @@ bool semantic_datatype_input_classes(semantic_datatype_t *datatype, symtable_t s
         else // type alias
         {
             datatype->base_type |= class_st->datatype->base_type;
-        }
 
-        // free the string
-        free(((char **)(datatype->class_types.class_ids.data))[i]);
+            // free the string (won't be needed anymore)
+            free(((char **)(datatype->class_types.class_ids.data))[i]);
+
+            // remove the free string from the vector
+            vector_remove_at(&datatype->class_types.class_ids, i);
+
+            // the last element in the vector has been swapped and nothing was added, so repeat
+            i--;
+        }
     }
 
     // now, free all the vectors that weren't classes
-    for (size_t i = measured_count; i < datatype->class_types_count; i++)
+    for (size_t j = measured_count; j < datatype->class_types_count; j++)
     {
-        vector_free(&datatype->class_types.class_types[i]);
+        vector_free(&datatype->class_types.class_types[j]);
     }
-
-    // also free the id vector itself
-    vector_free(&datatype->class_types.class_ids);
 
     datatype->class_types_count = measured_count;
 
     return true;
 }
+
+/* ------------------------------------------------------------------ */
 
 symtable_element_t *find_id_in_symtable(dynamic_buffer_t *identifier, symtable_t symtable, scope_stack_t *stack)
 {
