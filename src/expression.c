@@ -192,7 +192,7 @@ static Prec_table_index_enum get_prec_table_index(scan_report_t *report, token_t
 
     default:
         if (!is_standard_expression(Token) || REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ) ||
-            REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
+            (!in_brackets && REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ)))
         {
             hanging_token = true;
             return I_DOLLAR;
@@ -418,5 +418,11 @@ node_AST_t *std_expr_PSA(scan_report_t *report, token_t *Token)
 {
     // IT is basically the same;
     hanging_token = true;
-    return PSA_no_identif(report, Token);
+    node_AST_t *node;
+    node = PSA_no_identif(report, Token);
+
+    if (!for_expression)
+        MATCH_OPT(node);
+
+    return node;
 }

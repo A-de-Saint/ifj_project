@@ -53,27 +53,6 @@
     }                                                                                                     \
     while (0)
 
-/// I am left with a read token when no Match.
-#define MATCH_OPT(expr_node)                                              \
-    do                                                                    \
-    {                                                                     \
-        All_Allowed(report, Token);                                       \
-        if (Token->type == TT_KEYWORD && Token->value.keyword == K_MATCH) \
-        {                                                                 \
-            if (REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))     \
-            {                                                             \
-                syntax_error("Semicolon not allowed before match");       \
-                DIE(SYNTAX_ERROR);                                        \
-            }                                                             \
-            expr_node = match(report, Token, expr_node);                  \
-        }                                                                 \
-        else                                                              \
-        {                                                                 \
-            hanging_token = true;                                         \
-        }                                                                 \
-    }                                                                     \
-    while (0)
-
 /*
 AI (LLM) usage:
     * prompt: [this file inserted] "
@@ -265,14 +244,6 @@ node_AST_t *identif_tail(scan_report_t *report, token_t *Token, dynamic_buffer_t
 node_AST_t *argument(scan_report_t *report, token_t *Token);
 
 /**
- * @brief represents match structure
- * @param report Report file used for checking the options
- * @param Token A variable to store current token
- * @param tested_expr Node that stores the expression that is evaluated by match
- */
-node_AST_t *match(scan_report_t *report, token_t *Token, node_AST_t *tested_expr);
-
-/**
  * @brief function for looping inside of match for infinite amount of cases.
  * @attention expects Token
  * @param report Report file used for checking the options
@@ -336,10 +307,18 @@ bool have_seen_main = false;
 /// CHECK ME
 bool in_on_line_function = false;
 
-bool hanging_token             = false;
-bool in_brackets               = false;
-bool forced_body               = false;
+/// @brief if i am in the for header
+bool for_expression = false;
+
+bool hanging_token = false;
+bool in_brackets   = false;
+bool forced_body   = false;
+
+/// @brief To check that do in for is on the same level as for is.
 bool indent_after_for_appeared = false;
+/// @brief fixes an issue when newline was consumed by previous Token dedent, and body of a function wouldnt know it was
+/// there.
+bool just_dedented = false;
 
 /// definitions
 //-------------------------------------------------------------------------------------------------------//
@@ -354,7 +333,15 @@ void DIE(error_code_t A)
 void NoSemicolon(scan_report_t *report, token_t *Token)
 {
     if (!hanging_token)
+    {
         *(report) = get_token(Token, OPT_NEWLINE_ALLOWED | OPT_SEMICOLON_FORBIDDEN);
+
+        if (just_dedented)
+        {
+            *(report) |= REPORT_NEWLINE_READ;
+            just_dedented = false;
+        }
+    }
     if (!REPORT_IS_OK(*report))
     {
         if (REPORT_CONTAINS_FLAG(*report, REPORT_ALLOC_FAIL))
@@ -374,7 +361,14 @@ void NoSemicolon(scan_report_t *report, token_t *Token)
 void All_Allowed(scan_report_t *report, token_t *Token)
 {
     if (!hanging_token)
+    {
         *(report) = get_token(Token, OPT_ALL_ALLOWED);
+        if (just_dedented)
+        {
+            *(report) |= REPORT_NEWLINE_READ;
+            just_dedented = false;
+        }
+    }
 
     if (!REPORT_IS_OK(*report))
     {
@@ -391,7 +385,14 @@ void All_Allowed(scan_report_t *report, token_t *Token)
 void Nothing_Allowed(scan_report_t *report, token_t *Token)
 {
     if (!hanging_token)
+    {
         *(report) = get_token(Token, OPT_NEWLINE_FORBIDDEN | OPT_SEMICOLON_FORBIDDEN);
+        if (just_dedented)
+        {
+            *(report) |= REPORT_NEWLINE_READ;
+            just_dedented = false;
+        }
+    }
     if (!REPORT_IS_OK(*report))
     {
         if (REPORT_CONTAINS_FLAG(*report, REPORT_ALLOC_FAIL))
@@ -444,7 +445,8 @@ bool is_standard_expression(token_t *Token)
 bool is_body_on_line(token_t *Token)
 {
     return (Token->type == TT_IDENTIFIER ||
-            ((Token->type == TT_KEYWORD) && (Token->value.keyword == K_VAL || Token->value.keyword == K_VAR)) ||
+            ((Token->type == TT_KEYWORD) &&
+             (Token->value.keyword == K_VAL || Token->value.keyword == K_VAR || Token->value.keyword == K_RETURN)) ||
             (Token->type == TT_KEYWORD && Token->value.keyword == K_FOR) ||
             (Token->type == TT_KEYWORD && Token->value.keyword == K_WHILE) ||
             (Token->type == TT_KEYWORD && Token->value.keyword == K_IF) || is_PSA_no_identif(Token));
@@ -459,7 +461,7 @@ void Phase_1(scan_report_t *report, token_t *Token, node_AST_t *program_node)
         error_report(SEMANTIC_ERROR_INVALID_REDEFINITION, "Too many \"@main\" \n");
         DIE(SEMANTIC_ERROR_INVALID_REDEFINITION);
     }
-    if (have_seen_main && Token->type == TT_EOF)
+    if (Token->type == TT_EOF)
         return;
 
     if (Token->value.keyword == K_DEF && Token->type == TT_KEYWORD)
@@ -1010,6 +1012,8 @@ node_AST_t *body_normal(scan_report_t *report, token_t *Token)
         syntax_error("Expected an end of indentation");
         DIE(SYNTAX_ERROR);
     }
+
+    just_dedented = true;
     /// Fixes dangling else which now isnt a problem, so no need to forced body
     forced_body = prev_forced;
     return first;
@@ -1208,9 +1212,10 @@ node_AST_t *body_on_line(scan_report_t *report, token_t *Token)
         can_be_anything                        = ast_node_create(AST_RETURN);
         can_be_anything->as._return.expression = NULL;
         All_Allowed(report, Token);
-        if (is_standard_expression && !(REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) ||
-                                        REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ)))
+        if (is_standard_expression(Token) && !(REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) ||
+                                               REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ)))
         {
+            hanging_token                          = true;
             can_be_anything->as._return.expression = expression(report, Token);
         }
         else
@@ -1267,7 +1272,7 @@ node_AST_t *for_function(scan_report_t *report, token_t *Token)
         fr->as.for_stmt.step_expr = NULL;
         // FIX ME am an identifier
         // NEED some expression magic  ATOM and expression when identifier is not expected
-        if (Token->type == TT_IDENTIFIER && dynamic_buffer_strcmp(&Token->value.identifier, "by"))
+        if (Token->type == TT_IDENTIFIER && dynamic_buffer_strcmp(&Token->value.identifier, "by") == 0)
         {
             /// BY part
             fr->as.for_stmt.step_expr = expression(report, Token);
@@ -1520,6 +1525,7 @@ node_AST_t *match(scan_report_t *report, token_t *Token, node_AST_t *tested_expr
         syntax_error("after match structure an end of indentation is required");
         DIE(SYNTAX_ERROR);
     }
+    just_dedented = true;
 
     return ast_m;
 }
@@ -1674,9 +1680,15 @@ node_AST_t *case_loop(scan_report_t *report, token_t *Token)
         vratak->as.case_branch.body_expr = expression(report, Token);
 
         NoSemicolon(report, Token);
-        if (!(Token->type == TT_KEYWORD && Token->value.keyword == K_CASE))
+        if (Token->type == TT_DEDENT)
         {
-            syntax_error("next \"case\" was required, maybe missing the _ case");
+            error_report(SEMANTIC_ERROR_OTHER, "Non-exhaustive match: missing default 'case _' branch\n");
+            DIE(SEMANTIC_ERROR_OTHER);
+        }
+        else if (!(Token->type == TT_KEYWORD && Token->value.keyword == K_CASE) ||
+                 !REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
+        {
+            syntax_error("Expected 'case' branch on a new line inside match");
             DIE(SYNTAX_ERROR);
         }
         vratak->next = case_loop(report, Token);
@@ -2104,7 +2116,6 @@ int Analysis(FILE *source)
     if (Token.type == TT_EOF)
     {
         // FIX ME
-        semanthic_anal(root);
     }
 
     ast_node_free(root);

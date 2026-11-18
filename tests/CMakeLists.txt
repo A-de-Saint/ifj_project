@@ -71,3 +71,12 @@ foreach(TST ${TESTS})
     endif()
 endforeach()
 
+# Doplnění závislostí pro syntaktickou analýzu (za endforeach())
+if (TARGET libsyntactic_analysis)
+    target_sources(libsyntactic_analysis PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/ast.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/expression.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/util.c"
+    )
+    target_link_libraries(libsyntactic_analysis PUBLIC libscanner)
+endif()
