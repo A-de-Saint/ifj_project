@@ -1,6 +1,6 @@
 /**
  * @file tokens.h
- * @authors TBD, Antonín Hrnčíř [xhrncia00]
+ * @authors Antonín Hrnčíř [xhrncia00], Jan Chládek [xchladj00]
  * @brief Header defining tokens, their types and their values
  * @date 2026-10-07
  */
@@ -75,7 +75,7 @@ typedef enum {
     BOP_NE,     /// does not equal "!=" (a != b)
     BOP_OR,     /// ||
     BOP_AND,    /// &&
-    BOP_NOT     ///  !
+    BOP_NOT     /// !
 } bool_operator_t;
 
 /* ------------------------------------------------------------------ */
@@ -125,8 +125,8 @@ typedef enum {
     TT_OPERATOR,       /// operator                -> value: <operator_t> op
     TT_COMMA,          /// comma ','               -> valueless
     TT_COLON,          /// colon ':'               -> valueless
-    TT_INDENT,         /// indent                  -> value: <unsigned> indent
-    TT_DEDENT,         /// dedent                  -> value: <unsigned> indent
+    TT_INDENT,         /// indent                  -> valueless
+    TT_DEDENT,         /// dedent                  -> valueless
     TT_EOF,            /// end of file EOF         -> valueless
     TT_BRACKET_OPEN,   /// bracket open '('        -> valueless
     TT_BRACKET_CLOSE,  /// bracket close ')'       -> valueless
@@ -188,5 +188,12 @@ typedef struct {
 } token_t;
 
 /* ------------------------------------------------------------------ */
+
+/**
+ * @brief Frees dynamically allocated memory for a token
+ *
+ * @param token Pointer to the token to be destroyed
+ */
+void token_destructor(token_t *token);
 
 #endif
