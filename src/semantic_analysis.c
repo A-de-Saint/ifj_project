@@ -77,6 +77,76 @@ static inline unsigned scope_stack_pop(scope_stack_t *scope_stack)
 
 /* -----------------------DATATYPE HANDLING-------------------------- */
 
+/**
+ * @brief Allocates new datatype identical to type
+ *
+ * @param type semantic_datatype_t to be duplicated
+ * @return semantic_datatype_t* type duplicate
+ */
+semantic_datatype_t *semantic_datatype_duplicate(semantic_datatype_t *type)
+{
+    semantic_datatype_t *new_dt = malloc(sizeof(semantic_datatype_t));
+    if (new_dt == NULL)
+        return NULL;
+
+    new_dt->base_type           = type->base_type;
+    new_dt->has_been_semantized = type->has_been_semantized;
+    new_dt->class_types_count   = type->class_types_count;
+
+    if (type->class_types_count == 0)
+    {
+        new_dt->class_types.class_types = NULL;
+        return new_dt;
+    }
+
+    // copy the class_ids vector and its contents
+    if (!vector_init(&new_dt->class_types.class_ids, sizeof(type->class_types.class_ids.member_size),
+                     type->class_types.class_ids.capacity))
+        goto fail_new_dt;
+    for (size_t i = 0; i < type->class_types.class_ids.count; i++)
+    {
+        char *dup = strdup(class_ids_vector_get_data(&type->class_types.class_ids, i));
+        if (dup == NULL)
+            goto fail_class_ids;
+        vector_add(&new_dt->class_types.class_ids, dup);
+    }
+
+    // copy the datatypes vectors also
+    new_dt->class_types.class_types = malloc(sizeof(semantic_class_type_t) * type->class_types_count);
+    size_t i                        = 0;
+    for (; i < type->class_types_count; i++)
+    {
+        // init the new vector with the reference vector's size
+        if (!vector_init(&new_dt->class_types.class_types[i].base_types, sizeof(datatype_t),
+                         type->class_types.class_types[i].base_types.count))
+            goto fail_class_types;
+
+        // copy data and count
+        memcpy(new_dt->class_types.class_types[i].base_types.data, type->class_types.class_types[i].base_types.data,
+               sizeof(datatype_t) * type->class_types_count);
+        new_dt->class_types.class_types[i].base_types.count = type->class_types.class_types[i].base_types.data;
+    }
+
+    return new_dt;
+
+fail_class_types:
+    for (size_t j = 0; j < i; j++)
+    {
+        vector_free(&new_dt->class_types.class_types[i].base_types);
+    }
+    free(new_dt->class_types.class_types);
+fail_class_ids:
+    for (size_t j = 0; j < new_dt->class_types.class_ids.count; j++)
+    {
+        free(class_ids_vector_get_data(&new_dt->class_types.class_ids, j));
+    }
+    vector_free(&new_dt->class_types.class_ids);
+fail_new_dt:
+    free(new_dt);
+
+    return NULL;
+}
+
 bool are_same_types(semantic_datatype_t *type_1, semantic_datatype_t *type_2)
 {
     if (!DT_ARE_SAME_DATATYPES(type_1->base_type, type_2->base_type))
@@ -1488,10 +1558,7 @@ bool semantic_analysis(node_AST_t *ast_head)
 
     // read program head
     node_AST_t *curr_node;
-    if (ast_head->type != AST_PROGRAM)
-    {
-        return false;
-    }
+    assert(ast_head->type == AST_PROGRAM); // TODO debug
 
     // start stack with 0 - the global stack id
     scope_stack_push(&scope_stack, 0);
@@ -1512,11 +1579,16 @@ bool semantic_analysis(node_AST_t *ast_head)
             {
                 if (!main_encountered)
                     main_encountered = true;
-                // TODO else - error
+                else
+                {
+                    // TODO error - two mains
+                    return false;
+                }
             }
 
             // add to symtable
             symtable_element_t *fun_elem = symtable_lookup_add(&symtable, curr_node->as.fun_decl.name.data);
+            // TODO alloc fail check
 
             // if not first occurence
             if (fun_elem->type != STE_UNKNOWN)
@@ -1570,6 +1642,7 @@ bool semantic_analysis(node_AST_t *ast_head)
 
             // add to symtable
             symtable_element_t *class_elem = symtable_lookup_add(&symtable, curr_node->as.case_class.name.data);
+            // TODO alloc check
 
             // if not first occurence
             if (class_elem->type != STE_UNKNOWN)
@@ -1582,12 +1655,13 @@ bool semantic_analysis(node_AST_t *ast_head)
 
             // create datatype for this (I STILL HATE ALGEBDT)
             semantic_datatype_t *class_dt = ast_type_create();
-            class_dt->base_type           = DT_EMPTY;
 
             // create vector for datatype array
             semantic_class_type_t *dt_cl_type = malloc(sizeof(semantic_class_type_t));
-            datatype_vector_t *dt_vec         = &dt_cl_type->base_types;
-            if (dt_vec == NULL || !vector_init(dt_vec, sizeof(datatype_t), 4))
+            // TODO alloc check
+
+            datatype_vector_t *dt_vec = &dt_cl_type->base_types;
+            if (!vector_init(dt_vec, sizeof(datatype_t), 4))
             {
                 // TODO internal error
                 return false;
@@ -1605,7 +1679,7 @@ bool semantic_analysis(node_AST_t *ast_head)
                 }
                 if (curr_dt->as.param.data_type->class_types_count > 0)
                 {
-                    // TODO error - don't support nested classes
+                    // TODO error - don't support nested classes (please)
                     return false;
                 }
 
@@ -1626,12 +1700,16 @@ bool semantic_analysis(node_AST_t *ast_head)
             // finally, add the damn type to the symtable
             class_elem->datatype = class_dt;
 
+            // also add it to the element itself to avoid memory leaks
+            curr_node->semantic_type = class_dt;
+
             break;
 
         case AST_TYPE_ALIAS:
 
             // add to symtable
             symtable_element_t *alias_elem = symtable_lookup_add(&symtable, curr_node->as.type_alias.alias_name.data);
+            // TODO alloc check
 
             // if not first occurence
             if (alias_elem->type != STE_UNKNOWN)
@@ -1665,7 +1743,11 @@ bool semantic_analysis(node_AST_t *ast_head)
     // reset the curr node to the start
     curr_node = ast_head->as.program.first_decl;
 
-    // TODO convert all datatypes from char * to the actual types
+    if (!convert_all_types(ast_head, symtable))
+    {
+        // TODO
+        return false;
+    }
 
     // global functions and variables
     while (curr_node != NULL)
@@ -1674,6 +1756,7 @@ bool semantic_analysis(node_AST_t *ast_head)
         {
             // add to symtable
             symtable_element_t *fun_elem = symtable_lookup_add(&symtable, curr_node->as.fun_decl.name.data);
+            // TODO alloc check
 
             // fun_elem will definitely be found, since it's already been added
             assert(fun_elem != NULL); // TODO debug
@@ -1719,108 +1802,200 @@ bool convert_all_types(node_AST_t *ast_head, symtable_t symtab)
 
     while (curr_node != NULL)
     {
-        switch (curr_node->type)
+        if (curr_node->type = AST_FUN_DECL)
         {
-        case AST_FUN_DECL:
-
             if (curr_node->as.fun_decl.ret_type != NULL)
             {
-            }
-
-            break;
-
-        case AST_EXTENSION:
-
-            //! TODO convert to equivalent function form
-
-            break;
-
-        case AST_CASE_CLASS:
-
-            // add to symtable
-            symtable_element_t *class_elem = symtable_lookup_add(&symtable, curr_node->as.case_class.name.data);
-
-            // if not first occurence
-            if (class_elem->type != STE_UNKNOWN)
-            {
-                // TODO error - double occurence
-                return false;
-            }
-
-            class_elem->type = STE_CASE_CLASS;
-
-            // create datatype for this (I STILL HATE ALGEBDT)
-            semantic_datatype_t *class_dt = ast_type_create();
-            class_dt->base_type           = DT_EMPTY;
-
-            // create vector for datatype array
-            semantic_class_type_t *dt_cl_type = malloc(sizeof(semantic_class_type_t));
-            datatype_vector_t *dt_vec         = &dt_cl_type->base_types;
-            if (dt_vec == NULL || !vector_init(dt_vec, sizeof(datatype_t), 4))
-            {
-                // TODO internal error
-                return false;
-            }
-
-            // iterate through parameters - add that to the datatype
-            node_AST_t *curr_dt = curr_node->as.case_class.first_field;
-            assert(curr_dt != NULL); // TODO debug
-            while (curr_dt != NULL)
-            {
-                if (curr_dt->as.param.data_type == NULL)
+                if (!semantic_datatype_input_classes(curr_node->as.fun_decl.ret_type, symtab))
                 {
-                    // TODO error - must be explicit
-                    return false;
-                }
-                if (curr_dt->as.param.data_type->class_types_count > 0)
-                {
-                    // TODO error - don't support nested classes
+                    // TODO
                     return false;
                 }
 
-                // add datatype to vector
-                if (!datatype_vector_add(dt_vec, curr_dt->as.param.data_type->base_type))
+                // TODO check if generator doesn't look for datatype in curr_node->datatype
+            }
+
+            // TODO convert parameters and body
+            node_AST_t *param = curr_node->as.fun_decl.first_param;
+            while (param != NULL)
+            {
+                if (!semantic_datatype_input_classes(param->as.param.data_type, symtab))
                 {
-                    // TODO internal error
+                    // TODO
                     return false;
                 }
-
-                curr_dt = curr_dt->next;
+                param->type = semantic_datatype_duplicate(param->as.param.data_type);
+                if (param->type == NULL)
+                {
+                    // TODO alloc err
+                    return false;
+                }
             }
 
-            // add to semantic_datatype
-            class_dt->class_types_count       = 1;
-            class_dt->class_types.class_types = dt_cl_type;
-
-            // finally, add the damn type to the symtable
-            class_elem->datatype = class_dt;
-
-            break;
-
-        case AST_TYPE_ALIAS:
-
-            // add to symtable
-            symtable_element_t *alias_elem = symtable_lookup_add(&symtable, curr_node->as.type_alias.alias_name.data);
-
-            // if not first occurence
-            if (alias_elem->type != STE_UNKNOWN)
+            if (!convert_type_rec(curr_node->as.fun_decl.body, symtab))
             {
-                // TODO error - double occurence
+                // TODO
                 return false;
             }
-
-            alias_elem->type = STE_TYPE_ALIAS;
-
-            alias_elem->datatype = curr_node->as.type_alias.target_type;
-
-            break;
-
-        default:
-            // shouldn't happen
-            assert(false);
-            break;
         }
+        // else just continue
 
         curr_node = curr_node->next;
+    }
+}
+
+bool convert_type_rec(node_AST_t *node, symtable_t symtab)
+{
+    if (node == NULL)
+        return true;
+
+    switch (node->type)
+    {
+    case AST_PARAM:
+        if (node->as.param.data_type != NULL)
+        {
+            if (!semantic_datatype_input_classes(node->as.param.data_type, symtab))
+            {
+                // TODO
+                return false;
+            }
+        }
+        break;
+    case AST_BLOCK:
+        if (!convert_type_rec(node->as.block.first_stmt, symtab))
+        {
+            // TODO
+            return false;
+        }
+        break;
+    case AST_VAR_DECL:
+        if (node->as.var_decl.declared_type != NULL)
+        {
+            if (!semantic_datatype_input_classes(node->as.var_decl.declared_type, symtab))
+            {
+                // TODO
+                return false;
+            }
+        }
+        assert(node->as.var_decl.init_expr != NULL); // TODO debug
+        if (!convert_type_rec(node->as.var_decl.init_expr, symtab))
+        {
+            // TODO
+            return false;
+        }
+        break;
+    case AST_ASSIGN:
+        if (!convert_type_rec(node->as.assign.expr, symtab))
+        {
+            // TODO
+            return false;
+        }
+        break;
+    case AST_IF:
+        if (!convert_type_rec(node->as.if_stmt.cond, symtab) || !convert_type_rec(node->as.if_stmt.then_body, symtab) ||
+            !convert_type_rec(node->as.if_stmt.else_body, symtab))
+        {
+            // TODO
+            return false;
+        }
+        break;
+    case AST_WHILE:
+        if (!convert_type_rec(node->as.while_stmt.cond, symtab) || !convert_type_rec(node->as.while_stmt.body, symtab))
+        {
+            // TODO
+            return false;
+        }
+        break;
+    case AST_FOR:
+        if (!convert_type_rec(node->as.for_stmt.start_expr, symtab) ||
+            !convert_type_rec(node->as.for_stmt.end_expr, symtab) ||
+            !convert_type_rec(node->as.for_stmt.step_expr, symtab) ||
+            !convert_type_rec(node->as.for_stmt.first_guard, symtab) ||
+            !convert_type_rec(node->as.for_stmt.body, symtab))
+        {
+            // TODO
+            return false;
+        }
+        break;
+    case AST_MATCH:
+        if (!convert_type_rec(node->as.match_stmt.tested_expr, symtab) ||
+            !convert_type_rec(node->as.match_stmt.first_case, symtab))
+        {
+            // TODO
+            return false;
+        }
+        break;
+    case AST_CASE_BRANCH:
+        if (node->as.case_branch.pat_kind == CASE_PAT_TYPED_VAR && node->as.case_branch.pat_type != NULL)
+        {
+            if (!semantic_datatype_input_classes(node->as.case_branch.pat_type, symtab))
+            {
+                // TODO
+                return false;
+            }
+        }
+        if (!convert_type_rec(node->as.case_branch.pat_node, symtab) ||
+            !convert_type_rec(node->as.case_branch.first_destruct_id, symtab) ||
+            !convert_type_rec(node->as.case_branch.first_guard, symtab) ||
+            !convert_type_rec(node->as.case_branch.body_expr, symtab))
+        {
+            // TODO
+            return false;
+        }
+        break;
+    case AST_BIN_OP:
+        if (!convert_type_rec(node->as.bin_op.left, symtab) || !convert_type_rec(node->as.bin_op.right, symtab))
+        {
+            // TODO
+            return false;
+        }
+        break;
+    case AST_UNARY_OP:
+        if (!convert_type_rec(node->as.unary_op.operand, symtab))
+        {
+            // TODO
+            return false;
+        }
+        break;
+    case AST_FUNC_CALL:
+        if (!convert_type_rec(node->as.func_call.first_arg, symtab))
+        {
+            // TODO
+            return false;
+        }
+        break;
+    case AST_MEMBER_ACCESS:
+        if (!convert_type_rec(node->as.member_access.first_arg, symtab))
+        {
+            // TODO
+            return false;
+        }
+        break;
+    case AST_IPS_STRING:
+        if (!convert_type_rec(node->as.ips_string.first_part, symtab))
+        {
+            // TODO
+            return false;
+        }
+        break;
+    case AST_RETURN:
+        if (!convert_type_rec(node->as._return.expression, symtab))
+        {
+            // TODO
+            return false;
+        }
+    default:
+        // anything else just breaks
+        break;
+    }
+
+    // check for nexts
+    if (node->next != NULL)
+    {
+        if (!convert_type_rec(node->next, symtab))
+        {
+            // TODO
+            return false;
+        }
     }
 }
