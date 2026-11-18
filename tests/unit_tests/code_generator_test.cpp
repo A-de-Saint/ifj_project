@@ -1,6 +1,9 @@
 #include <gtest/gtest.h>
+#include <cstdio>
+#include <cstdlib>
 #include <deque>
 #include <initializer_list>
+#include <string>
 #include <vector>
 
 extern "C" {
@@ -10,10 +13,12 @@ extern "C" {
 extern dynamic_buffer_t body;
 extern dynamic_buffer_t defvars;
 extern unsigned current_fn_id;
+extern unsigned label_counter;
 bool gen_literal(const literal_t *lit);
 bool gen_expr(node_AST_t *n);
 bool gen_stmt(node_AST_t *n, bool keep_value);
 bool gen_block(node_AST_t *block, bool want_value);
+bool gen_function(node_AST_t *fn, FILE *out);
 const char *declare_var(const char *src_name);
 const char *lookup_var(const char *src_name);
 void vars_reset(void);
@@ -24,12 +29,15 @@ protected:
     std::deque<node_AST_t> nodes_;          // deque: adresy uzlů se nemění
     std::vector<dynamic_buffer_t *> names_; // jména, která se uvolní v TearDown
     semantic_datatype_t int_type_{};
+    semantic_datatype_t unit_type_{};
 
     void SetUp() override
     {
         vars_reset();
-        current_fn_id       = 0;
-        int_type_.base_type = DT_INT;
+        current_fn_id        = 0;
+        label_counter        = 0;
+        int_type_.base_type  = DT_INT;
+        unit_type_.base_type = DT_UNIT;
         ASSERT_TRUE(dynamic_buffer_init(&body, 1024));
         ASSERT_TRUE(dynamic_buffer_init(&defvars, 1024));
     }
@@ -109,6 +117,29 @@ protected:
         return n;
     }
 
+    node_AST_t *param(const char *name)
+    {
+        node_AST_t *n = new_node(AST_PARAM);
+        set_name(&n->as.param.name, name);
+        return n;
+    }
+
+    node_AST_t *fun(const char *name, std::initializer_list<node_AST_t *> params, node_AST_t *fbody,
+                    bool returns_unit)
+    {
+        node_AST_t *n = new_node(AST_FUN_DECL);
+        set_name(&n->as.fun_decl.name, name);
+        node_AST_t **link = &n->as.fun_decl.first_param;
+        for (node_AST_t *p : params)
+        {
+            *link = p;
+            link  = &p->next;
+        }
+        n->as.fun_decl.ret_type = returns_unit ? &unit_type_ : &int_type_;
+        n->as.fun_decl.body     = fbody;
+        return n;
+    }
+
     // blok z příkazů propojených přes ->next
     node_AST_t *block(std::initializer_list<node_AST_t *> stmts)
     {
@@ -120,6 +151,19 @@ protected:
             link  = &s->next;
         }
         return b;
+    }
+
+    // spustí gen_function a vrátí, co zapsala na výstup
+    std::string run_function(node_AST_t *fn, bool *ok)
+    {
+        char *buf   = nullptr;
+        size_t size = 0;
+        FILE *out   = open_memstream(&buf, &size);
+        *ok         = gen_function(fn, out);
+        fclose(out);
+        std::string result = buf ? buf : "";
+        free(buf);
+        return result;
     }
 };
 
@@ -426,4 +470,48 @@ TEST_F(CodeGenTest, InvalidBlockArgumentsFail)
 {
     EXPECT_FALSE(gen_block(nullptr, true));
     EXPECT_FALSE(gen_block(int_lit(1), true)); // není AST_BLOCK
+}
+
+/* ------------------------- funkce ------------------------- */
+
+TEST_F(CodeGenTest, FunctionPopsParametersInReverseOrder)
+{
+    // def f(a: Int, b: Int): Int = a + b
+    node_AST_t *f = fun("f", {param("a"), param("b")}, block({plus(ident("a"), ident("b"))}), false);
+
+    bool ok = false;
+    std::string out = run_function(f, &ok);
+
+    ASSERT_TRUE(ok);
+    EXPECT_EQ(out,
+              "LABEL fn$f\nCREATEFRAME\nPUSHFRAME\n"
+              "DEFVAR LF@a$1\nDEFVAR LF@b$2\n"
+              "POPS LF@b$2\nPOPS LF@a$1\n"
+              "PUSHS LF@a$1\nPUSHS LF@b$2\nADDS\n"
+              "LABEL ret$1\nPOPFRAME\nRETURN\n");
+}
+
+TEST_F(CodeGenTest, UnitFunctionDiscardsValueAndReturnsNil)
+{
+    // def g(): Unit = { val x = 1 }
+    node_AST_t *g = fun("g", {}, block({var_decl("x", int_lit(1))}), true);
+
+    bool ok = false;
+    std::string out = run_function(g, &ok);
+
+    ASSERT_TRUE(ok);
+    EXPECT_EQ(out,
+              "LABEL fn$g\nCREATEFRAME\nPUSHFRAME\n"
+              "DEFVAR LF@x$1\n"
+              "PUSHS int@1\nPOPS LF@x$1\nPUSHS nil@nil\n"
+              "LABEL ret$1\nPOPS GF@%discard\nPUSHS nil@nil\nPOPFRAME\nRETURN\n");
+}
+
+TEST_F(CodeGenTest, FunctionWithoutBodyFails)
+{
+    node_AST_t *f = fun("f", {}, nullptr, false);
+
+    bool ok = true;
+    run_function(f, &ok);
+    EXPECT_FALSE(ok);
 }
