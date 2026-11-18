@@ -66,6 +66,13 @@ static bool emit_defvar(const char *name)
         && dynamic_buffer_concat(&defvars, "\n");
 }
 
+static bool write_out(FILE *out, const char *text)
+{
+    return fputs(text, out) != EOF;
+}
+
+// var functions
+
 STATIC const char *declare_var(const char *src_name)
 {
     var_entry_t *entry = malloc(sizeof *entry);
@@ -119,6 +126,29 @@ STATIC void vars_reset(void)
 {
     scope_restore(NULL);
     var_counter = 0;
+}
+
+// param functions
+
+static bool declare_params(node_AST_t *param)
+{
+    for (; param != NULL; param = param->next)
+    {
+        if (declare_var(param->as.param.name.data) == NULL)
+            return false;
+    }
+    return true;
+}
+
+static bool pop_params(node_AST_t *param)
+{
+    if (param == NULL)
+        return true;
+    if (!pop_params(param->next))
+        return false;
+
+    const char *gen_name = lookup_var(param->as.param.name.data);
+    return gen_name != NULL && emit_op1("POPS", gen_name);
 }
 
 // generate functions
@@ -318,19 +348,95 @@ STATIC bool gen_block(node_AST_t *block, bool want_value)
     return ok;
 }
 
-static bool gen_function(node_AST_t *fn)
+STATIC bool gen_function(node_AST_t *fn, FILE *out)
 {
+    if (fn == NULL || fn->type != AST_FUN_DECL || out == NULL)
+        return false;
 
+    // 1. clean slate for new function
+    dynamic_buffer_reset(&defvars);
+    dynamic_buffer_reset(&body);
+    vars_reset();
+    current_fn_id = ++label_counter;
+
+    node_AST_t *first_param = fn->as.fun_decl.first_param;
+    node_AST_t *fbody       = fn->as.fun_decl.body;
+    bool returns_unit       = fn->as.fun_decl.ret_type != NULL
+                           && fn->as.fun_decl.ret_type->base_type == DT_UNIT;
+
+    // 2. parameters: first DEFVAR all, then POPS in opposite order
+    bool ok = declare_params(first_param) && pop_params(first_param);
+
+    // 3. body, always with want_value = true
+    if (ok)
+    {
+        if (fbody == NULL)
+            ok = false;
+        else if (fbody->type == AST_BLOCK)
+            ok = gen_block(fbody, true);
+        else
+            ok = gen_stmt(fbody, true); // one line body without a block
+    }
+
+    // 4. return address
+    ok = ok && emit_fmt("LABEL ret$%u", current_fn_id);
+    if (ok && returns_unit)
+        ok = emit("POPS GF@%discard") && emit("PUSHS nil@nil");
+    ok = ok && emit("POPFRAME") && emit("RETURN");
+
+    // 5. now at the end write out
+    if (ok)
+    {   
+        ok = write_out(out, "LABEL fn$") && write_out(out, fn->as.fun_decl.name.data)
+          && write_out(out, "\nCREATEFRAME\nPUSHFRAME\n") && write_out(out, defvars.data)
+          && write_out(out, body.data);
+    }
+
+    vars_reset(); // reset even with error
+    return ok;
 }
 
 bool generate_code(node_AST_t *program, FILE *out)
 {
-    size_t start_capacity = 1024;
-    dynamic_buffer_init(&defvars, start_capacity);
-    dynamic_buffer_init(&body, start_capacity);
+    label_counter = 0;
+    if (program == NULL || program->type != AST_PROGRAM || out == NULL)
+        return false;
 
-    // insert generating stuff here
+    const size_t start_capacity = 1024;
+    if (!dynamic_buffer_init(&defvars, start_capacity))
+        return false;
+    if (!dynamic_buffer_init(&body, start_capacity))
+    {
+        dynamic_buffer_free(&defvars);
+        return false;
+    }
 
+    // @main can have any name
+    const char *main_name = NULL;
+    for (node_AST_t *d = program->as.program.first_decl; d != NULL; d = d->next)
+    {
+        if (d->type == AST_FUN_DECL && d->as.fun_decl.is_main)
+            main_name = d->as.fun_decl.name.data;
+    }
+
+    bool ok = main_name != NULL
+           && write_out(out, ".IFJcode26\n"
+                             "DEFVAR GF@%tmp1\n"
+                             "DEFVAR GF@%tmp2\n"
+                             "DEFVAR GF@%discard\n"
+                             "CALL fn$")
+           && write_out(out, main_name)
+           && write_out(out, "\nPOPS GF@%discard\nEXIT int@0\n");
+
+    for (node_AST_t *d = program->as.program.first_decl; ok && d != NULL; d = d->next)
+    {
+        if (d->type == AST_FUN_DECL)
+            ok = gen_function(d, out);
+        // TODO: AST_EXTENSION, AST_CASE_CLASS, AST_TYPE_ALIAS
+    }
+
+    vars_reset();
     dynamic_buffer_free(&defvars);
     dynamic_buffer_free(&body);
+    return ok;
 }
