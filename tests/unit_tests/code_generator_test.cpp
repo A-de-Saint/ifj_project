@@ -1,4 +1,7 @@
 #include <gtest/gtest.h>
+#include <deque>
+#include <initializer_list>
+#include <vector>
 
 extern "C" {
 #include "util.h"
@@ -6,23 +9,121 @@ extern "C" {
 
 extern dynamic_buffer_t body;
 extern dynamic_buffer_t defvars;
+extern unsigned current_fn_id;
 bool gen_literal(const literal_t *lit);
 bool gen_expr(node_AST_t *n);
+bool gen_stmt(node_AST_t *n, bool keep_value);
+bool gen_block(node_AST_t *block, bool want_value);
+const char *declare_var(const char *src_name);
+const char *lookup_var(const char *src_name);
+void vars_reset(void);
 }
 
 class CodeGenTest : public ::testing::Test {
 protected:
+    std::deque<node_AST_t> nodes_;          // deque: adresy uzlů se nemění
+    std::vector<dynamic_buffer_t *> names_; // jména, která se uvolní v TearDown
+    semantic_datatype_t int_type_{};
+
     void SetUp() override
     {
+        vars_reset();
+        current_fn_id       = 0;
+        int_type_.base_type = DT_INT;
         ASSERT_TRUE(dynamic_buffer_init(&body, 1024));
         ASSERT_TRUE(dynamic_buffer_init(&defvars, 1024));
     }
     void TearDown() override
     {
+        vars_reset();
+        for (dynamic_buffer_t *db : names_)
+            dynamic_buffer_free(db);
         dynamic_buffer_free(&body);
         dynamic_buffer_free(&defvars);
     }
+
+    // --- pomocné funkce pro stavbu AST ---
+
+    node_AST_t *new_node(ast_node_type_t type)
+    {
+        nodes_.emplace_back(); // vynulovaný uzel
+        node_AST_t *n = &nodes_.back();
+        n->type       = type;
+        return n;
+    }
+
+    void set_name(dynamic_buffer_t *db, const char *text)
+    {
+        ASSERT_TRUE(dynamic_buffer_init(db, 16));
+        names_.push_back(db);
+        ASSERT_TRUE(dynamic_buffer_concat(db, text));
+    }
+
+    node_AST_t *int_lit(int value)
+    {
+        node_AST_t *n                 = new_node(AST_LITERAL);
+        n->semantic_type              = &int_type_;
+        n->as.literal.lit.lit_type    = LT_INT;
+        n->as.literal.lit.integer_val = value;
+        return n;
+    }
+
+    node_AST_t *ident(const char *name)
+    {
+        node_AST_t *n = new_node(AST_IDENTIFIER);
+        set_name(&n->as.ident.name, name);
+        return n;
+    }
+
+    node_AST_t *plus(node_AST_t *l, node_AST_t *r)
+    {
+        node_AST_t *n         = new_node(AST_BIN_OP);
+        n->as.bin_op.op_type  = TT_OPERATOR;
+        n->as.bin_op.op       = OP_PLUS;
+        n->as.bin_op.left     = l;
+        n->as.bin_op.right    = r;
+        return n;
+    }
+
+    node_AST_t *var_decl(const char *name, node_AST_t *init)
+    {
+        node_AST_t *n            = new_node(AST_VAR_DECL);
+        n->as.var_decl.kind      = VAR_KIND_VAL;
+        n->as.var_decl.init_expr = init;
+        set_name(&n->as.var_decl.name, name);
+        return n;
+    }
+
+    node_AST_t *assign(const char *name, node_AST_t *expr)
+    {
+        node_AST_t *n     = new_node(AST_ASSIGN);
+        n->as.assign.expr = expr;
+        set_name(&n->as.assign.target_name, name);
+        return n;
+    }
+
+    node_AST_t *ret(node_AST_t *expr)
+    {
+        node_AST_t *n          = new_node(AST_RETURN);
+        n->as._return.expression = expr;
+        return n;
+    }
+
+    // blok z příkazů propojených přes ->next
+    node_AST_t *block(std::initializer_list<node_AST_t *> stmts)
+    {
+        node_AST_t *b      = new_node(AST_BLOCK);
+        node_AST_t **link  = &b->as.block.first_stmt;
+        for (node_AST_t *s : stmts)
+        {
+            *link = s;
+            link  = &s->next;
+        }
+        return b;
+    }
 };
+
+/* ------------------------- literály ------------------------- */
 
 TEST_F(CodeGenTest, IntLiteral)
 {
@@ -90,6 +191,8 @@ TEST_F(CodeGenTest, EmptyString)
     EXPECT_STREQ(body.data, "PUSHS string@\n");
 }
 
+/* ------------------------- binární operátory ------------------------- */
+
 static node_AST_t int_node(int value, semantic_datatype_t *type)
 {
     node_AST_t n{};
@@ -155,13 +258,172 @@ TEST_F(CodeGenTest, LessOrEqualIsNotGreater)
     EXPECT_STREQ(body.data, "PUSHS int@1\nPUSHS int@2\nGTS\nNOTS\n");
 }
 
-TEST_F(CodeGenTest, Identifier)
-{
-    char name[] = "x";
-    node_AST_t id{};
-    id.type          = AST_IDENTIFIER;
-    id.as.ident.name = name;
+/* ------------------------- registr proměnných a identifikátory ------------------------- */
 
-    ASSERT_TRUE(gen_expr(&id));
-    EXPECT_STREQ(body.data, "PUSHS LF@x\n");
+TEST_F(CodeGenTest, IdentifierUsesDeclaredName)
+{
+    const char *name = declare_var("x");
+    ASSERT_NE(name, nullptr);
+    EXPECT_STREQ(name, "LF@x$1");
+    EXPECT_STREQ(defvars.data, "DEFVAR LF@x$1\n");
+
+    ASSERT_TRUE(gen_expr(ident("x")));
+    EXPECT_STREQ(body.data, "PUSHS LF@x$1\n");
+}
+
+TEST_F(CodeGenTest, UndeclaredIdentifierFails)
+{
+    EXPECT_FALSE(gen_expr(ident("y")));
+}
+
+/* ------------------------- příkazy ------------------------- */
+
+TEST_F(CodeGenTest, VarDeclWithoutKeepingValue)
+{
+    ASSERT_TRUE(gen_stmt(var_decl("x", int_lit(1)), false));
+    EXPECT_STREQ(defvars.data, "DEFVAR LF@x$1\n");
+    EXPECT_STREQ(body.data, "PUSHS int@1\nPOPS LF@x$1\n");
+}
+
+TEST_F(CodeGenTest, VarDeclKeepingValueYieldsNil)
+{
+    ASSERT_TRUE(gen_stmt(var_decl("x", int_lit(1)), true));
+    EXPECT_STREQ(body.data, "PUSHS int@1\nPOPS LF@x$1\nPUSHS nil@nil\n");
+}
+
+TEST_F(CodeGenTest, SameNameDeclaredTwiceGetsDifferentNames)
+{
+    ASSERT_TRUE(gen_stmt(var_decl("x", int_lit(1)), false));
+    ASSERT_TRUE(gen_stmt(var_decl("x", int_lit(2)), false));
+    EXPECT_STREQ(defvars.data, "DEFVAR LF@x$1\nDEFVAR LF@x$2\n");
+    EXPECT_STREQ(lookup_var("x"), "LF@x$2"); // nejvnitřnější deklarace
+}
+
+TEST_F(CodeGenTest, InitializerSeesOuterVariable)
+{
+    ASSERT_NE(declare_var("x"), nullptr); // x$1
+    ASSERT_TRUE(gen_stmt(var_decl("x", plus(ident("x"), int_lit(1))), false));
+    EXPECT_STREQ(body.data, "PUSHS LF@x$1\nPUSHS int@1\nADDS\nPOPS LF@x$2\n");
+}
+
+TEST_F(CodeGenTest, InitializerCannotSeeItsOwnVariable)
+{
+    EXPECT_FALSE(gen_stmt(var_decl("x", plus(ident("x"), int_lit(1))), false));
+    EXPECT_EQ(lookup_var("x"), nullptr); // proměnná se nezavedla
+}
+
+TEST_F(CodeGenTest, Assignment)
+{
+    ASSERT_NE(declare_var("x"), nullptr);
+    ASSERT_TRUE(gen_stmt(assign("x", int_lit(5)), false));
+    EXPECT_STREQ(body.data, "PUSHS int@5\nPOPS LF@x$1\n");
+}
+
+TEST_F(CodeGenTest, AssignmentToUndeclaredVariableFails)
+{
+    EXPECT_FALSE(gen_stmt(assign("x", int_lit(5)), false));
+}
+
+TEST_F(CodeGenTest, ExpressionStatementDiscardsValue)
+{
+    ASSERT_NE(declare_var("x"), nullptr);
+    ASSERT_TRUE(gen_stmt(ident("x"), false));
+    EXPECT_STREQ(body.data, "PUSHS LF@x$1\nPOPS GF@%discard\n");
+}
+
+TEST_F(CodeGenTest, ExpressionStatementKeepsValue)
+{
+    ASSERT_NE(declare_var("x"), nullptr);
+    ASSERT_TRUE(gen_stmt(ident("x"), true));
+    EXPECT_STREQ(body.data, "PUSHS LF@x$1\n");
+}
+
+TEST_F(CodeGenTest, ReturnWithValueJumpsToFunctionEnd)
+{
+    current_fn_id = 3;
+    ASSERT_TRUE(gen_stmt(ret(int_lit(5)), false));
+    EXPECT_STREQ(body.data, "PUSHS int@5\nJUMP ret$3\n");
+}
+
+TEST_F(CodeGenTest, BareReturnReturnsNil)
+{
+    current_fn_id = 3;
+    ASSERT_TRUE(gen_stmt(ret(nullptr), false));
+    EXPECT_STREQ(body.data, "PUSHS nil@nil\nJUMP ret$3\n");
+}
+
+/* ------------------------- bloky ------------------------- */
+
+TEST_F(CodeGenTest, BlockEndingWithExpressionKeepsValue)
+{
+    // val x = 1; val y = x + 2; y
+    node_AST_t *b = block({var_decl("x", int_lit(1)),
+                           var_decl("y", plus(ident("x"), int_lit(2))),
+                           ident("y")});
+
+    ASSERT_TRUE(gen_block(b, true));
+    EXPECT_STREQ(defvars.data, "DEFVAR LF@x$1\nDEFVAR LF@y$2\n");
+    EXPECT_STREQ(body.data,
+                 "PUSHS int@1\nPOPS LF@x$1\n"
+                 "PUSHS LF@x$1\nPUSHS int@2\nADDS\nPOPS LF@y$2\n"
+                 "PUSHS LF@y$2\n");
+}
+
+TEST_F(CodeGenTest, BlockWithUnwantedValueDiscardsIt)
+{
+    node_AST_t *b = block({var_decl("x", int_lit(1)), ident("x")});
+
+    ASSERT_TRUE(gen_block(b, false));
+    EXPECT_STREQ(body.data, "PUSHS int@1\nPOPS LF@x$1\nPUSHS LF@x$1\nPOPS GF@%discard\n");
+}
+
+TEST_F(CodeGenTest, BlockEndingWithDeclarationYieldsNilOnlyWhenWanted)
+{
+    ASSERT_TRUE(gen_block(block({var_decl("x", int_lit(1))}), true));
+    EXPECT_STREQ(body.data, "PUSHS int@1\nPOPS LF@x$1\nPUSHS nil@nil\n");
+
+    dynamic_buffer_reset(&body);
+    vars_reset();
+    ASSERT_TRUE(gen_block(block({var_decl("x", int_lit(1))}), false));
+    EXPECT_STREQ(body.data, "PUSHS int@1\nPOPS LF@x$1\n");
+}
+
+TEST_F(CodeGenTest, VariablesEndWithTheirBlock)
+{
+    ASSERT_TRUE(gen_block(block({var_decl("x", int_lit(1))}), false));
+    EXPECT_EQ(lookup_var("x"), nullptr);
+}
+
+TEST_F(CodeGenTest, InnerBlockShadowsAndOuterVariableReturns)
+{
+    ASSERT_NE(declare_var("x"), nullptr); // x$1
+    ASSERT_TRUE(gen_block(block({var_decl("x", int_lit(2))}), false)); // x$2 jen uvnitř
+    EXPECT_STREQ(lookup_var("x"), "LF@x$1");
+    EXPECT_STREQ(defvars.data, "DEFVAR LF@x$1\nDEFVAR LF@x$2\n");
+}
+
+TEST_F(CodeGenTest, FailingBlockStillEndsItsScope)
+{
+    node_AST_t *b = block({var_decl("x", int_lit(1)), ident("nope")});
+
+    EXPECT_FALSE(gen_block(b, false));
+    EXPECT_EQ(lookup_var("x"), nullptr);
+}
+
+TEST_F(CodeGenTest, EmptyBlock)
+{
+    node_AST_t *b = block({});
+
+    ASSERT_TRUE(gen_block(b, true));
+    EXPECT_STREQ(body.data, "PUSHS nil@nil\n");
+
+    dynamic_buffer_reset(&body);
+    ASSERT_TRUE(gen_block(b, false));
+    EXPECT_STREQ(body.data, "");
+}
+
+TEST_F(CodeGenTest, InvalidBlockArgumentsFail)
+{
+    EXPECT_FALSE(gen_block(nullptr, true));
+    EXPECT_FALSE(gen_block(int_lit(1), true)); // není AST_BLOCK
 }
