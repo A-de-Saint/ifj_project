@@ -35,18 +35,13 @@ definuj "[Google Gemini Argon Highest] points taken (everything written manually
 #define IFJ26_AST_H
 
 #include "tokens.h"
-#include "util.h" //for vector_t
+#include "util.h"   //for vector_t
+#include <assert.h> //TODO debug only
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 typedef struct node_AST node_AST_t;
-
-// ============================================================================
-// 1. DATOVÉ TYPY (pro Of_Type, Data_Type a sémantickou analýzu)
-// ============================================================================
-
-#ifndef CLANKER_VERSION
 
 /* -----------------------DATATYPE MACROS------------------------- */
 
@@ -108,12 +103,12 @@ typedef vector_t class_ids_vector_t;
 
 static inline char *class_ids_vector_get_data(class_ids_vector_t *class_ids_vector, size_t idx)
 {
-    return *((char **)(vector_get_data(&class_ids_vector, idx)));
+    return *((char **)(vector_get_data(class_ids_vector, idx)));
 }
 
-static inline bool class_ids_vector_add(class_ids_vector_t *class_ids_vector, dynamic_buffer_t *data)
+static inline bool class_ids_vector_add(class_ids_vector_t *class_ids_vector, char *data)
 {
-    return vector_add(&class_ids_vector, (void *)(data));
+    return vector_add(class_ids_vector, (void *)(&data));
 }
 
 /* ------------------------------------------------------------------ */
@@ -152,29 +147,6 @@ struct semantic_datatype {
         semantic_class_type_t *class_types; // this one is for semantics (and code generator)
     } class_types;
 };
-
-#else
-
-typedef enum {
-    SEM_TYPE_UNKNOWN = 0, // Výchozí stav před sémantikou (u neterminálů/výrazů)
-    SEM_TYPE_INT,         // K_INT / LT_INT
-    SEM_TYPE_DOUBLE,      // K_DOUBLE / LT_DOUBLE
-    SEM_TYPE_STRING,      // K_STRING / LT_STRING
-    SEM_TYPE_BOOL,        // K_BOOLEAN / LT_BOOL
-    SEM_TYPE_UNIT,        // K_UNIT / LT_UNIT
-    //& CUSTOM questionable
-    SEM_TYPE_CUSTOM // TT_IDENTIFIER v Is_Data_Type (type alias / case class)
-} sem_base_type_t;
-
-//& fix - custom f______ algebdt s___
-struct semantic_datatype {
-    sem_base_type_t base;
-    char *custom_name; // Vyplněno, pokud base == SEM_TYPE_CUSTOM
-    //& questionable
-    semantic_datatype_t *next_union_type; // Další typ při sjednocení přes TT_UNION_BAR ('|')
-};
-
-#endif
 
 // ============================================================================
 // 2. POMOCNÉ ENUMY PRO KONSTRUKCE ZE SYNTACTIC_ANALYSIS.C
@@ -237,11 +209,8 @@ typedef enum {
 // ============================================================================
 struct node_AST {
     ast_node_type_t type;
-#ifdef CLANKER_VERSION
-    semantic_datatype_t *eval_type; // Výsledný datový typ uzlu (pro sémantiku a 3AC)
-#else
+
     semantic_datatype_t *semantic_type; // This does not have to be on the heap
-#endif
 
     // Univerzální ukazatel na dalšího sourozence ve spojovém seznamu
     node_AST_t *next;
@@ -420,12 +389,9 @@ struct node_AST {
 // ============================================================================
 
 /**
- * @brief handles allocation errors 
+ * @brief handles allocation errors
  */
 node_AST_t *ast_node_create(ast_node_type_t type);
-#ifdef CLANKER_VERSION
-semantic_datatype_t *ast_type_create(sem_base_type_t base, const char *custom_name);
-#else
 
 /**
  * @brief Allocates and initializes a new semantic_datatype_t
@@ -436,8 +402,6 @@ semantic_datatype_t *ast_type_create(sem_base_type_t base, const char *custom_na
  */
 semantic_datatype_t *ast_type_create();
 
-#endif
-
 // Vytvoří uzel AST_LITERAL a rovnou mu nastaví eval_type podle lit.lit_type!
 node_AST_t *ast_create_literal_node(literal_t lit);
 
@@ -446,9 +410,6 @@ dynamic_buffer_t string_pointer_provider(token_t *Token);
 
 // Připojí uzel/typ na konec spojového seznamu
 void ast_append_node(node_AST_t **head, node_AST_t *new_node);
-#ifdef CLANKER_VERSION
-void ast_append_type(semantic_datatype_t **head, semantic_datatype_t *new_type);
-#else
 
 /**
  * @brief Adds a single class identifier to semantic_datatype
@@ -460,7 +421,7 @@ void ast_append_type(semantic_datatype_t **head, semantic_datatype_t *new_type);
  *
  * @pre if class_id is a shared pointer, maybe strdup it
  */
-bool ast_type_add_class_id(semantic_datatype_t *type, dynamic_buffer_t class_id);
+bool ast_type_add_class_id(semantic_datatype_t *type, char *class_id);
 
 /**
  * @brief Adds base_type to type
@@ -469,8 +430,6 @@ bool ast_type_add_class_id(semantic_datatype_t *type, dynamic_buffer_t class_id)
  * @param base_type datatype_t (macro) type to add
  */
 void ast_type_add_base_type(semantic_datatype_t *type, datatype_t base_type);
-
-#endif
 
 // Uvolnění paměti (voláno i ve stack_free v expression.c)
 void ast_node_free(node_AST_t *node);
