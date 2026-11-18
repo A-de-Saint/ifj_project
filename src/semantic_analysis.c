@@ -931,7 +931,6 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                     break;
 
                 case CASE_PAT_CONSTRUCT:
-                    //!!TODO f*ck algebdt // ISSUE - not sure where to store the datatype
 
                     // basically just check if the class identifier is valid and if the parameter count matches
                     symtable_element_t *class_el = symtable_find(*symtable, match_case->as.case_branch.ident_name.data);
@@ -974,7 +973,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                             return false;
                         }
 
-                        //! TODO also add datatype to the parameter
+                        // also add datatype to the parameter
                         par->semantic_type = ast_type_create();
                         if (par->semantic_type == NULL)
                         {
@@ -1101,7 +1100,11 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
 
         // something else - must be an expression
         default:
-            //!! TODO
+            if (!resolve_expression(curr_node, symtable, stack, ret_dt))
+            {
+                // TODO maybe
+                return false;
+            }
         }
 
         curr_node = curr_node->next;
@@ -1136,6 +1139,15 @@ bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, sc
     {
         semantic_datatype_clear(fun_node->as.fun_decl.ret_type);
     }
+    else // alloc the type
+    {
+        fun_node->as.fun_decl.ret_type = ast_type_create();
+        if (fun_node->as.fun_decl.ret_type == NULL)
+        {
+            // TODO internal error
+            return false;
+        }
+    }
 
     // resolve parameters - add them to symtable as local vals
     node_AST_t *param = fun_node->as.fun_decl.first_param;
@@ -1161,7 +1173,39 @@ bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, sc
     // resolve function body
     node_AST_t *body_command = fun_node->as.fun_decl.body->as.block.first_stmt;
 
-    //! TODO resolve body
+    if (!resolve_block(body_command, symtable, stack, ret_val))
+    {
+        // TODO maybe
+        return false;
+    }
+
+    // now, the body eval datatype is in ret_val, the return statements' datatype is in the function's 'as' datatype
+    //  and a possible expected return value is in TS
+
+    // combine ret_val with return datatype
+    //  to do that, just set dst as both of those (a little sloppy, but will should do for now)
+    if (!datatypes_combine(ret_val, fun_node->as.fun_decl.ret_type) ||
+        !datatypes_combine(fun_node->as.fun_decl.ret_type, ret_val))
+    {
+        // TODO internal error
+        return false;
+    }
+
+    // if expected return datatype exists, compare
+    if (ste_function->datatype != NULL)
+    {
+        if (!are_same_types(fun_node->as.fun_decl.ret_type, ste_function->datatype))
+        {
+            // TODO error - declared return type and actual return type don't match
+            return false;
+        }
+    }
+
+    // set the datatype to the symtable
+    ste_function->datatype = fun_node->as.fun_decl.ret_type;
+
+    // FINALLY, function resolved
+    ste_function->fun_res_state = RS_RESOLVED;
 
     scope_stack_pop(&stack);
 }
@@ -1360,11 +1404,18 @@ bool semantic_analysis(node_AST_t *ast_head)
 
             // if resolved, nothing to add to that
             if (fun_elem->fun_res_state == RS_RESOLVED)
-                break;
+                continue;
 
             assert(fun_elem->fun_res_state != RS_RESOLVING); // should not happen // TODO debug
 
-            //! TODO resolve function
+            semantic_datatype_t *tmp_dt = ast_type_create();
+            if (!resolve_function(fun_elem, &symtable, &scope_stack, tmp_dt))
+            {
+                // TODO maybe
+                return false;
+            }
+
+            ast_type_free(tmp_dt);
         }
 
         // if not a function, resolved // TODO make sure this is true
