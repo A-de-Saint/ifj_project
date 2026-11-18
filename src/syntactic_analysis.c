@@ -1989,10 +1989,10 @@ node_AST_t *atom2(scan_report_t *report, token_t *Token)
     return athom;
 }
 
-int Analysis()
+int Analysis(FILE *source)
 {
     /// Incializations of scanner and TOKEN
-    if (!scanner_start())
+    if (!scanner_start(source))
     {
         error_report(INTERNAL_ERROR, "Allocation of scanner failed\n");
         /// Can be rewritten to return 1;
