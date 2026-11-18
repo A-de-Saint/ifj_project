@@ -777,8 +777,8 @@ static bool lf_valid(const scan_options_t options, scan_report_t *report)
 
     if (OPTIONS_CONTAINS_FLAG(options, OPT_NEWLINE_FORBIDDEN))
     {
-        error_report(LEXICAL_ERROR, "Newline character is forbidden in this context");
-        *report |= REPORT_LEXICAL_ERROR;
+        error_report(SYNTAX_ERROR, "Newline character is forbidden in this context");
+        *report |= REPORT_NEWLINE_READ;
         return false;
     }
 
@@ -790,8 +790,8 @@ static bool lf_valid(const scan_options_t options, scan_report_t *report)
         return true;
     }
 
-    error_report(LEXICAL_ERROR, "Unexpected newline character");
-    *report |= REPORT_LEXICAL_ERROR;
+    error_report(SYNTAX_ERROR, "Unexpected newline character");
+    *report |= REPORT_NEWLINE_READ;
     return false;
 }
 
@@ -814,8 +814,8 @@ static bool semicolon_valid(const scan_options_t options, scan_report_t *report)
 
     if (OPTIONS_CONTAINS_FLAG(options, OPT_SEMICOLON_FORBIDDEN))
     {
-        error_report(LEXICAL_ERROR, "Semicolon character is forbidden in this context");
-        *report |= REPORT_LEXICAL_ERROR;
+        error_report(SYNTAX_ERROR, "Semicolon character is forbidden in this context");
+        *report |= REPORT_SEMICOLON_READ;
         return false;
     }
 
@@ -827,8 +827,8 @@ static bool semicolon_valid(const scan_options_t options, scan_report_t *report)
         return true;
     }
 
-    error_report(LEXICAL_ERROR, "Unexpected semicolon character");
-    *report |= REPORT_LEXICAL_ERROR;
+    error_report(SYNTAX_ERROR, "Unexpected semicolon character");
+    *report |= REPORT_SEMICOLON_READ;
     return false;
 }
 
