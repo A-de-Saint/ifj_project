@@ -115,6 +115,20 @@ bool vector_add(vector_t *vector, void *item)
     return true;
 }
 
+void vector_remove_at(vector_t *vector, size_t index)
+{
+    if (index >= vector->count)
+        return;
+
+    // data of given index start at vector->data + index * member_size
+    void *data_start = (void *)(((char *)vector->data) + (index * vector->member_size));
+    void *last_elem  = (void *)(((char *)vector->data) + ((vector->count - 1) * vector->member_size));
+
+    //"swap"
+    memcpy(data_start, last_elem, vector->member_size);
+    vector->count--;
+}
+
 void *vector_get_data(vector_t *vector, size_t index)
 {
     if (index > vector->count)

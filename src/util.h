@@ -48,6 +48,14 @@ bool vector_init(vector_t *vector, size_t member_size, size_t capacity);
 bool vector_add(vector_t *vector, void *item);
 
 /**
+ * @brief Removes element on index and moves the last one there
+ *
+ * @param vector vector to remove from
+ * @param index index where the deletion should take place
+ */
+void vector_remove_at(vector_t *vector, size_t index);
+
+/**
  * @brief Returns pointer to vector data at index
  *
  * @param vector pointer to initialized vector
