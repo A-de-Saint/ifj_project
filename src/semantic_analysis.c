@@ -278,7 +278,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         }
 
         // '&&' and '||' must be between booleans
-        if (expr->as.bin_op.op_type == TT_BOOL_OPERATOR) //! TODO logical operators (&& type == BOP_AND)
+        if (expr->as.bin_op.op_type == TT_BOOL_OPERATOR) //! TODO logical operators (&& type == BOP_AND, ||)
         {
             if (!(DT_ARE_SAME_DATATYPES(left_res_dt->base_type, DT_BOOL) &&
                   DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_BOOL)))
@@ -290,7 +290,16 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         // not a logical operator, therefore must be numbers or string concatenation
         else
         {
-            // binary operations are only defined on numbers
+            // '==' and '!=' is also defined on strings
+            if (expr->as.bin_op.op_type == TT_BOOL_OPERATOR &&
+                (expr->as.bin_op.bool_op == BOP_EQ || expr->as.bin_op.bool_op == BOP_NE) &&
+                DT_ARE_SAME_DATATYPES(left_res_dt->base_type, DT_STRING) &&
+                DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_STRING))
+            {
+                goto ast_bin_pass;
+            }
+
+            // other binary operations are only defined on numbers
             datatype_t unwanted_types_mask = DT_UNIT | DT_BOOL | DT_STRING;
             if ((unwanted_types_mask & left_res_dt->base_type) != 0)
             {
@@ -355,6 +364,14 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
     ast_bin_pass:
         // now we know they are the same types
         ast_type_free(left_res_dt);
+
+        // if bool op, the result will be bool
+        if (expr->as.bin_op.op_type == TT_BOOL_OPERATOR)
+        {
+            semantic_datatype_clear(res_dt);
+            res_dt->base_type = DT_BOOL;
+        }
+
         return true;
 
     ast_bin_err:
@@ -566,7 +583,18 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
 
     // if (expression or not)
     case AST_IF:
-        //! TODO eval expression with cond, must be of type Bool
+        // eval expression with cond, must be of type Bool
+        if (!resolve_expression(expr->as.if_stmt.cond, symtable, stack, res_dt))
+        {
+            // TODO maybe
+            return false;
+        }
+        if (res_dt->class_types_count > 0 || !DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_BOOL))
+        {
+            // TODO condition must be bool err
+            return false;
+        }
+        semantic_datatype_clear(res_dt); // clear for next checks
 
         // resolve then
         scope_number++;
