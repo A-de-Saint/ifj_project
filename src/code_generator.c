@@ -12,21 +12,40 @@
 #endif
 
 #include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
 #include "code_generator.h"
 #include "util.h"
 #include "ast.h"
 
 // AI was used to generate file structure (declaration of functions and global variables)
 
+typedef struct var_entry {
+    const char *src_name;   // name from source
+    char *gen_name;         // generated name
+    struct var_entry *prev; // previous variable
+} var_entry_t;
+
 STATIC dynamic_buffer_t defvars;
 STATIC dynamic_buffer_t body;
-static unsigned label_counter = 0;
+STATIC unsigned label_counter = 0;
+
+static var_entry_t *vars_top = NULL;
+static unsigned var_counter  = 0;   // makes sure names are unique
+STATIC unsigned current_fn_id = 0;
 
 // emit functions 
 
 static bool emit(const char *line)
 {
     return dynamic_buffer_concat(&body, line) && dynamic_buffer_concat(&body, "\n");
+}
+
+// instructions with one operand: "<instr> <arg>\n"
+static bool emit_op1(const char *instr, const char *arg)
+{
+    return dynamic_buffer_concat(&body, instr) && dynamic_buffer_concat(&body, " ")
+        && dynamic_buffer_concat(&body, arg) && dynamic_buffer_concat(&body, "\n");
 }
 
 static bool emit_fmt(const char *fmt, ...)
@@ -47,7 +66,62 @@ static bool emit_defvar(const char *name)
         && dynamic_buffer_concat(&defvars, "\n");
 }
 
-// generate literal functions
+STATIC const char *declare_var(const char *src_name)
+{
+    var_entry_t *entry = malloc(sizeof *entry);
+    if (entry == NULL)
+        return NULL;
+
+    size_t len      = strlen(src_name) + 32; // "LF@" + name + "$" + number + '\0'
+    entry->gen_name = malloc(len);
+    if (entry->gen_name == NULL)
+    {
+        free(entry);
+        return NULL;
+    }
+    snprintf(entry->gen_name, len, "LF@%s$%u", src_name, ++var_counter);
+
+    if (!emit_defvar(entry->gen_name))
+    {
+        free(entry->gen_name);
+        free(entry);
+        return NULL;
+    }
+
+    entry->src_name = src_name;
+    entry->prev     = vars_top;
+    vars_top        = entry;
+    return entry->gen_name;
+}
+
+STATIC const char *lookup_var(const char *src_name)
+{
+    for (var_entry_t *e = vars_top; e != NULL; e = e->prev)
+    {
+        if (strcmp(e->src_name, src_name) == 0)
+            return e->gen_name;
+    }
+    return NULL;
+}
+
+static void scope_restore(var_entry_t *saved)
+{
+    while (vars_top != saved)
+    {
+        var_entry_t *old = vars_top;
+        vars_top         = old->prev;
+        free(old->gen_name);
+        free(old);
+    }
+}
+
+STATIC void vars_reset(void)
+{
+    scope_restore(NULL);
+    var_counter = 0;
+}
+
+// generate functions
 
 STATIC bool gen_string_literal(const char *s)
 {
@@ -59,7 +133,7 @@ STATIC bool gen_string_literal(const char *s)
         int c = (unsigned char)s[i];
 
         if (c <= 32 || c == 35 || c == 92) {
-            // speciální znak se zapíše jako \xyz (např. mezera = \032)
+            // special characters (i.e. space = \032)
             if (!dynamic_buffer_putchar(&body, '\\')
                 || !dynamic_buffer_putchar(&body, '0' + c / 100)
                 || !dynamic_buffer_putchar(&body, '0' + (c / 10) % 10)
@@ -151,10 +225,10 @@ STATIC bool gen_expr(node_AST_t *n)
         return gen_literal(&n->as.literal.lit);
         break;
     case AST_IDENTIFIER:
-        // PUSHS LF@name
-        return dynamic_buffer_concat(&body, "PUSHS LF@")
-            && dynamic_buffer_concat(&body, n->as.ident.name)
-            && dynamic_buffer_concat(&body, "\n");
+        const char *gen_name = lookup_var(n->as.ident.name.data);
+        if (gen_name == NULL)
+            return false;
+        return emit_op1("PUSHS", gen_name);
         break;
     case AST_BIN_OP:
         // emit ADDS / MULS / ...
@@ -169,14 +243,79 @@ STATIC bool gen_expr(node_AST_t *n)
     return true;
 }
 
-static bool gen_stmt(node_AST_t *n)
+STATIC bool gen_stmt(node_AST_t *n, bool keep_value)
 {
+    switch (n->type)
+    {
+        case AST_VAR_DECL: {
+            // 1. expression first (goes to stack)
+            if (!gen_expr(n->as.var_decl.init_expr))
+                return false;
 
+            // 2. then declare variable, so that the expression doesn't see a new uninitialized variable
+            const char *gen_name = declare_var(n->as.var_decl.name.data);
+            if (gen_name == NULL)
+                return false;
+
+            // 3. save value from stack to a variable
+            if (!emit_op1("POPS", gen_name))
+                return false;
+            break;
+        }
+        case AST_ASSIGN: {
+            if (!gen_expr(n->as.assign.expr))
+                return false;
+
+            const char *gen_name = lookup_var(n->as.assign.target_name.data);
+            if (gen_name == NULL)
+                return false;
+
+            if (!emit_op1("POPS", gen_name))
+                return false;
+            break;
+        }
+        case AST_RETURN: {
+            node_AST_t *e = n->as._return.expression;
+            // "return" returns ()
+            if (e == NULL ? !emit("PUSHS nil@nil") : !gen_expr(e))
+                return false;
+            // jump to the end of the function, value stays on the stack
+            return emit_fmt("JUMP ret$%u", current_fn_id);
+        }
+        default:
+            // anything else is an expression used a command
+            if (!gen_expr(n))
+                return false;
+            return keep_value ? true : emit("POPS GF@%discard");
+    }
+
+    // declaration and initiation doesn't have a value,if the called functions wants the value, return ()
+    return keep_value ? emit("PUSHS nil@nil") : true;
 }
 
-static bool gen_block(node_AST_t *block)
+STATIC bool gen_block(node_AST_t *block, bool want_value)
 {
+    if (block == NULL || block->type != AST_BLOCK)
+        return false;
 
+    node_AST_t *first = block->as.block.first_stmt;
+
+    // block always has body, if body is empty return ()
+    if (first == NULL)
+        return want_value ? emit("PUSHS nil@nil") : true;
+
+    var_entry_t *saved_scope = vars_top; // variables declared in block get cleaned up
+    bool ok                  = true;
+
+    for (node_AST_t *s = first; ok && s != NULL; s = s->next)
+    {
+        bool is_last = (s->next == NULL);
+        // value will save on last statement and if the value is wanted to be saved
+        ok = gen_stmt(s, is_last && want_value);
+    }
+
+    scope_restore(saved_scope);
+    return ok;
 }
 
 static bool gen_function(node_AST_t *fn)
