@@ -73,8 +73,6 @@ static inline unsigned scope_stack_pop(scope_stack_t *scope_stack)
 
 /* ------------------------------------------------------------------ */
 
-//! TODO type alias datatypes should be "inlined" into semantic_datatype
-
 bool are_same_types(semantic_datatype_t *type_1, semantic_datatype_t *type_2)
 {
     if (!DT_ARE_SAME_DATATYPES(type_1->base_type, type_2->base_type))
@@ -191,6 +189,8 @@ bool semantic_datatype_input_classes(semantic_datatype_t *datatype, symtable_t s
         return false;
     }
 
+    size_t measured_count = 0;
+
     for (size_t i = 0; i < datatype->class_types_count; i++)
     {
         // gets class id (string of name)
@@ -198,26 +198,43 @@ bool semantic_datatype_input_classes(semantic_datatype_t *datatype, symtable_t s
 
         // find in symtable
         symtable_element_t *class_st = symtable_find(symtable, class_id);
-        if (class_st == NULL || class_st->type != STE_CASE_CLASS)
+        if (class_st == NULL || class_st->type != STE_CASE_CLASS || class_st->type != STE_TYPE_ALIAS)
         {
             // TODO error - not found - nonexistent class
             return false;
         }
 
-        // a case class in symtable should have a type that only contains its own datatype vector
-        semantic_datatype_t *class_dt = class_st->datatype;
-        assert(class_dt->class_types.class_types == 1); // TODO debug
-        datatype_vector_t *dt_vec = &class_dt->class_types.class_types[0].base_types;
-
-        // this essentially copies the vector
-        if (!ast_type_add_class_type(datatype, dt_vec, i))
+        if (class_st->type == STE_CASE_CLASS)
         {
-            // TODO internal error
-            return false;
-        }
+            // a case class in symtable should have a type that only contains its own datatype vector
+            semantic_datatype_t *class_dt = class_st->datatype;
+            assert(class_dt->class_types.class_types == 1); // TODO debug
+            datatype_vector_t *dt_vec = &class_dt->class_types.class_types[0].base_types;
 
-        return true;
+            // this essentially copies the vector
+            if (!ast_type_add_class_type(datatype, dt_vec, i))
+            {
+                // TODO internal error
+                return false;
+            }
+
+            measured_count++;
+        }
+        else // type alias
+        {
+            datatype->base_type |= class_st->datatype->base_type;
+        }
     }
+
+    // now, free all the vectors that weren't classes
+    for (size_t i = measured_count; i < datatype->class_types_count; i++)
+    {
+        vector_free(&datatype->class_types.class_types[i]);
+    }
+
+    datatype->class_types_count = measured_count;
+
+    return true;
 }
 
 symtable_element_t *find_id_in_symtable(dynamic_buffer_t *identifier, symtable_t symtable, scope_stack_t *stack)
@@ -483,22 +500,21 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                 // TODO internal error
                 return false;
             }
-
-            // resolved datatype
-            return true;
         }
-
-        //"reserve" the stack
-        scope_stack_push(stack, 0);
-
-        // if return value unknown, resolve the function first
-        if (!resolve_function(func_st, symtable, stack, res_dt))
+        else
         {
-            // TODO maybe
-            return false;
-        }
+            //"reserve" the stack
+            scope_stack_push(stack, 0);
 
-        scope_stack_pop(stack);
+            // if return value unknown, resolve the function first
+            if (!resolve_function(func_st, symtable, stack, res_dt))
+            {
+                // TODO maybe
+                return false;
+            }
+
+            scope_stack_pop(stack);
+        }
 
         return true;
 
