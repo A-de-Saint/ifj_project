@@ -348,13 +348,12 @@ void NoSemicolon(scan_report_t *report, token_t *Token)
         {
             DIE(INTERNAL_ERROR);
         }
+        else if(REPORT_CONTAINS_FLAG(*report,REPORT_SEMICOLON_READ))
+            DIE(SYNTAX_ERROR);
         else
             DIE(LEXICAL_ERROR);
     }
-    if (REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
-    {
-        DIE(SYNTAX_ERROR);
-    }
+
     hanging_token = false;
 }
 /// Create branhces to track what was the problem and. Then decide what error it was.
@@ -398,6 +397,14 @@ void Nothing_Allowed(scan_report_t *report, token_t *Token)
         if (REPORT_CONTAINS_FLAG(*report, REPORT_ALLOC_FAIL))
         {
             DIE(INTERNAL_ERROR);
+        }
+        else if(REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
+        {
+            DIE(SYNTAX_ERROR);
+        }
+        else if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
+        {
+            DIE(SYNTAX_ERROR);
         }
         else
             DIE(LEXICAL_ERROR);
@@ -514,6 +521,7 @@ node_AST_t *case_class(scan_report_t *report, token_t *Token)
     }
 
     PARAMS(friend->as.case_class.first_field);
+    hanging_token = true;
     return friend;
 }
 
@@ -1895,8 +1903,20 @@ node_AST_t *IPS_string(scan_report_t *report, token_t *Token)
 node_AST_t *atom(scan_report_t *report, token_t *Token)
 {
     node_AST_t *athom = NULL;
-    // what if i receive newline CHECK ME
+    ///@brief whether to allow newline or not
+    bool allowed_newline=false;
+
+    // what if i receive newline FIX ME, but  i can receive newline when i am first
+    if (hanging_token)
+        allowed_newline=true;
     NoSemicolon(report, Token);
+    if (!allowed_newline && REPORT_CONTAINS_FLAG(*report,REPORT_NEWLINE_READ) && !in_brackets) 
+    {
+        syntax_error("Forbidden newline");
+        DIE(SYNTAX_ERROR);
+    }
+
+
     if ((Token->type == TT_BOOL_OPERATOR && Token->value.bool_op == BOP_NOT) ||
         (Token->type == TT_OPERATOR && (Token->value.op == OP_MINUS || Token->value.op == OP_PLUS)))
     {

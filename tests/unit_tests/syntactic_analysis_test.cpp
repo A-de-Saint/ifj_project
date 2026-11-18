@@ -1,7 +1,11 @@
 /**
- * @file test_syntax_and_ast.cpp
- * @brief Google Test suite for IFJ26 syntactic analysis and AST construction
- *        Verified against IFJ26 specification (Base + FUNEXP, BOOLTHEN, CONTROL, VALMEM, ALGEBDT, INTERPOLATEDS, EXTKW)
+ * @file syntactic_analysis_test.cpp
+ * @brief Extensive Google Test suite for IFJ26 syntactic analysis & AST construction
+ *        - Intercepts AST_PROGRAM via --wrap=ast_node_free without requiring semanthic_anal()
+ *        - Tests large pure-base IFJ26 programs and all 7 extensions (FUNEXP, BOOLTHEN,
+ *          CONTROL, VALMEM, ALGEBDT, INTERPOLATEDS, EXTKW)
+ *        - Verifies false-positive immunity, exact error codes (1, 2, 3, 4, 5, 6, 10),
+ *          and deep recursive AST deallocation
  */
 
 #include <gtest/gtest.h>
@@ -18,7 +22,6 @@ extern "C" {
 #include "tokens.h"
 #include "util.h"
 
-// Externí globální proměnné ze syntactic_analysis.c pro reset mezi testy
 extern int how_deep_in_brackets;
 extern bool have_seen_main;
 extern bool in_on_line_function;
@@ -27,22 +30,30 @@ extern bool in_brackets;
 extern bool forced_body;
 extern bool indent_after_for_appeared;
 extern bool for_expression;
+extern bool just_dedented;
+
+void __real_ast_node_free(node_AST_t *node);
+void __wrap_ast_node_free(node_AST_t *node);
 }
 
 // ============================================================================
-// TEST HARNESS & MOCK PRO semanthic_anal(node_AST_t *root)
+// AST INTERCEPTOR & TEST RUNNERS
 // ============================================================================
 
 static std::function<void(node_AST_t *)> g_ast_inspector = nullptr;
-static bool g_semantic_called = false;
+static bool g_program_ast_captured = false;
 
-extern "C" void semanthic_anal(node_AST_t *root)
+extern "C" void __wrap_ast_node_free(node_AST_t *node)
 {
-    g_semantic_called = true;
-    if (g_ast_inspector)
+    if (node != nullptr && node->type == AST_PROGRAM && !g_program_ast_captured)
     {
-        g_ast_inspector(root);
+        g_program_ast_captured = true;
+        if (g_ast_inspector)
+        {
+            g_ast_inspector(node);
+        }
     }
+    __real_ast_node_free(node);
 }
 
 static void reset_parser_globals()
@@ -55,13 +66,14 @@ static void reset_parser_globals()
     forced_body               = false;
     indent_after_for_appeared = false;
     for_expression            = false;
+    just_dedented             = false;
 }
 
 static void parse_and_inspect_ast(const std::string &code, std::function<void(node_AST_t *)> inspector)
 {
     reset_parser_globals();
-    g_semantic_called = false;
-    g_ast_inspector   = inspector;
+    g_program_ast_captured = false;
+    g_ast_inspector        = inspector;
 
     FILE *stream = fmemopen(const_cast<char *>(code.c_str()), code.size(), "r");
     ASSERT_NE(stream, nullptr);
@@ -71,7 +83,7 @@ static void parse_and_inspect_ast(const std::string &code, std::function<void(no
 
     g_ast_inspector = nullptr;
     EXPECT_EQ(res, 0);
-    EXPECT_TRUE(g_semantic_called) << "semanthic_anal(root) nebyla zavolana!";
+    EXPECT_TRUE(g_program_ast_captured) << "AST_PROGRAM was not built or not intercepted!";
 }
 
 static void run_parser_raw(const std::string &code)
@@ -81,793 +93,940 @@ static void run_parser_raw(const std::string &code)
     FILE *stream    = fmemopen(const_cast<char *>(code.c_str()), code.size(), "r");
     if (!stream)
         exit(INTERNAL_ERROR);
-    Analysis(stream);
+    int res = Analysis(stream);
     fclose(stream);
-    exit(0);
+    exit(res);
 }
+
+#define EXPECT_VALID_PROGRAM(code_str) \
+    EXPECT_EXIT(run_parser_raw(code_str), ::testing::ExitedWithCode(0), "")
 
 #define EXPECT_SYNTAX_ERR(code_str) \
-    EXPECT_EXIT(run_parser_raw(code_str), ::testing::ExitedWithCode(SYNTAX_ERROR), "")
+    EXPECT_EXIT(run_parser_raw(code_str), ::testing::ExitedWithCode(SYNTAX_ERROR), "syntax error")
+
+#define EXPECT_LEXICAL_ERR(code_str) \
+    EXPECT_EXIT(run_parser_raw(code_str), ::testing::ExitedWithCode(LEXICAL_ERROR), "lexical error")
+
+#define EXPECT_COMPILER_ERR(code_str, err_code) \
+    EXPECT_EXIT(run_parser_raw(code_str), ::testing::ExitedWithCode(err_code), "")
 
 // ============================================================================
-// 1. TESTY SYNTAKTICKÝCH CHYB (Base + Rozšíření dle specifikace IFJ26)
+// AST INSPECTION HELPERS
 // ============================================================================
 
-TEST(SyntaxErrorBaseTest, MissingPrologueImport)
+static size_t count_nodes(node_AST_t *head)
 {
-    // Sekce 2: Absence prologu vede na syntaktickou chybu 2
-    EXPECT_SYNTAX_ERR(
-        "@main def main(): Unit =\n"
-        "    val x = 1\n");
+    size_t count = 0;
+    while (head != nullptr)
+    {
+        count++;
+        head = head->next;
+    }
+    return count;
 }
 
-TEST(SyntaxErrorBaseTest, MalformedPrologue)
+static node_AST_t *nth_node(node_AST_t *head, size_t n)
 {
-    EXPECT_SYNTAX_ERR(
-        "import ifj26\n"
-        "@main def main(): Unit =\n"
-        "    val x = 1\n");
-
-    EXPECT_SYNTAX_ERR(
-        "import other.*\n"
-        "@main def main(): Unit =\n"
-        "    val x = 1\n");
+    while (head != nullptr && n > 0)
+    {
+        head = head->next;
+        n--;
+    }
+    return head;
 }
 
-TEST(SyntaxErrorBaseTest, FunctionDeclarationErrors)
+static void expect_ident(node_AST_t *node, const char *expected_name)
 {
-    // Odřádkování mezi jménem funkce a '('
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "def foo\n"
-        "(a: Int): Int = a\n"
-        "@main def main(): Unit = ()\n");
-
-    // Chybějící '=' v definici funkce
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "def foo(a: Int): Int\n"
-        "    a\n"
-        "@main def main(): Unit = ()\n");
-
-    // Sekce 1.2: Koncová čárka bez znaku konce řádku před ')' je zakázána
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "def foo(a: Int, ): Int = a\n"
-        "@main def main(): Unit = ()\n");
-
-    // Čárka na novém řádku za parametrem
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "def foo(a: Int\n"
-        "    , b: Int): Int = a\n"
-        "@main def main(): Unit = ()\n");
+    ASSERT_NE(node, nullptr);
+    ASSERT_EQ(node->type, AST_IDENTIFIER);
+    EXPECT_STREQ(node->as.ident.name.data, expected_name);
 }
 
-TEST(SyntaxErrorBaseTest, VariableAndAssignmentErrors)
+static void expect_int_lit(node_AST_t *node, int expected_val)
 {
-    // Sekce 2.2: Inicializace proměnné je vždy povinná
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "@main def main(): Unit =\n"
-        "    val x: Int\n");
-
-    // Sekce 1.2: Příkaz přiřazení rozdělený na dva logické řádky před '='
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "@main def main(): Unit =\n"
-        "    var x = 1\n"
-        "    x\n"
-        "    = 2\n");
-
-    // Chybějící datový typ za ':'
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "@main def main(): Unit =\n"
-        "    val x: = 5\n");
+    ASSERT_NE(node, nullptr);
+    ASSERT_EQ(node->type, AST_LITERAL);
+    ASSERT_EQ(node->as.literal.lit.lit_type, LT_INT);
+    EXPECT_EQ(node->as.literal.lit.integer_val, expected_val);
 }
 
-TEST(SyntaxErrorBaseTest, ExpressionAndBracketErrors)
+static void expect_double_lit(node_AST_t *node, double expected_val)
 {
-    // Dva binární operátory za sebou
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "@main def main(): Unit =\n"
-        "    val x = 5 + * 3\n");
+    ASSERT_NE(node, nullptr);
+    ASSERT_EQ(node->type, AST_LITERAL);
+    ASSERT_EQ(node->as.literal.lit.lit_type, LT_DOUBLE);
+    EXPECT_DOUBLE_EQ(node->as.literal.lit.double_val, expected_val);
+}
 
-    // Sekce 1.2: Neukončený výraz nemůže pokračovat na dalším logickém řádku mimo závorky
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "@main def main(): Unit =\n"
-        "    val x = 5 +\n"
-        "    3\n");
+static void expect_string_lit(node_AST_t *node, const char *expected_val)
+{
+    ASSERT_NE(node, nullptr);
+    ASSERT_EQ(node->type, AST_LITERAL);
+    ASSERT_EQ(node->as.literal.lit.lit_type, LT_STRING);
+    EXPECT_STREQ(node->as.literal.lit.string_val, expected_val);
+}
 
-    // Středník uvnitř kulatých závorek
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "@main def main(): Unit =\n"
-        "    val x = (1 + 2; 3)\n");
+static void expect_unit_lit(node_AST_t *node)
+{
+    ASSERT_NE(node, nullptr);
+    ASSERT_EQ(node->type, AST_LITERAL);
+    EXPECT_EQ(node->as.literal.lit.lit_type, LT_UNIT);
+}
 
-    // Neuzavřená závorka ve výrazu
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "@main def main(): Unit =\n"
-        "    val x = (1 + 2\n");
+// ============================================================================
+// SECTION 1: VALID COMPLEX CONSTRUCTS & FALSE-POSITIVE IMMUNITY
+// ============================================================================
 
-    // Sekce 1.2: Koncová čárka ve volání funkce na stejném řádku jako ')'
-    EXPECT_SYNTAX_ERR(
+TEST(ValidProgramsSmokeTest, AcceptsMinimalAndCommentedPrograms)
+{
+    EXPECT_VALID_PROGRAM(
+        "// Comment before prologue\n"
+        "/* Block comment /* nested */ before prologue */\n"
         "import ifj26.*\n"
+        "@main\n"
+        "def run(): Unit = ()\n"
+        "// Trailing comment at EOF without newline");
+
+    EXPECT_VALID_PROGRAM(
+        "import ifj26.*\n"
+        "def constOne() = 1\n"
         "def add(a: Int, b: Int): Int = a + b\n"
         "@main def main(): Unit =\n"
-        "    val x = add(1, 2, )\n");
+        "    val x = constOne(); val y = add(x, 2); print(y)\n");
 }
 
-TEST(SyntaxErrorExtensionsTest, ControlIfExpressionMissingElse)
+TEST(ValidProgramsSmokeTest, AcceptsProgressiveMultilineParenthesesAndTrailingCommas)
 {
-    // Sekce 5.3 (CONTROL): Pokud je 'if' použit jako výraz, větev 'else' je povinná
-    EXPECT_SYNTAX_ERR(
+    EXPECT_VALID_PROGRAM(
         "import ifj26.*\n"
+        "def compute(\n"
+        "    first: Int,\n"
+        "    second: Double,\n"
+        "    third: String,\n"
+        "    ): Double =\n"
+        "    val res = (\n"
+        "        (\n"
+        "            first + 10 *\n"
+        "                2\n"
+        "            ) +\n"
+        "            (\n"
+        "                first - 3\n"
+        "                )\n"
+        "        )\n"
+        "    second\n"
         "@main def main(): Unit =\n"
-        "    val x = if true then 1\n");
-
-    // Středník i nový řádek současně před 'else' v jednořádkovém if-výrazu
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "@main def main(): Unit =\n"
-        "    val x = if true then 1;\n"
-        "    else 2\n");
+        "    val x = compute(\n"
+        "        1,\n"
+        "        2.5,\n"
+        "        \"abc\",\n"
+        "        )\n");
 }
 
-TEST(SyntaxErrorExtensionsTest, BoolThenErrors)
+TEST(ValidProgramsSmokeTest, AcceptsAllControlStructuresAndExtensions)
 {
-    // Chybějící pravý operand logického operátoru
-    EXPECT_SYNTAX_ERR(
+    EXPECT_VALID_PROGRAM(
         "import ifj26.*\n"
-        "@main def main(): Unit =\n"
-        "    val b = true &&\n");
-
-    // Binární operátor ihned za unární negací '!'
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "@main def main(): Unit =\n"
-        "    val b = !*5\n");
-}
-
-TEST(SyntaxErrorExtensionsTest, ControlForAndWhileErrors)
-{
-    // Sekce 5.3 (CONTROL): Po 'until' NESMÍ následovat 'by' ('by' je povoleno pouze po 'to')
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "@main def main(): Unit =\n"
-        "    for i <- 1 until 10 by 2 do\n"
-        "        val x = i\n");
-
-    // Chybějící '<-' v hlavičce cyklu for
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "@main def main(): Unit =\n"
-        "    for i = 1 to 10 do\n"
-        "        val x = i\n");
-
-    // Chybějící 'to' nebo 'until' v cyklu for
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "@main def main(): Unit =\n"
-        "    for i <- 1 do\n"
-        "        val x = i\n");
-
-    // Chybějící 'do' v jednořádkovém cyklu for
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "@main def main(): Unit =\n"
-        "    for i <- 1 to 10 val x = i\n");
-
-    // Sekce 5.3: Nový řádek před stráží 'if' v jednořádkovém zápisu for (bez odsazení za for)
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "@main def main(): Unit =\n"
-        "    for i <- 1 to 10\n"
-        "        if i > 2 do val x = i\n");
-
-    // Chybějící 'do' v cyklu while
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "@main def main(): Unit =\n"
-        "    while true\n"
-        "        val x = 1\n");
-}
-
-TEST(SyntaxErrorExtensionsTest, ValMemErrors)
-{
-    // Chybějící identifikátor člena po tečce '.'
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "@main def main(): Unit =\n"
-        "    val x = a..toString\n");
-
-    // Odřádkování bezprostředně za tečkou '.'
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "@main def main(): Unit =\n"
-        "    val x = a.\n"
-        "        toString\n");
-}
-
-TEST(SyntaxErrorExtensionsTest, AlgebDtErrors)
-{
-    // Sjednocení typů ukončené svislítkem '|' bez dalšího typu
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "type BadUnion = Int | String |\n"
-        "@main def main(): Unit = ()\n");
-
-    // Datová třída (case class) bez závorek s parametry
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "case class Point\n"
-        "@main def main(): Unit = ()\n");
-
-    // Match bez odsazeného bloku větví case
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "@main def main(): Unit =\n"
-        "    val x = 1\n"
-        "    x match\n"
-        "    case _ => 0\n");
-
-    // Match obsahující jiný příkaz místo větve 'case'
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "@main def main(): Unit =\n"
-        "    val x = 1\n"
-        "    x match\n"
-        "        val y = 2\n");
-
-    // Větev case bez šipky '=>'
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "@main def main(): Unit =\n"
-        "    val x = 1\n"
-        "    x match\n"
-        "        case 1 10\n"
-        "        case _ => 0\n");
-}
-
-TEST(SyntaxErrorExtensionsTest, InterpolatedStringErrors)
-{
-    // Prázdný výraz ${} v interpolovaném řetězci
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "@main def main(): Unit =\n"
-        "    val s = s\"hello ${} world\"\n");
-
-    // Syntakticky chybný výraz uvnitř ${...}
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "@main def main(): Unit =\n"
-        "    val s = s\"hello ${1 + * 2}\"\n");
-}
-
-TEST(SyntaxErrorExtensionsTest, ExtKwErrors)
-{
-    // Sekce 5.9: Příjemce v 'extension' musí mít explicitně uvedený typ
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "extension (x)\n"
-        "    def foo: Int = 1\n"
-        "@main def main(): Unit = ()\n");
-
-    // Sekce 5.9: Příjemce v 'extension' musí být právě jeden parametr
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
-        "extension (x: Int, y: Int)\n"
-        "    def foo: Int = x + y\n"
-        "@main def main(): Unit = ()\n");
-
-    // Tělo 'extension' obsahující 'val' místo definice metody 'def'
-    EXPECT_SYNTAX_ERR(
-        "import ifj26.*\n"
+        "case class Pair(a: Int, b: Int)\n"
+        "type IntOrPair = Int | Pair\n"
         "extension (x: Int)\n"
-        "    val a = 1\n"
+        "    def inc: Int = x + 1\n"
+        "    def add(y: Int): Int = x + y\n"
+        "@main def main(): Unit =\n"
+        "    if true then print(1)\n"
+        "    if false then print(1) else if true then print(2) else print(3)\n"
+        "    val m = if 1 < 2 then 10 else 20\n"
+        "    for i <- 0 until 5 do print(i)\n"
+        "    for j <- 1 to 10 by 2 if j > 3 do print(j.inc.toString)\n"
+        "    val p = Pair(1, 2)\n"
+        "    val out = p match\n"
+        "        case Pair(a, b) if a < b => s\"${a.add(b)}\"\n"
+        "        case _ => \"other\"\n"
+        "    print(out)\n");
+}
+
+TEST(ValidProgramsSmokeTest, AcceptsAllSixForLoopPermutationsAndForcedBodies)
+{
+    EXPECT_VALID_PROGRAM(
+        "import ifj26.*\n"
+        "@main def main(): Unit =\n"
+        "    var acc = 0\n"
+        "    for i <- 1 to 5 do acc = acc + i\n"
+        "    for i <- 1 to 10 by 2 do acc = acc + i\n"
+        "    for i <- 0 until 20 if i > 2 if i < 15 do\n"
+        "        acc = acc + i\n"
+        "    for\n"
+        "        i <- 0 to 30 by 3\n"
+        "        if i != 6\n"
+        "        if i != 12\n"
+        "    do\n"
+        "        acc = acc + i\n"
+        "    for\n"
+        "        i <- 1 until 4\n"
+        "    do acc = acc + i\n"
+        "    if acc > 0 then for k <- 1 to 3 do acc = acc + k else acc = 0\n");
+}
+
+TEST(ValidProgramsSmokeTest, AcceptsKeywordPrefixedIdentifiersAndInlineBlockComments)
+{
+    EXPECT_VALID_PROGRAM(
+        "/* Level 1 /* Level 2 /* Level 3 */ still 2 */ still 1 */\n"
+        "import/*c1*/ifj26/*c2*/./*c3*/*\n"
+        "def typeOfExtension(\n"
+        "    importData: Int,\n"
+        "    defineVar: Int,\n"
+        "    forEachItem: Int,\n"
+        "    toLimit: Int,\n"
+        "    untilBound: Int,\n"
+        "    byIncrement: Int,\n"
+        "    matchPattern: Int,\n"
+        "    caseBranch: Int,\n"
+        "    classInstance: Int,\n"
+        "    trueFlag: Int,\n"
+        "    falseFlag: Int,\n"
+        "    _private_1: Int,\n"
+        "    ): Int =\n"
+        "    val x = importData + defineVar + forEachItem\n"
+        "    \t    \t   \n"
+        "    if x > 0 then\n"
+        "        val x = toLimit + untilBound + byIncrement\n"
+        "        val y = matchPattern + caseBranch + classInstance\n"
+        "        x + y + trueFlag + falseFlag + _private_1\n"
+        "    else\n"
+        "        x\n"
         "@main def main(): Unit = ()\n");
 }
 
 // ============================================================================
-// 2. TESTY SESTAVENÍ AST STROMU (Base + Všech 7 rozšíření)
+// SECTION 2: LARGE PURE-BASE IFJ26 PROGRAMS + FULL AST VERIFICATION
 // ============================================================================
 
-TEST(AstAssemblyTest, MinimalMainVarDeclsAndTrailingCommaWithNewline)
+TEST(LargeBaseProgramAstTest, IterativeAndRecursiveFactorialProgram)
 {
-    // Ověřuje také povolenou koncovou čárku před '\n' a ')' dle sekce 1.2
     const std::string code =
+        "// Iterative & recursive factorial in base IFJ26\n"
         "import ifj26.*\n"
-        "def helper(\n"
-        "    p1: Int,\n"
-        "    p2: Double,\n"
-        "): Double = p2\n"
-        "@main def main(): Unit =\n"
-        "    val a: Int = 42\n"
-        "    var b = \"hello\"\n"
-        "    b = \"world\"\n";
+        "\n"
+        "def factorialIter(n: Int): Int =\n"
+        "    var result = 1\n"
+        "    var i: Int = n\n"
+        "    while i > 1 do\n"
+        "        result = result * i\n"
+        "        i = i - 1\n"
+        "    result\n"
+        "\n"
+        "def factorialRec(n: Int): Int =\n"
+        "    if n < 2 then\n"
+        "        return 1\n"
+        "    else\n"
+        "        val prev = n - 1\n"
+        "        val subRes = factorialRec(prev)\n"
+        "        return n * subRes\n"
+        "\n"
+        "@main\n"
+        "def runProgram(): Unit =\n"
+        "    print(\"Enter number: \")\n"
+        "    val n = readInt()\n"
+        "    if n < 0 then\n"
+        "        print(\"Negative input\\n\")\n"
+        "    else\n"
+        "        val res1 = factorialIter(n)\n"
+        "        val res2 = factorialRec(n)\n"
+        "        val str1 = toStr(res1)\n"
+        "        print(str1)\n"
+        "        print(\"\\n\")\n";
 
     parse_and_inspect_ast(code, [](node_AST_t *root) {
         ASSERT_NE(root, nullptr);
         EXPECT_EQ(root->type, AST_PROGRAM);
+        ASSERT_EQ(count_nodes(root->as.program.first_decl), 3u);
 
-        node_AST_t *helper_decl = root->as.program.first_decl;
-        ASSERT_NE(helper_decl, nullptr);
-        EXPECT_EQ(helper_decl->type, AST_FUN_DECL);
-        EXPECT_STREQ(helper_decl->as.fun_decl.name.data, "helper");
-        ASSERT_NE(helper_decl->as.fun_decl.first_param, nullptr);
-        EXPECT_STREQ(helper_decl->as.fun_decl.first_param->as.param.name.data, "p1");
-        ASSERT_NE(helper_decl->as.fun_decl.first_param->next, nullptr);
-        EXPECT_STREQ(helper_decl->as.fun_decl.first_param->next->as.param.name.data, "p2");
+        node_AST_t *fn_iter = nth_node(root->as.program.first_decl, 0);
+        ASSERT_EQ(fn_iter->type, AST_FUN_DECL);
+        EXPECT_FALSE(fn_iter->as.fun_decl.is_main);
+        EXPECT_STREQ(fn_iter->as.fun_decl.name.data, "factorialIter");
+        ASSERT_EQ(count_nodes(fn_iter->as.fun_decl.first_param), 1u);
+        EXPECT_STREQ(fn_iter->as.fun_decl.first_param->as.param.name.data, "n");
+        EXPECT_TRUE(DT_ARE_SAME_DATATYPES(fn_iter->as.fun_decl.ret_type->base_type, DT_INT));
 
-        node_AST_t *main_decl = helper_decl->next;
-        ASSERT_NE(main_decl, nullptr);
-        EXPECT_EQ(main_decl->type, AST_FUN_DECL);
-        EXPECT_TRUE(main_decl->as.fun_decl.is_main);
-        EXPECT_STREQ(main_decl->as.fun_decl.name.data, "main");
-        EXPECT_EQ(main_decl->as.fun_decl.first_param, nullptr);
-        ASSERT_NE(main_decl->as.fun_decl.ret_type, nullptr);
-        EXPECT_TRUE(DT_ARE_SAME_DATATYPES(main_decl->as.fun_decl.ret_type->base_type, DT_UNIT));
+        node_AST_t *iter_stmts = fn_iter->as.fun_decl.body->as.block.first_stmt;
+        ASSERT_EQ(count_nodes(iter_stmts), 4u);
+        node_AST_t *while_node = nth_node(iter_stmts, 2);
+        ASSERT_EQ(while_node->type, AST_WHILE);
+        EXPECT_EQ(while_node->as.while_stmt.cond->type, AST_BIN_OP);
+        EXPECT_EQ(while_node->as.while_stmt.cond->as.bin_op.bool_op, BOP_GT);
+        ASSERT_EQ(count_nodes(while_node->as.while_stmt.body->as.block.first_stmt), 2u);
+        expect_ident(nth_node(iter_stmts, 3), "result");
 
-        node_AST_t *block = main_decl->as.fun_decl.body;
-        ASSERT_NE(block, nullptr);
-        EXPECT_EQ(block->type, AST_BLOCK);
+        node_AST_t *fn_rec = nth_node(root->as.program.first_decl, 1);
+        ASSERT_EQ(fn_rec->type, AST_FUN_DECL);
+        node_AST_t *rec_if = fn_rec->as.fun_decl.body->as.block.first_stmt;
+        ASSERT_EQ(rec_if->type, AST_IF);
 
-        // 1. val a: Int = 42
-        node_AST_t *s1 = block->as.block.first_stmt;
-        ASSERT_NE(s1, nullptr);
-        EXPECT_EQ(s1->type, AST_VAR_DECL);
-        EXPECT_EQ(s1->as.var_decl.kind, VAR_KIND_VAL);
-        EXPECT_STREQ(s1->as.var_decl.name.data, "a");
-        ASSERT_NE(s1->as.var_decl.declared_type, nullptr);
-        EXPECT_TRUE(DT_ARE_SAME_DATATYPES(s1->as.var_decl.declared_type->base_type, DT_INT));
-        ASSERT_NE(s1->as.var_decl.init_expr, nullptr);
-        EXPECT_EQ(s1->as.var_decl.init_expr->type, AST_LITERAL);
-        EXPECT_EQ(s1->as.var_decl.init_expr->as.literal.lit.lit_type, LT_INT);
-        EXPECT_EQ(s1->as.var_decl.init_expr->as.literal.lit.integer_val, 42);
+        node_AST_t *then_ret = rec_if->as.if_stmt.then_body->as.block.first_stmt;
+        ASSERT_EQ(then_ret->type, AST_RETURN);
+        expect_int_lit(then_ret->as._return.expression, 1);
 
-        // 2. var b = "hello"
-        node_AST_t *s2 = s1->next;
-        ASSERT_NE(s2, nullptr);
-        EXPECT_EQ(s2->type, AST_VAR_DECL);
-        EXPECT_EQ(s2->as.var_decl.kind, VAR_KIND_VAR);
-        EXPECT_STREQ(s2->as.var_decl.name.data, "b");
-        EXPECT_EQ(s2->as.var_decl.declared_type, nullptr);
-        ASSERT_NE(s2->as.var_decl.init_expr, nullptr);
-        EXPECT_EQ(s2->as.var_decl.init_expr->type, AST_LITERAL);
-        EXPECT_EQ(s2->as.var_decl.init_expr->as.literal.lit.lit_type, LT_STRING);
-        EXPECT_STREQ(s2->as.var_decl.init_expr->as.literal.lit.string_val, "hello");
+        node_AST_t *else_stmts = rec_if->as.if_stmt.else_body->as.block.first_stmt;
+        ASSERT_EQ(count_nodes(else_stmts), 3u);
+        node_AST_t *else_ret = nth_node(else_stmts, 2);
+        ASSERT_EQ(else_ret->type, AST_RETURN);
+        EXPECT_EQ(else_ret->as._return.expression->type, AST_BIN_OP);
+        EXPECT_EQ(else_ret->as._return.expression->as.bin_op.op, OP_MUL);
 
-        // 3. b = "world"
-        node_AST_t *s3 = s2->next;
-        ASSERT_NE(s3, nullptr);
-        EXPECT_EQ(s3->type, AST_ASSIGN);
-        EXPECT_STREQ(s3->as.assign.target_name.data, "b");
-        ASSERT_NE(s3->as.assign.expr, nullptr);
-        EXPECT_EQ(s3->as.assign.expr->type, AST_LITERAL);
-        EXPECT_STREQ(s3->as.assign.expr->as.literal.lit.string_val, "world");
-        EXPECT_EQ(s3->next, nullptr);
+        node_AST_t *fn_main = nth_node(root->as.program.first_decl, 2);
+        ASSERT_EQ(fn_main->type, AST_FUN_DECL);
+        EXPECT_TRUE(fn_main->as.fun_decl.is_main);
+        EXPECT_STREQ(fn_main->as.fun_decl.name.data, "runProgram");
+        ASSERT_EQ(count_nodes(fn_main->as.fun_decl.body->as.block.first_stmt), 3u);
     });
 }
 
-TEST(AstAssemblyTest, OperatorPrecedenceAndBoolThenTree)
+TEST(LargeBaseProgramAstTest, NumberTheoryPrimeAndModularExpLargeProgram)
 {
-    // Sekce 1.2: Řádky uvnitř závorek vč. ')' jsou odsazeny více (8 mezer) než logický řádek (4 mezery)
-    // Priorita dle Sekce 3 a 5.2: || < && < == < < < + < * < unární (!, -)
+    const std::string code =
+        "import ifj26.*\n"
+        "\n"
+        "def mod(a: Int, m: Int): Int =\n"
+        "    val q = a / m\n"
+        "    a - q * m\n"
+        "\n"
+        "def gcd(a: Int, b: Int): Int =\n"
+        "    var x = a; var y = b\n"
+        "    while y != 0 do\n"
+        "        val r = mod(x, y)\n"
+        "        x = y\n"
+        "        y = r\n"
+        "    x\n"
+        "\n"
+        "def powMod(base: Int, exp: Int, m: Int): Int =\n"
+        "    var res = 1\n"
+        "    var b = mod(base, m)\n"
+        "    var e = exp\n"
+        "    while e > 0 do\n"
+        "        val rem = mod(e, 2)\n"
+        "        if rem == 1 then\n"
+        "            val prod = res * b\n"
+        "            res = mod(prod, m)\n"
+        "        else\n"
+        "            ()\n"
+        "        e = e / 2\n"
+        "        val sq = b * b\n"
+        "        b = mod(sq, m)\n"
+        "    res\n"
+        "\n"
+        "def isPrime(n: Int): Int =\n"
+        "    if n <= 1 then\n"
+        "        return 0\n"
+        "    else\n"
+        "        ()\n"
+        "    var d = 2\n"
+        "    while d * d <= n do\n"
+        "        val r = mod(n, d)\n"
+        "        if r == 0 then\n"
+        "            return 0\n"
+        "        else\n"
+        "            d = d + 1\n"
+        "    1\n"
+        "\n"
+        "def printBanner(): Unit =\n"
+        "    print(\"=== NUMBER THEORY REPORT ===\\n\")\n"
+        "    return\n"
+        "\n"
+        "@main def main(): Unit =\n"
+        "    printBanner()\n"
+        "    val limit = readInt()\n"
+        "    var cur = 2\n"
+        "    var primeCount = 0\n"
+        "    while cur <= limit do\n"
+        "        val p = isPrime(cur)\n"
+        "        if p == 1 then\n"
+        "            primeCount = primeCount + 1\n"
+        "            val g = gcd(cur, 100)\n"
+        "            val pm = powMod(cur, 5, 97)\n"
+        "            val line = toStr(cur) + \": gcd=\" + toStr(g) + \", pm=\" + toStr(pm) + \"\\n\"\n"
+        "            print(line)\n"
+        "        else\n"
+        "            ()\n"
+        "        cur = cur + 1\n"
+        "    print(\"Total primes: \")\n"
+        "    print(toStr(primeCount))\n";
+
+    parse_and_inspect_ast(code, [](node_AST_t *root) {
+        ASSERT_NE(root, nullptr);
+        EXPECT_EQ(root->type, AST_PROGRAM);
+        ASSERT_EQ(count_nodes(root->as.program.first_decl), 6u);
+
+        node_AST_t *fn_mod    = nth_node(root->as.program.first_decl, 0);
+        node_AST_t *fn_gcd    = nth_node(root->as.program.first_decl, 1);
+        node_AST_t *fn_pow    = nth_node(root->as.program.first_decl, 2);
+        node_AST_t *fn_prime  = nth_node(root->as.program.first_decl, 3);
+        node_AST_t *fn_banner = nth_node(root->as.program.first_decl, 4);
+        node_AST_t *fn_main   = nth_node(root->as.program.first_decl, 5);
+
+        EXPECT_EQ(count_nodes(fn_mod->as.fun_decl.first_param), 2u);
+        EXPECT_EQ(count_nodes(fn_gcd->as.fun_decl.first_param), 2u);
+        EXPECT_EQ(count_nodes(fn_pow->as.fun_decl.first_param), 3u);
+        EXPECT_EQ(count_nodes(fn_prime->as.fun_decl.first_param), 1u);
+        EXPECT_EQ(count_nodes(fn_banner->as.fun_decl.first_param), 0u);
+        EXPECT_TRUE(fn_main->as.fun_decl.is_main);
+
+        node_AST_t *gcd_stmts = fn_gcd->as.fun_decl.body->as.block.first_stmt;
+        ASSERT_EQ(count_nodes(gcd_stmts), 4u);
+        EXPECT_EQ(nth_node(gcd_stmts, 2)->type, AST_WHILE);
+
+        node_AST_t *prime_stmts = fn_prime->as.fun_decl.body->as.block.first_stmt;
+        ASSERT_EQ(count_nodes(prime_stmts), 4u);
+        node_AST_t *prime_while = nth_node(prime_stmts, 2);
+        ASSERT_EQ(prime_while->type, AST_WHILE);
+        node_AST_t *inner_if = nth_node(prime_while->as.while_stmt.body->as.block.first_stmt, 1);
+        ASSERT_EQ(inner_if->type, AST_IF);
+        ASSERT_EQ(inner_if->as.if_stmt.then_body->as.block.first_stmt->type, AST_RETURN);
+
+        node_AST_t *banner_stmts = fn_banner->as.fun_decl.body->as.block.first_stmt;
+        ASSERT_EQ(count_nodes(banner_stmts), 2u);
+        node_AST_t *bare_ret = nth_node(banner_stmts, 1);
+        ASSERT_EQ(bare_ret->type, AST_RETURN);
+        EXPECT_EQ(bare_ret->as._return.expression, nullptr);
+    });
+}
+
+TEST(LargeBaseProgramAstTest, StringCipherNewtonSqrtAndRecursiveTokenizerAfterMain)
+{
+    const std::string code =
+        "import ifj26.*\n"
+        "\n"
+        "def absDouble(x: Double): Double =\n"
+        "    var res: Double = x\n"
+        "    if x < 0.0d then\n"
+        "        res = 0.0 - x\n"
+        "    else\n"
+        "        ()\n"
+        "    res\n"
+        "\n"
+        "def sqrtNewton(num: Double): Double =\n"
+        "    if num <= 0.0 then\n"
+        "        return 0.0\n"
+        "    else\n"
+        "        ()\n"
+        "    var guess: Double = num * .5\n"
+        "    val eps: Double = 1e-6\n"
+        "    var diff: Double = 1_000_000.0\n"
+        "    while diff > eps do\n"
+        "        val nextGuess = 0.5d * (guess + num / guess)\n"
+        "        val rawDiff = nextGuess - guess\n"
+        "        diff = absDouble(rawDiff); guess = nextGuess\n"
+        "    guess\n"
+        "\n"
+        "def shiftString(input: String, shift: Int): String =\n"
+        "    val len: Int = strLength(input)\n"
+        "    var idx: Int = 0; var out: String = \"\"\n"
+        "    while idx < len do\n"
+        "        val code = ord(input, idx)\n"
+        "        if code >= 65 then\n"
+        "            if code <= 90 then\n"
+        "                val shifted = code + shift\n"
+        "                val ch = chr(shifted)\n"
+        "                out = out + ch\n"
+        "            else\n"
+        "                val ch = substr(input, idx, idx + 1)\n"
+        "                out = out + ch\n"
+        "        else\n"
+        "            val ch = substr(input, idx, idx + 1)\n"
+        "            out = out + ch\n"
+        "        idx = idx + 1\n"
+        "    out\n"
+        "\n"
+        "@main def main(): Unit =\n"
+        "    val banner: String = \"\"\"=== IFJ26 Cipher & Math ===\n"
+        "Line 2 with \"quotes\" and \\n literal\"\"\"\n"
+        "    print(banner)\n"
+        "    val line = readLine()\n"
+        "    val encrypted = shiftString(line, 3)\n"
+        "    print(encrypted)\n"
+        "    val d = readDouble()\n"
+        "    val root = sqrtNewton(d)\n"
+        "    val rootInt = toInt(root) + parseTail(line, 0)\n"
+        "    val rootStr = toStr(rootInt)\n"
+        "    print(rootStr)\n"
+        "\n"
+        "def parseTail(s: String, idx: Int): Int =\n"
+        "    val len = strLength(s)\n"
+        "    if idx >= len then return 0 else return parseTail(s, idx + 1)\n";
+
+    parse_and_inspect_ast(code, [](node_AST_t *root) {
+        ASSERT_NE(root, nullptr);
+        ASSERT_EQ(count_nodes(root->as.program.first_decl), 5u);
+
+        node_AST_t *fn_abs = nth_node(root->as.program.first_decl, 0);
+        node_AST_t *abs_if = nth_node(fn_abs->as.fun_decl.body->as.block.first_stmt, 1);
+        expect_unit_lit(abs_if->as.if_stmt.else_body->as.block.first_stmt);
+
+        node_AST_t *fn_sqrt    = nth_node(root->as.program.first_decl, 1);
+        node_AST_t *sqrt_stmts = fn_sqrt->as.fun_decl.body->as.block.first_stmt;
+        ASSERT_EQ(count_nodes(sqrt_stmts), 6u);
+        expect_double_lit(nth_node(sqrt_stmts, 2)->as.var_decl.init_expr, 1e-6);
+        expect_double_lit(nth_node(sqrt_stmts, 3)->as.var_decl.init_expr, 1000000.0);
+
+        node_AST_t *while_stmts = nth_node(sqrt_stmts, 4)->as.while_stmt.body->as.block.first_stmt;
+        ASSERT_EQ(count_nodes(while_stmts), 4u);
+        EXPECT_EQ(nth_node(while_stmts, 2)->type, AST_ASSIGN);
+        EXPECT_EQ(nth_node(while_stmts, 3)->type, AST_ASSIGN);
+
+        node_AST_t *fn_main    = nth_node(root->as.program.first_decl, 3);
+        EXPECT_TRUE(fn_main->as.fun_decl.is_main);
+        node_AST_t *main_stmts = fn_main->as.fun_decl.body->as.block.first_stmt;
+        ASSERT_EQ(count_nodes(main_stmts), 10u);
+        expect_string_lit(nth_node(main_stmts, 0)->as.var_decl.init_expr,
+                          "=== IFJ26 Cipher & Math ===\nLine 2 with \"quotes\" and \\n literal");
+
+        node_AST_t *fn_tail = nth_node(root->as.program.first_decl, 4);
+        EXPECT_STREQ(fn_tail->as.fun_decl.name.data, "parseTail");
+        EXPECT_FALSE(fn_tail->as.fun_decl.is_main);
+    });
+}
+
+// ============================================================================
+// SECTION 3: DEEP PSA PRECEDENCE, ASSOCIATIVITY & NESTED EXPRESSIONS
+// ============================================================================
+
+TEST(DeepExpressionAndPsaAstTest, FullSevenLevelOperatorPrecedencePyramid)
+{
     const std::string code =
         "import ifj26.*\n"
         "@main def main(): Unit =\n"
-        "    val res = !a || b && c == d + e * (\n"
-        "        -f\n"
-        "        )\n";
+        "    val res = !p || q && r != s + t * -u <= v - w / +z\n";
 
     parse_and_inspect_ast(code, [](node_AST_t *root) {
-        node_AST_t *main_decl = root->as.program.first_decl;
-        node_AST_t *stmt      = main_decl->as.fun_decl.body->as.block.first_stmt;
-        ASSERT_NE(stmt, nullptr);
-        node_AST_t *expr = stmt->as.var_decl.init_expr;
+        node_AST_t *expr = root->as.program.first_decl->as.fun_decl.body->as.block.first_stmt->as.var_decl.init_expr;
 
-        // Vrchol: (!a) || (b && (c == (d + (e * (-f)))))
-        ASSERT_NE(expr, nullptr);
-        EXPECT_EQ(expr->type, AST_BIN_OP);
-        EXPECT_EQ(expr->as.bin_op.op_type, TT_BOOL_OPERATOR);
+        // (!p) || (q && (r != ((s + (t * (-u))) <= (v - (w / (+z))))))
+        ASSERT_EQ(expr->type, AST_BIN_OP);
         EXPECT_EQ(expr->as.bin_op.bool_op, BOP_OR);
 
-        // Levý podstrom ||: !a
-        node_AST_t *not_a = expr->as.bin_op.left;
-        ASSERT_NE(not_a, nullptr);
-        EXPECT_EQ(not_a->type, AST_UNARY_OP);
-        EXPECT_EQ(not_a->as.unary_op.op_type, TT_BOOL_OPERATOR);
-        EXPECT_EQ(not_a->as.unary_op.bool_op, BOP_NOT);
-        EXPECT_EQ(not_a->as.unary_op.operand->type, AST_IDENTIFIER);
-        EXPECT_STREQ(not_a->as.unary_op.operand->as.ident.name.data, "a");
+        ASSERT_EQ(expr->as.bin_op.left->type, AST_UNARY_OP);
+        EXPECT_EQ(expr->as.bin_op.left->as.unary_op.bool_op, BOP_NOT);
+        expect_ident(expr->as.bin_op.left->as.unary_op.operand, "p");
 
-        // Pravý podstrom ||: b && (...)
-        node_AST_t *and_node = expr->as.bin_op.right;
-        ASSERT_NE(and_node, nullptr);
-        EXPECT_EQ(and_node->type, AST_BIN_OP);
-        EXPECT_EQ(and_node->as.bin_op.bool_op, BOP_AND);
-        EXPECT_STREQ(and_node->as.bin_op.left->as.ident.name.data, "b");
+        node_AST_t *and_n = expr->as.bin_op.right;
+        EXPECT_EQ(and_n->as.bin_op.bool_op, BOP_AND);
+        expect_ident(and_n->as.bin_op.left, "q");
 
-        // Pravý podstrom &&: c == (...)
-        node_AST_t *eq_node = and_node->as.bin_op.right;
-        ASSERT_NE(eq_node, nullptr);
-        EXPECT_EQ(eq_node->type, AST_BIN_OP);
-        EXPECT_EQ(eq_node->as.bin_op.bool_op, BOP_EQ);
-        EXPECT_STREQ(eq_node->as.bin_op.left->as.ident.name.data, "c");
+        node_AST_t *neq_n = and_n->as.bin_op.right;
+        EXPECT_EQ(neq_n->as.bin_op.bool_op, BOP_NE);
+        expect_ident(neq_n->as.bin_op.left, "r");
 
-        // Pravý podstrom ==: d + (e * (-f))
-        node_AST_t *plus_node = eq_node->as.bin_op.right;
-        ASSERT_NE(plus_node, nullptr);
-        EXPECT_EQ(plus_node->type, AST_BIN_OP);
-        EXPECT_EQ(plus_node->as.bin_op.op_type, TT_OPERATOR);
-        EXPECT_EQ(plus_node->as.bin_op.op, OP_PLUS);
-        EXPECT_STREQ(plus_node->as.bin_op.left->as.ident.name.data, "d");
+        node_AST_t *lte_n = neq_n->as.bin_op.right;
+        EXPECT_EQ(lte_n->as.bin_op.bool_op, BOP_LTE);
 
-        // Pravý podstrom +: e * (-f)
-        node_AST_t *mul_node = plus_node->as.bin_op.right;
-        ASSERT_NE(mul_node, nullptr);
-        EXPECT_EQ(mul_node->type, AST_BIN_OP);
-        EXPECT_EQ(mul_node->as.bin_op.op, OP_MUL);
-        EXPECT_STREQ(mul_node->as.bin_op.left->as.ident.name.data, "e");
+        node_AST_t *lhs_add = lte_n->as.bin_op.left;
+        EXPECT_EQ(lhs_add->as.bin_op.op, OP_PLUS);
+        expect_ident(lhs_add->as.bin_op.left, "s");
+        node_AST_t *lhs_mul = lhs_add->as.bin_op.right;
+        EXPECT_EQ(lhs_mul->as.bin_op.op, OP_MUL);
+        expect_ident(lhs_mul->as.bin_op.left, "t");
+        ASSERT_EQ(lhs_mul->as.bin_op.right->type, AST_UNARY_OP);
+        EXPECT_EQ(lhs_mul->as.bin_op.right->as.unary_op.op, OP_UNARY_MINUS);
+        expect_ident(lhs_mul->as.bin_op.right->as.unary_op.operand, "u");
 
-        // Pravý podstrom *: -f
-        node_AST_t *neg_f = mul_node->as.bin_op.right;
-        ASSERT_NE(neg_f, nullptr);
-        EXPECT_EQ(neg_f->type, AST_UNARY_OP);
-        EXPECT_EQ(neg_f->as.unary_op.op_type, TT_OPERATOR);
-        EXPECT_EQ(neg_f->as.unary_op.op, OP_UNARY_MINUS);
-        EXPECT_STREQ(neg_f->as.unary_op.operand->as.ident.name.data, "f");
+        node_AST_t *rhs_sub = lte_n->as.bin_op.right;
+        EXPECT_EQ(rhs_sub->as.bin_op.op, OP_MINUS);
+        expect_ident(rhs_sub->as.bin_op.left, "v");
+        node_AST_t *rhs_div = rhs_sub->as.bin_op.right;
+        EXPECT_EQ(rhs_div->as.bin_op.op, OP_DIV);
+        expect_ident(rhs_div->as.bin_op.left, "w");
+        ASSERT_EQ(rhs_div->as.bin_op.right->type, AST_UNARY_OP);
+        EXPECT_EQ(rhs_div->as.bin_op.right->as.unary_op.op, OP_UNARY_PLUS);
+        expect_ident(rhs_div->as.bin_op.right->as.unary_op.operand, "z");
     });
 }
 
-TEST(AstAssemblyTest, FunExpAndControlIfExpressions)
+TEST(DeepExpressionAndPsaAstTest, StrictLeftAssociativityChains)
 {
     const std::string code =
         "import ifj26.*\n"
-        "def max(a: Int, b: Int) = if a > b then a else b\n"
         "@main def main(): Unit =\n"
-        "    val x = max(if true then 10 else 20, 15)\n";
+        "    val addChain = a - b + c - d\n"
+        "    val mulChain = a * b / c * d\n"
+        "    val orChain  = b1 || b2 || b3\n";
 
     parse_and_inspect_ast(code, [](node_AST_t *root) {
-        // 1. Funkce 'max' s vynechaným návratovým typem (Sekce 2.3) a jednořádkovým if tělem (CONTROL)
-        node_AST_t *max_fn = root->as.program.first_decl;
-        ASSERT_NE(max_fn, nullptr);
-        EXPECT_EQ(max_fn->type, AST_FUN_DECL);
-        EXPECT_FALSE(max_fn->as.fun_decl.is_main);
-        EXPECT_STREQ(max_fn->as.fun_decl.name.data, "max");
-        EXPECT_EQ(max_fn->as.fun_decl.ret_type, nullptr);
+        node_AST_t *stmts = root->as.program.first_decl->as.fun_decl.body->as.block.first_stmt;
 
-        // Parametry a, b
-        node_AST_t *p1 = max_fn->as.fun_decl.first_param;
-        ASSERT_NE(p1, nullptr);
-        EXPECT_STREQ(p1->as.param.name.data, "a");
-        node_AST_t *p2 = p1->next;
-        ASSERT_NE(p2, nullptr);
-        EXPECT_STREQ(p2->as.param.name.data, "b");
-        EXPECT_EQ(p2->next, nullptr);
+        // (((a - b) + c) - d)
+        node_AST_t *n3 = nth_node(stmts, 0)->as.var_decl.init_expr;
+        EXPECT_EQ(n3->as.bin_op.op, OP_MINUS);
+        expect_ident(n3->as.bin_op.right, "d");
+        node_AST_t *n2 = n3->as.bin_op.left;
+        EXPECT_EQ(n2->as.bin_op.op, OP_PLUS);
+        expect_ident(n2->as.bin_op.right, "c");
+        node_AST_t *n1 = n2->as.bin_op.left;
+        EXPECT_EQ(n1->as.bin_op.op, OP_MINUS);
+        expect_ident(n1->as.bin_op.left, "a");
+        expect_ident(n1->as.bin_op.right, "b");
 
-        // Tělo max: AST_IF
-        node_AST_t *if_stmt = max_fn->as.fun_decl.body->as.block.first_stmt;
-        ASSERT_NE(if_stmt, nullptr);
-        EXPECT_EQ(if_stmt->type, AST_IF);
-        ASSERT_NE(if_stmt->as.if_stmt.then_body, nullptr);
-        ASSERT_NE(if_stmt->as.if_stmt.else_body, nullptr);
+        // (((a * b) / c) * d)
+        node_AST_t *m3 = nth_node(stmts, 1)->as.var_decl.init_expr;
+        EXPECT_EQ(m3->as.bin_op.op, OP_MUL);
+        expect_ident(m3->as.bin_op.right, "d");
+        node_AST_t *m2 = m3->as.bin_op.left;
+        EXPECT_EQ(m2->as.bin_op.op, OP_DIV);
+        expect_ident(m2->as.bin_op.right, "c");
+        node_AST_t *m1 = m2->as.bin_op.left;
+        EXPECT_EQ(m1->as.bin_op.op, OP_MUL);
+        expect_ident(m1->as.bin_op.left, "a");
+        expect_ident(m1->as.bin_op.right, "b");
 
-        // 2. Main: max(if true then 10 else 20, 15) (FUNEXP + CONTROL)
-        node_AST_t *main_fn   = max_fn->next;
-        ASSERT_NE(main_fn, nullptr);
-        node_AST_t *val_x     = main_fn->as.fun_decl.body->as.block.first_stmt;
-        node_AST_t *call_node = val_x->as.var_decl.init_expr;
-        ASSERT_NE(call_node, nullptr);
-        EXPECT_EQ(call_node->type, AST_FUNC_CALL);
-        EXPECT_STREQ(call_node->as.func_call.func_name.data, "max");
-
-        node_AST_t *arg1 = call_node->as.func_call.first_arg;
-        ASSERT_NE(arg1, nullptr);
-        EXPECT_EQ(arg1->type, AST_IF);
-        EXPECT_TRUE(arg1->as.if_stmt.is_expression);
-
-        node_AST_t *arg2 = arg1->next;
-        ASSERT_NE(arg2, nullptr);
-        EXPECT_EQ(arg2->type, AST_LITERAL);
-        EXPECT_EQ(arg2->as.literal.lit.integer_val, 15);
+        // ((b1 || b2) || b3)
+        node_AST_t *o2 = nth_node(stmts, 2)->as.var_decl.init_expr;
+        EXPECT_EQ(o2->as.bin_op.bool_op, BOP_OR);
+        expect_ident(o2->as.bin_op.right, "b3");
+        node_AST_t *o1 = o2->as.bin_op.left;
+        EXPECT_EQ(o1->as.bin_op.bool_op, BOP_OR);
+        expect_ident(o1->as.bin_op.left, "b1");
+        expect_ident(o1->as.bin_op.right, "b2");
     });
 }
 
-TEST(AstAssemblyTest, ControlForLoopsToByAndUntilWithGuards)
+TEST(DeepExpressionAndPsaAstTest, NestedFunExpAndIfExpressionsInArithmetic)
 {
-    // Sekce 5.3: Testuje víceřádkový 'for ... to ... by' se strážemi i jednořádkový 'for ... until' (bez 'by')
     const std::string code =
         "import ifj26.*\n"
         "@main def main(): Unit =\n"
+        "    val v = 10 + (if flag then f(g(1 + 2, h()), 3) else g(4, 5)) * 2\n";
+
+    parse_and_inspect_ast(code, [](node_AST_t *root) {
+        node_AST_t *v_expr = root->as.program.first_decl->as.fun_decl.body->as.block.first_stmt->as.var_decl.init_expr;
+        ASSERT_EQ(v_expr->type, AST_BIN_OP);
+        EXPECT_EQ(v_expr->as.bin_op.op, OP_PLUS);
+        expect_int_lit(v_expr->as.bin_op.left, 10);
+
+        node_AST_t *mul_n = v_expr->as.bin_op.right;
+        EXPECT_EQ(mul_n->as.bin_op.op, OP_MUL);
+        expect_int_lit(mul_n->as.bin_op.right, 2);
+
+        node_AST_t *if_n = mul_n->as.bin_op.left;
+        ASSERT_EQ(if_n->type, AST_IF);
+        EXPECT_TRUE(if_n->as.if_stmt.is_expression);
+
+        node_AST_t *call_f = if_n->as.if_stmt.then_body->as.block.first_stmt;
+        ASSERT_EQ(call_f->type, AST_FUNC_CALL);
+        EXPECT_STREQ(call_f->as.func_call.func_name.data, "f");
+        ASSERT_EQ(count_nodes(call_f->as.func_call.first_arg), 2u);
+
+        node_AST_t *call_g = call_f->as.func_call.first_arg;
+        ASSERT_EQ(call_g->type, AST_FUNC_CALL);
+        EXPECT_STREQ(call_g->as.func_call.func_name.data, "g");
+        EXPECT_EQ(call_g->as.func_call.first_arg->type, AST_BIN_OP);
+        EXPECT_EQ(call_g->as.func_call.first_arg->next->type, AST_FUNC_CALL);
+    });
+}
+
+// ============================================================================
+// SECTION 4: DEEP AST TESTS FOR ALL 7 EXTENSIONS & INTERACTIONS
+// ============================================================================
+
+TEST(ComplexAstExtensionsTest, BoolThenControlNestedForAndIfExpressions)
+{
+    const std::string code =
+        "import ifj26.*\n"
+        "@main def main(): Unit =\n"
+        "    if flag then\n"
+        "        print(\"short\")\n"
+        "    val nested = if a then if b then 1 else 2 else 3\n"
         "    for\n"
-        "        i <- 0 to 10 by 2\n"
-        "        if i > 0\n"
-        "        if i < 8\n"
+        "        row <- start + 1 to limit * 2 by step - 1\n"
+        "        if row > 0 && row != 5\n"
+        "        if !(row == 9)\n"
         "    do\n"
-        "        val x = i\n"
-        "    for j <- 0 until 5 if j != 2 do val y = j\n";
+        "        for col <- 0 until row + 1 if col < 10 do\n"
+        "            sum = sum + row * col\n";
 
     parse_and_inspect_ast(code, [](node_AST_t *root) {
-        node_AST_t *main_fn  = root->as.program.first_decl;
-        node_AST_t *for_node = main_fn->as.fun_decl.body->as.block.first_stmt;
-        ASSERT_NE(for_node, nullptr);
-        EXPECT_EQ(for_node->type, AST_FOR);
-        EXPECT_STREQ(for_node->as.for_stmt.iter_name.data, "i");
-        EXPECT_EQ(for_node->as.for_stmt.range_kind, FOR_RANGE_TO);
+        node_AST_t *stmts = root->as.program.first_decl->as.fun_decl.body->as.block.first_stmt;
+        ASSERT_EQ(count_nodes(stmts), 3u);
 
-        ASSERT_NE(for_node->as.for_stmt.start_expr, nullptr);
-        EXPECT_EQ(for_node->as.for_stmt.start_expr->as.literal.lit.integer_val, 0);
-        ASSERT_NE(for_node->as.for_stmt.end_expr, nullptr);
-        EXPECT_EQ(for_node->as.for_stmt.end_expr->as.literal.lit.integer_val, 10);
-        ASSERT_NE(for_node->as.for_stmt.step_expr, nullptr);
-        EXPECT_EQ(for_node->as.for_stmt.step_expr->as.literal.lit.integer_val, 2);
+        node_AST_t *short_if = nth_node(stmts, 0);
+        ASSERT_EQ(short_if->type, AST_IF);
+        EXPECT_EQ(short_if->as.if_stmt.else_body, nullptr);
 
-        // Stráže: i > 0 a i < 8
-        node_AST_t *g1 = for_node->as.for_stmt.first_guard;
-        ASSERT_NE(g1, nullptr);
-        EXPECT_EQ(g1->type, AST_BIN_OP);
-        EXPECT_EQ(g1->as.bin_op.bool_op, BOP_GT);
-        node_AST_t *g2 = g1->next;
-        ASSERT_NE(g2, nullptr);
-        EXPECT_EQ(g2->type, AST_BIN_OP);
-        EXPECT_EQ(g2->as.bin_op.bool_op, BOP_LT);
-        EXPECT_EQ(g2->next, nullptr);
+        node_AST_t *nested = nth_node(stmts, 1)->as.var_decl.init_expr;
+        ASSERT_EQ(nested->type, AST_IF);
+        EXPECT_TRUE(nested->as.if_stmt.is_expression);
+        expect_int_lit(nested->as.if_stmt.else_body->as.block.first_stmt, 3);
+        node_AST_t *inner = nested->as.if_stmt.then_body->as.block.first_stmt;
+        ASSERT_EQ(inner->type, AST_IF);
+        expect_int_lit(inner->as.if_stmt.then_body->as.block.first_stmt, 1);
+        expect_int_lit(inner->as.if_stmt.else_body->as.block.first_stmt, 2);
 
-        // Druhý cyklus: for j <- 0 until 5 if j != 2 do val y = j
-        node_AST_t *for_until = for_node->next;
-        ASSERT_NE(for_until, nullptr);
-        EXPECT_EQ(for_until->type, AST_FOR);
-        EXPECT_STREQ(for_until->as.for_stmt.iter_name.data, "j");
-        EXPECT_EQ(for_until->as.for_stmt.range_kind, FOR_RANGE_UNTIL);
-        EXPECT_EQ(for_until->as.for_stmt.step_expr, nullptr);
-        ASSERT_NE(for_until->as.for_stmt.first_guard, nullptr);
-        EXPECT_EQ(for_until->as.for_stmt.first_guard->as.bin_op.bool_op, BOP_NE);
+        node_AST_t *outer_for = nth_node(stmts, 2);
+        ASSERT_EQ(outer_for->type, AST_FOR);
+        EXPECT_EQ(outer_for->as.for_stmt.range_kind, FOR_RANGE_TO);
+        EXPECT_NE(outer_for->as.for_stmt.step_expr, nullptr);
+        ASSERT_EQ(count_nodes(outer_for->as.for_stmt.first_guard), 2u);
+
+        node_AST_t *inner_for = outer_for->as.for_stmt.body->as.block.first_stmt;
+        ASSERT_EQ(inner_for->type, AST_FOR);
+        EXPECT_EQ(inner_for->as.for_stmt.range_kind, FOR_RANGE_UNTIL);
+        EXPECT_EQ(inner_for->as.for_stmt.step_expr, nullptr);
+        ASSERT_EQ(count_nodes(inner_for->as.for_stmt.first_guard), 1u);
     });
 }
 
-TEST(AstAssemblyTest, ValMemAndExtKwChainedCalls)
+TEST(ComplexAstExtensionsTest, ValMemAndExtKwSevenStepChaining)
 {
-    // Sekce 5.4 (VALMEM: .floor, .toInt, .toString, .length) + Sekce 5.9 (EXTKW: .slice(0, 3))
     const std::string code =
         "import ifj26.*\n"
-        "extension (s: String)\n"
-        "    def slice(from: Int, to: Int): String = substr(s, from, to)\n"
         "@main def main(): Unit =\n"
-        "    val res = (a + b).floor.toInt.toString.slice(0, 3).length\n";
+        "    val x = (d + 1.5).floor.toInt.twice.clamp(0, 100).reset().toString.length\n";
 
     parse_and_inspect_ast(code, [](node_AST_t *root) {
-        node_AST_t *ext_decl = root->as.program.first_decl;
-        ASSERT_NE(ext_decl, nullptr);
-        EXPECT_EQ(ext_decl->type, AST_EXTENSION);
+        node_AST_t *m_len = root->as.program.first_decl->as.fun_decl.body->as.block.first_stmt->as.var_decl.init_expr;
 
-        node_AST_t *main_fn = ext_decl->next;
-        ASSERT_NE(main_fn, nullptr);
-        node_AST_t *stmt  = main_fn->as.fun_decl.body->as.block.first_stmt;
-        node_AST_t *m_len = stmt->as.var_decl.init_expr;
-
-        // 1. .length (VALMEM, has_parens = false)
-        ASSERT_NE(m_len, nullptr);
-        EXPECT_EQ(m_len->type, AST_MEMBER_ACCESS);
+        ASSERT_EQ(m_len->type, AST_MEMBER_ACCESS);
         EXPECT_STREQ(m_len->as.member_access.member_name.data, "length");
         EXPECT_FALSE(m_len->as.member_access.has_parens);
-        EXPECT_EQ(m_len->as.member_access.first_arg, nullptr);
 
-        // 2. .slice(0, 3) (EXTKW, has_parens = true, 2 argumenty)
-        node_AST_t *m_slice = m_len->as.member_access.target;
-        ASSERT_NE(m_slice, nullptr);
-        EXPECT_EQ(m_slice->type, AST_MEMBER_ACCESS);
-        EXPECT_STREQ(m_slice->as.member_access.member_name.data, "slice");
-        EXPECT_TRUE(m_slice->as.member_access.has_parens);
-        ASSERT_NE(m_slice->as.member_access.first_arg, nullptr);
-        EXPECT_EQ(m_slice->as.member_access.first_arg->as.literal.lit.integer_val, 0);
-        ASSERT_NE(m_slice->as.member_access.first_arg->next, nullptr);
-        EXPECT_EQ(m_slice->as.member_access.first_arg->next->as.literal.lit.integer_val, 3);
-
-        // 3. .toString (VALMEM, has_parens = false)
-        node_AST_t *m_str = m_slice->as.member_access.target;
-        ASSERT_NE(m_str, nullptr);
-        EXPECT_EQ(m_str->type, AST_MEMBER_ACCESS);
+        node_AST_t *m_str = m_len->as.member_access.target;
         EXPECT_STREQ(m_str->as.member_access.member_name.data, "toString");
         EXPECT_FALSE(m_str->as.member_access.has_parens);
 
-        // 4. .toInt (VALMEM, has_parens = false)
-        node_AST_t *m_int = m_str->as.member_access.target;
-        ASSERT_NE(m_int, nullptr);
-        EXPECT_EQ(m_int->type, AST_MEMBER_ACCESS);
+        node_AST_t *m_reset = m_str->as.member_access.target;
+        EXPECT_STREQ(m_reset->as.member_access.member_name.data, "reset");
+        EXPECT_TRUE(m_reset->as.member_access.has_parens);
+        EXPECT_EQ(m_reset->as.member_access.first_arg, nullptr);
+
+        node_AST_t *m_clamp = m_reset->as.member_access.target;
+        EXPECT_STREQ(m_clamp->as.member_access.member_name.data, "clamp");
+        EXPECT_TRUE(m_clamp->as.member_access.has_parens);
+        ASSERT_EQ(count_nodes(m_clamp->as.member_access.first_arg), 2u);
+
+        node_AST_t *m_twice = m_clamp->as.member_access.target;
+        EXPECT_STREQ(m_twice->as.member_access.member_name.data, "twice");
+        EXPECT_FALSE(m_twice->as.member_access.has_parens);
+
+        node_AST_t *m_int = m_twice->as.member_access.target;
         EXPECT_STREQ(m_int->as.member_access.member_name.data, "toInt");
         EXPECT_FALSE(m_int->as.member_access.has_parens);
 
-        // 5. .floor (VALMEM, has_parens = false)
         node_AST_t *m_floor = m_int->as.member_access.target;
-        ASSERT_NE(m_floor, nullptr);
-        EXPECT_EQ(m_floor->type, AST_MEMBER_ACCESS);
         EXPECT_STREQ(m_floor->as.member_access.member_name.data, "floor");
         EXPECT_FALSE(m_floor->as.member_access.has_parens);
 
-        // 6. Základ: (a + b)
-        node_AST_t *base_add = m_floor->as.member_access.target;
-        ASSERT_NE(base_add, nullptr);
-        EXPECT_EQ(base_add->type, AST_BIN_OP);
-        EXPECT_EQ(base_add->as.bin_op.op, OP_PLUS);
+        ASSERT_EQ(m_floor->as.member_access.target->type, AST_BIN_OP);
     });
 }
 
-TEST(AstAssemblyTest, AlgebDtTypeAliasCaseClassAndMatch)
+TEST(ComplexAstExtensionsTest, AlgebDtNestedMatchAndAllPatternForms)
 {
-    // Sekce 5.5 (ALGEBDT): case class, type alias sjednocení a match se všemi 4 druhy vzorů a strážemi
     const std::string code =
         "import ifj26.*\n"
-        "case class Vec2(x: Int, y: Int)\n"
-        "type NumberOrVec = Int | Double | Vec2\n"
+        "case class Leaf()\n"
+        "case class Node(id: Int, tag: String)\n"
+        "type Tree = Leaf | Node | Int\n"
         "@main def main(): Unit =\n"
-        "    item match\n"
-        "        case 0 => 100\n"
-        "        case n: Int if n > 0 => n + 1\n"
-        "        case Vec2(vx, vy) if vx == vy => vx\n"
-        "        case _ => 0\n";
+        "    val out = (x + 1) match\n"
+        "        case 0 => \"zero\"\n"
+        "        case n: Node if n.id > 0 if n.tag.length > 0 => n.tag\n"
+        "        case Node(id, tag) => tag match\n"
+        "            case \"root\" => \"R\"\n"
+        "            case _ => \"L\"\n"
+        "        case Leaf() => \"leaf\"\n"
+        "        case _ => \"fallback\"\n";
 
     parse_and_inspect_ast(code, [](node_AST_t *root) {
-        // 1. case class Vec2(x: Int, y: Int)
-        node_AST_t *cc = root->as.program.first_decl;
-        ASSERT_NE(cc, nullptr);
-        EXPECT_EQ(cc->type, AST_CASE_CLASS);
-        EXPECT_STREQ(cc->as.case_class.name.data, "Vec2");
-        ASSERT_NE(cc->as.case_class.first_field, nullptr);
-        EXPECT_STREQ(cc->as.case_class.first_field->as.param.name.data, "x");
-        ASSERT_NE(cc->as.case_class.first_field->next, nullptr);
-        EXPECT_STREQ(cc->as.case_class.first_field->next->as.param.name.data, "y");
+        node_AST_t *main_fn  = nth_node(root->as.program.first_decl, 3);
+        node_AST_t *val_stmt = main_fn->as.fun_decl.body->as.block.first_stmt;
+        node_AST_t *outer_m  = val_stmt->as.var_decl.init_expr;
 
-        // 2. type NumberOrVec = Int | Double | Vec2
-        node_AST_t *ta = cc->next;
-        ASSERT_NE(ta, nullptr);
-        EXPECT_EQ(ta->type, AST_TYPE_ALIAS);
-        EXPECT_STREQ(ta->as.type_alias.alias_name.data, "NumberOrVec");
-        semantic_datatype_t *tt = ta->as.type_alias.target_type;
-        ASSERT_NE(tt, nullptr);
-        EXPECT_TRUE(DT_CONTAINS_DATATYPE(tt->base_type, DT_INT));
-        EXPECT_TRUE(DT_CONTAINS_DATATYPE(tt->base_type, DT_DOUBLE));
-        EXPECT_EQ(tt->class_types_count, 1u);
-        EXPECT_STREQ(class_ids_vector_get_data(&tt->class_types.class_ids, 0), "Vec2");
+        ASSERT_EQ(outer_m->type, AST_MATCH);
+        ASSERT_EQ(outer_m->as.match_stmt.tested_expr->type, AST_BIN_OP);
+        ASSERT_EQ(count_nodes(outer_m->as.match_stmt.first_case), 5u);
 
-        // 3. @main match výraz
-        node_AST_t *main_fn    = ta->next;
-        ASSERT_NE(main_fn, nullptr);
-        node_AST_t *match_node = main_fn->as.fun_decl.body->as.block.first_stmt;
-        ASSERT_NE(match_node, nullptr);
-        EXPECT_EQ(match_node->type, AST_MATCH);
-        EXPECT_STREQ(match_node->as.match_stmt.tested_expr->as.ident.name.data, "item");
+        node_AST_t *b1 = nth_node(outer_m->as.match_stmt.first_case, 1);
+        EXPECT_EQ(b1->as.case_branch.pat_kind, CASE_PAT_TYPED_VAR);
+        EXPECT_STREQ(b1->as.case_branch.ident_name.data, "n");
+        ASSERT_EQ(b1->as.case_branch.pat_type->class_types_count, 1u);
+        EXPECT_STREQ(class_ids_vector_get_data(&b1->as.case_branch.pat_type->class_types.class_ids, 0), "Node");
+        ASSERT_EQ(count_nodes(b1->as.case_branch.first_guard), 2u);
 
-        // Větev 1: case 0 => 100 (literál)
-        node_AST_t *c1 = match_node->as.match_stmt.first_case;
-        ASSERT_NE(c1, nullptr);
-        EXPECT_EQ(c1->as.case_branch.pat_kind, CASE_PAT_LITERAL);
-        EXPECT_EQ(c1->as.case_branch.pat_node->as.literal.lit.integer_val, 0);
-
-        // Větev 2: case n: Int if n > 0 => n + 1 (typový vzor se stráží)
-        node_AST_t *c2 = c1->next;
-        ASSERT_NE(c2, nullptr);
-        EXPECT_EQ(c2->as.case_branch.pat_kind, CASE_PAT_TYPED_VAR);
-        EXPECT_STREQ(c2->as.case_branch.ident_name.data, "n");
-        EXPECT_TRUE(DT_ARE_SAME_DATATYPES(c2->as.case_branch.pat_type->base_type, DT_INT));
-        ASSERT_NE(c2->as.case_branch.first_guard, nullptr);
-        EXPECT_EQ(c2->as.case_branch.first_guard->type, AST_BIN_OP);
-
-        // Větev 3: case Vec2(vx, vy) if vx == vy => vx (konstruktor datové třídy se stráží)
-        node_AST_t *c3 = c2->next;
-        ASSERT_NE(c3, nullptr);
-        EXPECT_EQ(c3->as.case_branch.pat_kind, CASE_PAT_CONSTRUCT);
-        EXPECT_STREQ(c3->as.case_branch.ident_name.data, "Vec2");
-        node_AST_t *d1 = c3->as.case_branch.first_destruct_id;
-        ASSERT_NE(d1, nullptr);
-        EXPECT_STREQ(d1->as.ident.name.data, "vx");
-        ASSERT_NE(d1->next, nullptr);
-        EXPECT_STREQ(d1->next->as.ident.name.data, "vy");
-        ASSERT_NE(c3->as.case_branch.first_guard, nullptr);
-
-        // Větev 4: case _ => 0 (zástupný vzor _)
-        node_AST_t *c4 = c3->next;
-        ASSERT_NE(c4, nullptr);
-        EXPECT_EQ(c4->as.case_branch.pat_kind, CASE_PAT_WILDCARD);
-        EXPECT_EQ(c4->next, nullptr);
+        node_AST_t *b2 = nth_node(outer_m->as.match_stmt.first_case, 2);
+        EXPECT_EQ(b2->as.case_branch.pat_kind, CASE_PAT_CONSTRUCT);
+        ASSERT_EQ(count_nodes(b2->as.case_branch.first_destruct_id), 2u);
+        node_AST_t *inner_m = b2->as.case_branch.body_expr;
+        ASSERT_EQ(inner_m->type, AST_MATCH);
+        expect_ident(inner_m->as.match_stmt.tested_expr, "tag");
+        ASSERT_EQ(count_nodes(inner_m->as.match_stmt.first_case), 2u);
     });
 }
 
-TEST(AstAssemblyTest, InterpolatedStringPartsAndNestedExpressions)
+TEST(ComplexAstExtensionsTest, InterpolatedStringsBoundaryAndNestedExpressions)
 {
-    // Sekce 5.6 (INTERPOLATEDS): s"..." s $id, ${výraz} a $$
     const std::string code =
         "import ifj26.*\n"
         "@main def main(): Unit =\n"
-        "    val msg = s\"Hello $name, sum is ${a + b} for $$0!\"\n";
+        "    val empty = s\"\"\n"
+        "    val onlyId = s\"$username\"\n"
+        "    val dollars = s\"$$$$=${if ok then obj.valStr else \"no\"}\"\n";
 
     parse_and_inspect_ast(code, [](node_AST_t *root) {
-        node_AST_t *main_fn = root->as.program.first_decl;
-        node_AST_t *stmt    = main_fn->as.fun_decl.body->as.block.first_stmt;
-        node_AST_t *ips     = stmt->as.var_decl.init_expr;
+        node_AST_t *stmts = root->as.program.first_decl->as.fun_decl.body->as.block.first_stmt;
 
-        ASSERT_NE(ips, nullptr);
-        EXPECT_EQ(ips->type, AST_IPS_STRING);
+        node_AST_t *ips_empty = nth_node(stmts, 0)->as.var_decl.init_expr;
+        ASSERT_EQ(ips_empty->type, AST_IPS_STRING);
+        ASSERT_EQ(count_nodes(ips_empty->as.ips_string.first_part), 1u);
+        EXPECT_STREQ(ips_empty->as.ips_string.first_part->as.ips_text.text, "");
 
-        node_AST_t *p1 = ips->as.ips_string.first_part;
-        ASSERT_NE(p1, nullptr);
-        EXPECT_EQ(p1->type, AST_IPS_TEXT_PART);
-        EXPECT_STREQ(p1->as.ips_text.text, "Hello ");
+        node_AST_t *ips_id = nth_node(stmts, 1)->as.var_decl.init_expr;
+        ASSERT_EQ(ips_id->type, AST_IPS_STRING);
+        ASSERT_EQ(count_nodes(ips_id->as.ips_string.first_part), 3u);
+        expect_ident(nth_node(ips_id->as.ips_string.first_part, 1), "username");
 
-        node_AST_t *p2 = p1->next;
-        ASSERT_NE(p2, nullptr);
-        EXPECT_EQ(p2->type, AST_IDENTIFIER);
-        EXPECT_STREQ(p2->as.ident.name.data, "name");
-
-        node_AST_t *p3 = p2->next;
-        ASSERT_NE(p3, nullptr);
-        EXPECT_EQ(p3->type, AST_IPS_TEXT_PART);
-        EXPECT_STREQ(p3->as.ips_text.text, ", sum is ");
-
-        node_AST_t *p4 = p3->next;
-        ASSERT_NE(p4, nullptr);
-        EXPECT_EQ(p4->type, AST_BIN_OP);
-        EXPECT_EQ(p4->as.bin_op.op, OP_PLUS);
-
-        node_AST_t *p5 = p4->next;
-        ASSERT_NE(p5, nullptr);
-        EXPECT_EQ(p5->type, AST_IPS_TEXT_PART);
-        EXPECT_STREQ(p5->as.ips_text.text, " for $0!");
-        EXPECT_EQ(p5->next, nullptr);
+        node_AST_t *ips_dol = nth_node(stmts, 2)->as.var_decl.init_expr;
+        ASSERT_EQ(ips_dol->type, AST_IPS_STRING);
+        ASSERT_EQ(count_nodes(ips_dol->as.ips_string.first_part), 3u);
+        EXPECT_STREQ(nth_node(ips_dol->as.ips_string.first_part, 0)->as.ips_text.text, "$$=");
+        EXPECT_EQ(nth_node(ips_dol->as.ips_string.first_part, 1)->type, AST_IF);
+        EXPECT_STREQ(nth_node(ips_dol->as.ips_string.first_part, 2)->as.ips_text.text, "");
     });
 }
 
-TEST(AstAssemblyTest, ExtKwIndentedAndSingleLineSemicolonExtensions)
+TEST(ComplexAstExtensionsTest, FullAstInterpreterIntegratingAllSevenExtensions)
 {
-    // Sekce 5.9 (EXTKW): rozlišení bezparametrické metody (bez závorek) a metody s ()
     const std::string code =
         "import ifj26.*\n"
-        "extension (x: Int)\n"
-        "    def twice: Int = x * 2\n"
-        "    def plus(other: Int): Int = x + other\n"
-        "extension (s: String) def first: String = s; def echo(): String = s\n"
-        "@main def main(): Unit = ()\n";
+        "\n"
+        "case class Lit(value: Int)\n"
+        "case class BinAdd(lhs: Int, rhs: Int)\n"
+        "case class BinMul(lhs: Int, rhs: Int)\n"
+        "type AstNode = Lit | BinAdd | BinMul | Int\n"
+        "\n"
+        "extension (n: Int)\n"
+        "    def absVal: Int = if n < 0 then 0 - n else n\n"
+        "    def inRange(lo: Int, hi: Int): Boolean = n >= lo && n <= hi\n"
+        "\n"
+        "def evalNode(node: AstNode) =\n"
+        "    node match\n"
+        "        case x: Int => x\n"
+        "        case Lit(v) => v\n"
+        "        case BinAdd(l, r) if l.inRange(-1000, 1000) => l + r\n"
+        "        case BinMul(l, r) => l * r\n"
+        "        case _ => 0\n"
+        "\n"
+        "def formatEval(node: AstNode, index: Int): String =\n"
+        "    val res = evalNode(node)\n"
+        "    val prefix = s\"[$index]\"\n"
+        "    s\"\"\"$prefix result = ${res.absVal.toString} (len=${res.toString.length})\"\"\"\n"
+        "\n"
+        "@main def runInterpreter(): Unit =\n"
+        "    var checksum = 0\n"
+        "    for\n"
+        "        step <- 1 to 12 by 2\n"
+        "        if step.inRange(1, 10) && !(step == 5)\n"
+        "    do\n"
+        "        val expr: AstNode = if step < 4 then Lit(step * 10) else if step < 8 then BinAdd(step, 3) else BinMul(step, 2)\n"
+        "        val report = formatEval(expr, step)\n"
+        "        print(report + \"\\n\")\n"
+        "        checksum = checksum + report.length\n"
+        "    print(s\"Final checksum: $checksum\\n\")\n"
+        "\n"
+        "extension (s: String) def banner(): String = s\"*** $s ***\"; def twiceLen: Int = s.length * 2\n";
 
     parse_and_inspect_ast(code, [](node_AST_t *root) {
-        node_AST_t *ext1 = root->as.program.first_decl;
-        ASSERT_NE(ext1, nullptr);
-        EXPECT_EQ(ext1->type, AST_EXTENSION);
-        EXPECT_STREQ(ext1->as.extension.recv_name.data, "x");
-        EXPECT_TRUE(DT_ARE_SAME_DATATYPES(ext1->as.extension.recv_type->base_type, DT_INT));
+        ASSERT_NE(root, nullptr);
+        // 3 case classes + 1 type alias + 2 extensions + 2 functions + 1 @main = 9 declarations
+        ASSERT_EQ(count_nodes(root->as.program.first_decl), 9u);
 
-        node_AST_t *m1 = ext1->as.extension.first_method;
-        ASSERT_NE(m1, nullptr);
-        EXPECT_EQ(m1->type, AST_FUN_DECL);
-        EXPECT_STREQ(m1->as.fun_decl.name.data, "twice");
-        EXPECT_FALSE(m1->as.fun_decl.has_param_parens);
+        node_AST_t *fn_eval = nth_node(root->as.program.first_decl, 5);
+        EXPECT_STREQ(fn_eval->as.fun_decl.name.data, "evalNode");
+        EXPECT_EQ(fn_eval->as.fun_decl.ret_type, nullptr);
 
-        node_AST_t *m2 = m1->next;
-        ASSERT_NE(m2, nullptr);
-        EXPECT_EQ(m2->type, AST_FUN_DECL);
-        EXPECT_STREQ(m2->as.fun_decl.name.data, "plus");
-        EXPECT_TRUE(m2->as.fun_decl.has_param_parens);
-        ASSERT_NE(m2->as.fun_decl.first_param, nullptr);
-        EXPECT_STREQ(m2->as.fun_decl.first_param->as.param.name.data, "other");
+        node_AST_t *fn_main = nth_node(root->as.program.first_decl, 7);
+        EXPECT_TRUE(fn_main->as.fun_decl.is_main);
+        ASSERT_EQ(count_nodes(fn_main->as.fun_decl.body->as.block.first_stmt), 3u);
 
-        node_AST_t *ext2 = ext1->next;
-        ASSERT_NE(ext2, nullptr);
-        EXPECT_EQ(ext2->type, AST_EXTENSION);
-        EXPECT_STREQ(ext2->as.extension.recv_name.data, "s");
-        EXPECT_TRUE(DT_ARE_SAME_DATATYPES(ext2->as.extension.recv_type->base_type, DT_STRING));
+        node_AST_t *ext_str = nth_node(root->as.program.first_decl, 8);
+        ASSERT_EQ(ext_str->type, AST_EXTENSION);
+        ASSERT_EQ(count_nodes(ext_str->as.extension.first_method), 2u);
+    });
+}
 
-        node_AST_t *sm1 = ext2->as.extension.first_method;
-        ASSERT_NE(sm1, nullptr);
-        EXPECT_STREQ(sm1->as.fun_decl.name.data, "first");
-        EXPECT_FALSE(sm1->as.fun_decl.has_param_parens);
+// ============================================================================
+// SECTION 5: COMPREHENSIVE ERROR REPORTING TESTS (CODES 1, 2, 3, 4, 5, 6, 10)
+// ============================================================================
 
-        node_AST_t *sm2 = sm1->next;
-        ASSERT_NE(sm2, nullptr);
-        EXPECT_STREQ(sm2->as.fun_decl.name.data, "echo");
-        EXPECT_TRUE(sm2->as.fun_decl.has_param_parens);
-        EXPECT_EQ(sm2->as.fun_decl.first_param, nullptr);
+TEST(ErrorAndFalsePositiveTest, LexicalErrorsIndentationTabsAndComments)
+{
+    EXPECT_LEXICAL_ERR("import ifj26.*\n@main def main(): Unit =\n\tval x = 1\n");
+
+    EXPECT_LEXICAL_ERR(
+        "import ifj26.*\n@main def main(): Unit =\n    if true then\n        val x = 1\n      val y = 2\n");
+
+    EXPECT_LEXICAL_ERR("import ifj26.*\n@main def main(): Unit =\n    val x = (1 +\n    2)\n");
+
+    EXPECT_LEXICAL_ERR("import ifj26.*\n@main def main(): Unit =\n    /* multi\n       line */ val x = 1\n");
+
+    EXPECT_LEXICAL_ERR("import ifj26.*\n/* outer /* inner */ @main def main(): Unit = ()\n");
+
+    EXPECT_LEXICAL_ERR("import ifj26.*\n@main def main(): Unit =\n    val s = s\"$123\"\n");
+}
+
+TEST(ErrorAndFalsePositiveTest, SyntaxErrorsAcrossBaseAndExtensions)
+{
+    EXPECT_SYNTAX_ERR("@main def main(): Unit = ()\n");
+    EXPECT_SYNTAX_ERR("import ifj26.*\nimport ifj26.*\n@main def main(): Unit = ()\n");
+    EXPECT_SYNTAX_ERR("import ifj26.*\nval x = 1\n@main def main(): Unit = ()\n");
+    EXPECT_SYNTAX_ERR("import ifj26.*\n@main def main(): Unit =\n    val x = 5 +\n    3\n");
+    EXPECT_SYNTAX_ERR("import ifj26.*\n@main def main(): Unit =\n    val x = 5\n    * 3\n");
+    EXPECT_SYNTAX_ERR("import ifj26.*\n@main def main(): Unit =\n    val x = (1 + 2; 3)\n");
+    EXPECT_SYNTAX_ERR("import ifj26.*\ndef foo(a: Int, ): Int = a\n@main def main(): Unit = ()\n");
+    EXPECT_SYNTAX_ERR("import ifj26.*\n@main def main(): Unit =\n    val x = if true then 1\n");
+    EXPECT_SYNTAX_ERR("import ifj26.*\n@main def main(): Unit =\n    for i <- 1 until 10 by 2 do print(i)\n");
+    EXPECT_SYNTAX_ERR("import ifj26.*\n@main def main(): Unit =\n    val x = a.\n        toString\n");
+    EXPECT_SYNTAX_ERR("import ifj26.*\n@main def main(): Unit =\n    x match\n        val y = 1\n");
+    EXPECT_SYNTAX_ERR("import ifj26.*\n@main def main(): Unit =\n    val x = (y match\n        case _ => 1)\n");
+    EXPECT_SYNTAX_ERR("import ifj26.*\n@main def main(): Unit =\n    val x = y\n    match\n        case _ => 1\n");
+    EXPECT_SYNTAX_ERR("import ifj26.*\n@main def main(): Unit =\n    val s = s\"bad ${} expr\"\n");
+    EXPECT_SYNTAX_ERR("import ifj26.*\nextension (a: Int, b: Int)\n    def f: Int = a + b\n@main def main(): Unit = ()\n");
+}
+
+TEST(ErrorAndFalsePositiveTest, MainAndExhaustiveMatchSpecificErrorCodes)
+{
+    EXPECT_COMPILER_ERR("import ifj26.*\ndef foo(): Unit = ()\n", SEMANTIC_ERROR_UNDEFINED_USAGE);
+    EXPECT_COMPILER_ERR(
+        "import ifj26.*\n@main def m1(): Unit = ()\n@main def m2(): Unit = ()\n",
+        SEMANTIC_ERROR_INVALID_REDEFINITION);
+    EXPECT_COMPILER_ERR("import ifj26.*\n@main def main(x: Int): Unit = ()\n", SEMANTIC_ERROR_INVALID_PARAMETERS);
+    EXPECT_COMPILER_ERR("import ifj26.*\n@main def main(): Int = 0\n", SEMANTIC_ERROR_INVALID_DATATYPE);
+    EXPECT_COMPILER_ERR(
+        "import ifj26.*\n@main def main(): Unit =\n    x match\n        case 1 => 10\n        case 2 => 20\n",
+        SEMANTIC_ERROR_OTHER);
+}
+
+// ============================================================================
+// SECTION 6: DEEP AST & MEMORY DEALLOCATION STRESS TEST
+// ============================================================================
+
+TEST(MemoryCleanupStressTest, DeeplyNestedExpressionsAndBlocksFreeCleanly)
+{
+    const std::string code =
+        "import ifj26.*\n"
+        "type DeepUnion = CustomA | CustomB | CustomC | Int | Double | String | Boolean\n"
+        "@main def main(): Unit =\n"
+        "    val deepExpr = ((((((((((1 + 2) * 3) - 4) / 5) + 6) * 7) - 8) / 9) + 10) * (11 - 12))\n"
+        "    if deepExpr > 0 then\n"
+        "        while deepExpr > 10 do\n"
+        "            for i <- 1 to 5 if i > 1 if i < 5 do\n"
+        "                val u: DeepUnion = i\n"
+        "                print(s\"$u:${(i + 1).toString}\")\n"
+        "    else\n"
+        "        ()\n";
+
+    parse_and_inspect_ast(code, [](node_AST_t *root) {
+        ASSERT_NE(root, nullptr);
+        EXPECT_EQ(root->type, AST_PROGRAM);
+        ASSERT_EQ(count_nodes(root->as.program.first_decl), 2u);
+        node_AST_t *ta = nth_node(root->as.program.first_decl, 0);
+        ASSERT_EQ(ta->type, AST_TYPE_ALIAS);
+        EXPECT_EQ(ta->as.type_alias.target_type->class_types_count, 3u);
     });
 }
