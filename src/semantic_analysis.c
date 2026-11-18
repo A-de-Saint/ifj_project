@@ -18,6 +18,9 @@
 
 unsigned scope_number = 0;
 
+// global pointer to the function that is now being resolved
+node_AST_t *resolving_func = NULL;
+
 static inline bool add_scope_id(dynamic_buffer_t *identifier, scope_stack_t *stack)
 {
     // +2 for '&' and '\0', UINT_LIMIT_STRLEN for 1 uint
@@ -69,6 +72,8 @@ static inline unsigned scope_stack_pop(scope_stack_t *scope_stack)
 }
 
 /* ------------------------------------------------------------------ */
+
+//! TODO type alias datatypes should be "inlined" into semantic_datatype
 
 bool are_same_types(semantic_datatype_t *type_1, semantic_datatype_t *type_2)
 {
@@ -402,7 +407,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
     // fun call
     case AST_FUNC_CALL:
 
-        //! TODO
         // if the function datatype is unresolved, "reserve the stack"
         // if I'm not mistaken, it can be done by pushing an extra 0 (global stack)
         // then, the stack for the next function will be built on top of the current stack
@@ -415,6 +419,8 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             // TODO error - undefined function
             return false;
         }
+
+        //! TODO check if this is function call or class construct
 
         // check if all parameters match
         node_AST_t *fun_param  = func_st->fun_node->as.fun_decl.first_param;
@@ -441,6 +447,14 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
 
             // clear res_dt for next iterations
             semantic_datatype_clear(res_dt);
+
+            fun_param  = fun_param->next;
+            param_expr = param_expr->next;
+        }
+        if (param_expr != NULL) // expected parameters ended, but expressions continue
+        {
+            // TODO error - unmatching parameter count
+            return false;
         }
 
         // if return value known, use that
@@ -457,12 +471,17 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             return true;
         }
 
+        //"reserve" the stack
+        scope_stack_push(stack, 0);
+
         // if return value unknown, resolve the function first
         if (!resolve_function(func_st, symtable, stack, res_dt))
         {
             // TODO maybe
             return false;
         }
+
+        scope_stack_pop(stack);
 
         return true;
 
@@ -517,7 +536,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         return true;
 
     case AST_IDENTIFIER:
-        //!!TODO
 
         // find in symtable
         // this function also checks previous scopes
@@ -826,6 +844,14 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                 return false;
             }
 
+            // datatype storing covered cases
+            semantic_datatype_t *covered_dt = ast_type_create();
+            if (covered_dt == NULL)
+            {
+                // TODO internal error
+                return false;
+            }
+
             // now, all match cases must be a subset of tested_expr
             node_AST_t *match_case = curr_node->as.match_stmt.first_case;
             while (match_case != NULL)
@@ -852,42 +878,237 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                         return false;
                     }
 
+                    // don't add to covered_dt, since one value rarely matches the entire set of values (except for
+                    // boolean, of course)
+
                     semantic_datatype_clear(tmp_dt); // clear for next usage
+
+                    // prep for the body
+                    scope_number++;
+                    scope_stack_push(stack, scope_number);
 
                     break;
 
                 //"case x: Int"
                 case CASE_PAT_TYPED_VAR:
                     // pat_type must be a subset of tested_dt
-                    if (!datatype_is_subset(tested_dt, match_case->as.case_branch.pat_kind))
+                    if (!datatype_is_subset(tested_dt, match_case->as.case_branch.pat_type))
                     {
                         // TODO unmatchable value err
                         return false;
                     }
 
-                    //! TODO add ident name with scope to symtable
+                    // add to covered cases
+                    if (!datatypes_combine(covered_dt, match_case->as.case_branch.pat_type))
+                    {
+                        // TODO internal error
+                        return false;
+                    }
+
+                    // prep for the body
+                    scope_number++;
+                    scope_stack_push(stack, scope_number);
+
+                    // append scope id
+                    if (!add_scope_id(&match_case->as.case_branch.ident_name, stack))
+                    {
+                        // TODO internal error
+                        return false;
+                    }
+
+                    // add named val to symtable
+                    symtable_element_t *val_el =
+                        symtable_lookup_add(symtable, match_case->as.case_branch.ident_name.data);
+                    if (val_el == NULL)
+                    {
+                        // TODO internal error
+                        return false;
+                    }
+                    assert(val_el->type == STE_UNKNOWN); // TODO debug
+                    val_el->type     = STE_VAL;
+                    val_el->datatype = match_case->as.case_branch.pat_type;
 
                     break;
 
                 case CASE_PAT_CONSTRUCT:
                     //!!TODO f*ck algebdt // ISSUE - not sure where to store the datatype
+
+                    // basically just check if the class identifier is valid and if the parameter count matches
+                    symtable_element_t *class_el = symtable_find(*symtable, match_case->as.case_branch.ident_name.data);
+                    if (class_el == NULL)
+                    {
+                        // TODO undefined class err
+                        return false;
+                    }
+                    // must be a subset
+                    if (!datatype_is_subset(tested_dt, class_el->datatype))
+                    {
+                        // TODO err - invalid case (class not a parameter)
+                        return false;
+                    }
+
+                    // add to covered cases
+                    if (!datatypes_combine(covered_dt, class_el->datatype))
+                    {
+                        // TODO internal err
+                        return false;
+                    }
+
+                    // check if the parameters count matches and add them to the next scope
+                    scope_number++;
+                    scope_stack_push(stack, scope_number);
+                    datatype_vector_t *dt_vec = &class_el->datatype->class_types.class_types[0].base_types;
+                    node_AST_t *par           = match_case->as.case_branch.first_destruct_id;
+                    for (size_t i = 0; i < dt_vec->count; i++)
+                    {
+                        if (par == NULL)
+                        {
+                            // TODO error - not enough parameters for case class
+                            return false;
+                        }
+
+                        // append scope id
+                        if (!add_scope_id(&par->as.ident.name, stack))
+                        {
+                            // TODO internal error
+                            return false;
+                        }
+
+                        //! TODO also add datatype to the parameter
+                        par->semantic_type = ast_type_create();
+                        if (par->semantic_type == NULL)
+                        {
+                            // TODO internal error
+                            return false;
+                        }
+                        par->semantic_type->base_type = datatype_vector_get_data(dt_vec, i);
+
+                        // add to symtable
+                        symtable_element_t *par_el = symtable_lookup_add(symtable, par->as.ident.name.data);
+                        if (par_el == NULL)
+                        {
+                            // TODO internal error
+                            return false;
+                        }
+                        if (par_el->type != STE_UNKNOWN) // not the first one
+                        {
+                            // TODO two parameters of the same name err
+                            return false;
+                        }
+                        par_el->type = STE_VAL;
+
+                        // assign datatype
+                        par_el->datatype = par->semantic_type;
+
+                        par = par->next;
+                    }
+
+                    // I hope that's all
+
+                    break;
+
+                // the "default case"
+                case CASE_PAT_WILDCARD:
+                    // all cases automatically covered
+                    if (!datatypes_combine(covered_dt, tested_dt))
+                    {
+                        // TODO internal error
+                        return false;
+                    }
+
+                    // prep for the body
+                    scope_number++;
+                    scope_stack_push(stack, scope_number);
                 }
+
+                // resolve guards (all must be Bool)
+                node_AST_t *guard = curr_node->as.case_branch.first_guard;
+                while (guard != NULL)
+                {
+                    if (!resolve_expression(guard, symtable, stack, tmp_dt))
+                    {
+                        // TODO maybe
+                        return false;
+                    }
+                    // the condition datatype must be strictly bool
+                    if (tmp_dt->class_types_count > 0 || !DT_ARE_SAME_DATATYPES(tmp_dt->base_type, DT_BOOL))
+                    {
+                        // TODO condition must be bool err
+                        return false;
+                    }
+                    semantic_datatype_clear(tmp_dt); // clear for next checks
+
+                    guard = guard->next;
+                }
+
+                // resolve the body after '=>'
+                if (!resolve_block(match_case->as.case_branch.body_expr, symtable, stack, tmp_dt))
+                {
+                    // TODO maybe
+                    return false;
+                }
+
+                // combine with ret_dt - it's a part of the final datatype
+                if (!datatypes_combine(ret_dt, tmp_dt))
+                {
+                    // TODO internal error
+                    return false;
+                }
+
+                // FINALLY, clear tmp_dt for next iterations
+                semantic_datatype_clear(tmp_dt);
 
                 match_case = match_case->next;
             }
 
-            //! TODO all match cases MUST be a subset of tested_expr
+            // now, the resulting datatype should be inside ret_dt
+
+            // check if all datatypes are covered
+            if (!are_same_types(tested_dt, covered_dt))
+            {
+                // TODO err - not all cases covered
+                return false;
+            }
+
+            // free everything allocated
+            ast_type_free(tested_dt);
+            ast_type_free(covered_dt);
+
             break;
 
-        //! TODO case return (functions only)
+        case AST_RETURN:
+            // all returns must be a subset of the function's return type
+
+            assert(resolving_func != NULL); // shouldn't happen after syntax //TODO debug
+
+            // if just return, the type is unit
+            if (curr_node->as._return.expression == NULL)
+            {
+                ret_dt->base_type = DT_UNIT;
+            }
+            else if (!resolve_expression(curr_node->as._return.expression, symtable, stack, ret_dt))
+            {
+                // TODO maybe
+                return false;
+            }
+
+            // the return datatype is in ret_dt - it also needs to be combined with the function's return type
+            if (!datatypes_combine(resolving_func->as.fun_decl.ret_type, ret_dt))
+            {
+                // TODO internal error
+                return false;
+            }
 
         // something else - must be an expression
         default:
-            //! TODO
+            //!! TODO
         }
 
         curr_node = curr_node->next;
     }
+
+    // FINALLY, all passed
+    return true;
 }
 
 bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, scope_stack_t *stack,
@@ -908,6 +1129,13 @@ bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, sc
     scope_stack_push(&stack, scope_number);
 
     node_AST_t *fun_node = ste_function->fun_node;
+    resolving_func       = fun_node;
+
+    // if type declared, it is already in TS, so clear it and the fill with the function's returns
+    if (fun_node->as.fun_decl.ret_type != NULL)
+    {
+        semantic_datatype_clear(fun_node->as.fun_decl.ret_type);
+    }
 
     // resolve parameters - add them to symtable as local vals
     node_AST_t *param = fun_node->as.fun_decl.first_param;
@@ -932,85 +1160,8 @@ bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, sc
 
     // resolve function body
     node_AST_t *body_command = fun_node->as.fun_decl.body->as.block.first_stmt;
-    while (body_command != NULL)
-    {
-        switch (body_command->type)
-        {
-        // var/val declaration and assignment
-        case AST_VAR_DECL:
-            // add to symtable
-            if (!add_scope_id(&body_command->as.var_decl.name, stack))
-            {
-                // TODO internal error
-                return NULL;
-            }
-            symtable_element_t *var_elem = symtable_lookup_add(symtable, body_command->as.var_decl.name.data);
 
-            // if previously declared...
-            if (var_elem->type != STE_UNKNOWN)
-            {
-                // TODO err - redefinition
-                return NULL;
-            }
-
-            // assign declared datype
-            if (body_command->as.var_decl.declared_type != NULL)
-            {
-                var_elem->datatype = body_command->as.var_decl.declared_type;
-            }
-
-            // determine type (val/var)
-            if (body_command->as.var_decl.kind == VAR_KIND_VAL)
-                var_elem->type = STE_VAL;
-            else
-                var_elem->type = STE_VAR;
-
-            //! TODO eval expression
-
-            break;
-
-        // assignment
-        case AST_ASSIGN:
-            symtable_element_t *var = find_id_in_symtable(&body_command->as.assign.target_name, *symtable, stack);
-
-            if (var == NULL)
-            {
-                // TODO err - undefined variable
-                return NULL;
-            }
-
-            if (var->type != STE_VAR)
-            {
-                // TODO unmatching type for assignment or val editation
-                return NULL;
-            }
-
-            //! TODO eval expression
-
-            break;
-
-        // if (expression or not)
-        case AST_IF:
-            //! TODO
-            break;
-
-        // while
-        case AST_WHILE:
-            //! TODO
-            break;
-
-        // case class match (I HATE ALGEBDT
-        case AST_MATCH:
-            //! TODO
-            break;
-
-        //! TODO case return
-
-        // something else - must be an expression
-        default:
-            //! TODO
-        }
-    }
+    //! TODO resolve body
 
     scope_stack_pop(&stack);
 }
