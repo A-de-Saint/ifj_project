@@ -29,6 +29,7 @@ semantic_datatype_t *ast_type_create()
     semantic_datatype_t *new_datatype = malloc(sizeof(semantic_datatype_t));
     if (new_datatype == NULL)
         return NULL;
+    new_datatype->has_been_semantized     = false;
     new_datatype->class_types_count       = 0;
     new_datatype->base_type               = DT_EMPTY;
     new_datatype->class_types.class_types = NULL;
@@ -228,6 +229,11 @@ void ast_node_free(node_AST_t *node)
         ast_node_free(node->as.member_access.first_arg);
         break;
 
+    case AST_CLASS_CONSTRUCT:
+        dynamic_buffer_free(&node->as.class_construct.class_name);
+        ast_node_free(node->as.class_construct.first_arg);
+        break;
+
     case AST_LITERAL:
         if (node->as.literal.lit.lit_type == LT_STRING)
         {
@@ -268,18 +274,35 @@ node_AST_t *ast_node_create(ast_node_type_t type)
 
 void ast_type_free(semantic_datatype_t *type)
 {
-    // TODO check if this is still true (this is only after-semantic free, can NOT be used during syntactic analysis)
+    if (type == NULL)
+        return;
+
     if (type->class_types_count > 0)
     {
-        vector_free(&type->class_types.class_types->base_types);
-        if (type->class_types.class_types != NULL)
+        // semantic free
+        if (type->has_been_semantized)
         {
-            for (unsigned i = 0; i < type->class_types_count; i++)
+            if (type->class_types.class_types != NULL)
             {
-                vector_free(&type->class_types.class_types[i].base_types);
+                for (unsigned i = 0; i < type->class_types_count; i++)
+                {
+                    vector_free(&type->class_types.class_types[i].base_types);
+                }
             }
         }
+
+        // syntactic free
+        else
+        {
+            for (size_t i = 0; i < type->class_types.class_ids.count; i++)
+            {
+                free(((char *)(type->class_types.class_ids.data))[i]);
+            }
+            vector_free(&type->class_types.class_ids);
+        }
     }
+
+    free(type);
 }
 
 node_AST_t *ast_create_literal_node(literal_t lit)
