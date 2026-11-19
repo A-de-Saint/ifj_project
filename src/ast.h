@@ -368,8 +368,8 @@ struct node_AST {
 
         // AST_CLASS_ACCESS - class object access, such as 'point.x', where 'case class Point(x: Int, y: Int)'
         struct {
-            dynamic_buffer_t class_identifier; // id of the class object (in 'val pnt: Point', it would be 'pnt')
-            unsigned data_index;               // the index of the data (in 'Point(x, y)' -> 'pnt.y' -> 1)
+            node_AST_t *expr; // expression before the access ('pnt' in 'pnt.x', 'Point(10, 20)' in 'Point(10, 20).y')
+            unsigned data_index; // the index of the data (in 'Point(x, y)' -> 'pnt.y' -> 1)
             // datatype is in this->semantic_type (for code gen)
         } class_access;
 
