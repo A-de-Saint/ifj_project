@@ -13,43 +13,6 @@
 #include <assert.h>
 #include <string.h>
 
-bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *stack, semantic_datatype_t *ret_dt);
-
-/// The length of UINT32_MAX if written as a string
-#define UINT_LIMIT_STRLEN 10
-
-unsigned scope_number = 0;
-
-// global pointer to the function that is now being resolved
-node_AST_t *resolving_func = NULL;
-
-static inline bool add_scope_id(dynamic_buffer_t *identifier, scope_stack_t *stack)
-{
-    // +2 for '&' and '\0', UINT_LIMIT_STRLEN for 1 uint
-    char scope_id[UINT_LIMIT_STRLEN + 2];
-    snprintf(scope_id, sizeof(scope_id) / sizeof(scope_id[0]), "&%u",
-             *((unsigned *)(vector_get_data(stack, stack->count - 1))));
-    return dynamic_buffer_concat(identifier, scope_id);
-}
-
-static inline void change_scope_id(dynamic_buffer_t *identifier, unsigned changed_scope)
-{
-    // index that holds the info about where the change should be written
-    //  -2 because there *must* be at least one char after '&'
-    size_t change_idx = identifier->size - 2;
-    while (true)
-    {
-        if (identifier->data[change_idx] == '&')
-        {
-            change_idx++;
-            break;
-        }
-        change_idx--;
-    }
-    int write_len    = snprintf(&identifier->data[change_idx], UINT_LIMIT_STRLEN, "%u", changed_scope);
-    identifier->size = change_idx + write_len; // size update
-}
-
 /* -----------------------PSEUDO SCOPE STACK------------------------- */
 
 #define SCOPE_STACK_START_CAPACITY 16
@@ -79,6 +42,57 @@ static inline void scope_stack_free(scope_stack_t *scope_stack)
 }
 
 /* ------------------------------------------------------------------ */
+
+bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *stack, semantic_datatype_t *ret_dt);
+bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, scope_stack_t *stack,
+                      semantic_datatype_t *ret_val);
+bool convert_extension(node_AST_t *ext_node);
+bool convert_all_types(node_AST_t *ast_head, symtable_t symtab);
+bool convert_type_rec(node_AST_t *node, symtable_t symtab);
+
+/// The length of UINT32_MAX if written as a string
+#define UINT_LIMIT_STRLEN 10
+
+unsigned scope_number = 0;
+
+// global pointer to the function that is now being resolved
+node_AST_t *resolving_func = NULL;
+
+char *strdup(char *str)
+{
+    char *new_str = malloc(strlen(str) + 1);
+    if (new_str == NULL)
+        return NULL;
+    strcpy(new_str, str);
+    return new_str;
+}
+
+static inline bool add_scope_id(dynamic_buffer_t *identifier, scope_stack_t *stack)
+{
+    // +2 for '&' and '\0', UINT_LIMIT_STRLEN for 1 uint
+    char scope_id[UINT_LIMIT_STRLEN + 2];
+    snprintf(scope_id, sizeof(scope_id) / sizeof(scope_id[0]), "&%u",
+             *((unsigned *)(vector_get_data(stack, stack->count - 1))));
+    return dynamic_buffer_concat(identifier, scope_id);
+}
+
+static inline void change_scope_id(dynamic_buffer_t *identifier, unsigned changed_scope)
+{
+    // index that holds the info about where the change should be written
+    //  -2 because there *must* be at least one char after '&'
+    size_t change_idx = identifier->size - 2;
+    while (true)
+    {
+        if (identifier->data[change_idx] == '&')
+        {
+            change_idx++;
+            break;
+        }
+        change_idx--;
+    }
+    int write_len    = snprintf(&identifier->data[change_idx], UINT_LIMIT_STRLEN, "%u", changed_scope);
+    identifier->size = change_idx + write_len; // size update
+}
 
 /* -----------------------DATATYPE HANDLING-------------------------- */
 
@@ -135,7 +149,7 @@ semantic_datatype_t *semantic_datatype_duplicate(semantic_datatype_t *type)
         // copy data and count
         memcpy(new_dt->class_types.class_types[i].base_types.data, type->class_types.class_types[i].base_types.data,
                sizeof(datatype_t) * type->class_types.class_types[i].base_types.count);
-        new_dt->class_types.class_types[i].base_types.count = type->class_types.class_types[i].base_types.data;
+        new_dt->class_types.class_types[i].base_types.count = type->class_types.class_types[i].base_types.count;
     }
 
     return new_dt;
