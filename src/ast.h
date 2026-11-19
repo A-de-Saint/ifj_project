@@ -139,6 +139,7 @@ typedef struct semantic_datatype semantic_datatype_t;
 struct semantic_datatype {
     datatype_t base_type;     // base types
     size_t class_types_count; // number of class_types or class_ids
+    bool has_been_semantized; // if false -> use class_ids; if true -> use class_types
 
     // this union is represented by an array of identifiers (filled in by syntax)
     // semantics then take the identifiers and turn them into class_info array
@@ -196,6 +197,8 @@ typedef enum {
     AST_IDENTIFIER,    // Samotný identifikátor (proměnná nebo položka v guts)
     AST_FUNC_CALL,     // Volání funkce id(arg1, arg2, ...)
     AST_MEMBER_ACCESS, // Tečková notace: target.member nebo target.method(args)
+    AST_CLASS_CONSTRUCT,
+    AST_CLASS_ACCESS,
     AST_LITERAL,       // TT_LITERAL nebo prázdné závorky () -> LT_UNIT
     AST_IPS_STRING,    // Interpolovaný řetězec s"..." z IPS_string()
     AST_IPS_TEXT_PART, // Textová část TT_IPS_STRING_LITERAL uvnitř s"..."
@@ -356,6 +359,19 @@ struct node_AST {
             bool has_parens;              // true, pokud za jménem následovaly závorky (...)
             node_AST_t *first_arg;        // Argumenty v závorkách (přes ->next) nebo NULL
         } member_access;
+
+        // AST_CLASS_CONSTRUCT - class constructor, like 'x: Point = Point(1, 2)'
+        struct {
+            dynamic_buffer_t class_name;
+            node_AST_t *first_arg; // Seznam argumentů z argument() (přes ->next)
+        } class_construct;
+
+        // AST_CLASS_ACCESS - class object access, such as 'point.x', where 'case class Point(x: Int, y: Int)'
+        struct {
+            node_AST_t *expr; // expression before the access ('pnt' in 'pnt.x', 'Point(10, 20)' in 'Point(10, 20).y')
+            unsigned data_index; // the index of the data (in 'Point(x, y)' -> 'pnt.y' -> 1)
+            // datatype is in this->semantic_type (for code gen)
+        } class_access;
 
         // 20. AST_LITERAL (využívá přímo literal_t z tokens.h!)
         struct {
