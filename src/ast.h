@@ -159,8 +159,7 @@ typedef enum {
 
 typedef enum {
     FOR_RANGE_TO = 0, // TT_FOR_TO
-    FOR_RANGE_UNTIL,  // TT_FOR_UNTIL
-    FOR_RANGE_BY
+    FOR_RANGE_UNTIL   // TT_FOR_UNTIL
 } for_range_kind_t;
 
 //& rename
