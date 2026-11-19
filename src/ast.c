@@ -238,7 +238,7 @@ void ast_node_free(node_AST_t *node)
         break;
 
     case AST_CLASS_ACCESS:
-        dynamic_buffer_free(&node->as.class_access.class_identifier);
+        ast_node_free(node->as.class_access.expr);
         break;
 
     case AST_LITERAL:
