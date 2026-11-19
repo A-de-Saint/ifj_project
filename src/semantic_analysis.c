@@ -714,8 +714,9 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             // if return value known, use that
             if (func_st->datatype != NULL)
             {
-                res_dt = semantic_datatype_duplicate(func_st->datatype);
-                if (res_dt == NULL)
+                // this works as a copy without pointer failures
+                semantic_datatype_clear(res_dt);
+                if (datatypes_combine(res_dt, func_st->datatype))
                 {
                     // TODO internal error
                     return false;
@@ -901,9 +902,10 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         assert(id_elem->datatype != NULL); // TODO debug
 
         // acts as datatype_copy
-        res_dt              = semantic_datatype_duplicate(id_elem->datatype);
+        semantic_datatype_clear(res_dt);
+        bool cpy_res        = datatypes_combine(res_dt, id_elem->datatype);
         expr->semantic_type = semantic_datatype_duplicate(id_elem->datatype);
-        if (res_dt == NULL || expr->semantic_type == NULL)
+        if (!cpy_res || expr->semantic_type == NULL)
         {
             // TODO internal error
             return false;
@@ -1269,7 +1271,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             bool found   = false;
             while (param != NULL)
             {
-                if (dynamic_buffer_strcmp(&param->as.param.name, class_name) == 0)
+                if (strcmp(param->as.param.name.data, expr->as.member_access.member_name.data) == 0)
                 {
                     found = true;
                     break;
@@ -1283,7 +1285,33 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             if (!found)
                 goto amends; // make amends if you wanna pass
 
-            //! TODO probably make some AST node with index for code gen
+            assert(expr->as.member_access.first_arg == NULL); // TODO debug
+
+            // convert to AST_CLASS_ACCESS
+
+            // free buffer (not needed anymore)
+            dynamic_buffer_free(&expr->as.member_access.member_name);
+
+            node_AST_t *targ = expr->as.member_access.target;
+
+            // copy useful data
+            expr->type                       = AST_CLASS_ACCESS;
+            expr->as.class_access.expr       = targ;
+            expr->as.class_access.data_index = idx;
+
+            // set the return datatype and current expression's datatype to the parameter's datatype
+            expr->semantic_type = semantic_datatype_duplicate(param->as.param.data_type);
+            semantic_datatype_clear(res_dt);
+
+            // works as datatype copy
+            if (!datatypes_combine(res_dt, param->as.param.data_type) || expr->semantic_type == NULL)
+            {
+                // TODO internal error
+                return false;
+            }
+
+            // here, everything seems to be alright
+            break;
         }
 
     amends:
