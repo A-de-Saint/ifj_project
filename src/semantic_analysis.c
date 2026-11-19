@@ -4,7 +4,7 @@
  * @brief File with definitions of functions for semantic analysis
  * @date 2026-10-07
  *
- * @todo The semantic datatype shouln't be saved in the ->as union, but maybe rather up top  in node_AST_t
+ * @todo Add built-in functions support
  */
 
 #include "semantic_analysis.h"
@@ -604,7 +604,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             res_dt->base_type = DT_BOOL;
         }
 
-        return true;
+        break;
 
     ast_bin_err:
         ast_type_free(left_res_dt);
@@ -651,7 +651,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         }
 
         // here, it got through all checks, so valid
-        return true;
+        break;
 
     // fun call
     case AST_FUNC_CALL:
@@ -741,7 +741,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             }
         }
 
-        return true;
+        break;
 
     case AST_LITERAL:
 
@@ -765,7 +765,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             break;
         }
 
-        return true;
+        break;
 
     case AST_IPS_STRING:
 
@@ -795,7 +795,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
 
         res_dt->base_type = DT_STRING;
 
-        return true;
+        break;
 
     case AST_IDENTIFIER:
 
@@ -826,7 +826,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             return false;
         }
 
-        return true;
+        break;
 
     // if (expression or not)
     case AST_IF:
@@ -1147,6 +1147,8 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         ast_type_free(covered_dt);
 
         break;
+
+        //!!TODO resolve member_access (either func converted or access to class member)
 
     default:
         // shouldn't happen
@@ -1582,22 +1584,15 @@ bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, sc
 
     //! TODO check below
 
-    // now, the body eval datatype is in ret_val, the return statements' datatype is in the function's 'as' datatype
-    //  and a possible expected return value is in TS
-
-    // combine ret_val with return datatype
-    //  to do that, just set dst as both of those (a little sloppy, but will should do for now)
-    if (!datatypes_combine(ret_val, fun_node->as.fun_decl.ret_type) ||
-        !datatypes_combine(fun_node->as.fun_decl.ret_type, ret_val))
-    {
-        // TODO internal error
-        return false;
-    }
+    // now, the body eval datatype is in ret_val
 
     // if expected return datatype exists, compare
     if (ste_function->datatype != NULL)
     {
-        if (!are_same_types(fun_node->as.fun_decl.ret_type, ste_function->datatype))
+        // TODO I can't think of how to resolve the cast yet
+        bool needs_cast = false;
+        if (!datatypes_are_compatible(fun_node->as.fun_decl.ret_type, ste_function->datatype, &needs_cast) ||
+            needs_cast)
         {
             // TODO error - declared return type and actual return type don't match
             return false;
@@ -1618,7 +1613,8 @@ bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, sc
     return true;
 }
 
-#define SYMTABLE_START_CAPACITY 256
+/// Start capacity of symtable, best when it's prime
+#define SYMTABLE_START_CAPACITY 1021
 
 bool semantic_analysis(node_AST_t *ast_head)
 {
@@ -1641,6 +1637,7 @@ bool semantic_analysis(node_AST_t *ast_head)
     // start stack with 0 - the global stack id
     scope_stack_push(&scope_stack, 0);
     curr_node             = ast_head->as.program.first_decl; // global node
+    node_AST_t *prev_node = NULL;                            // enables unlinking in a singly-linked list
     bool main_encountered = false; // info on whether main function has been encountered already
 
     // load all top-level constructs
@@ -1712,9 +1709,27 @@ bool semantic_analysis(node_AST_t *ast_head)
 
         case AST_EXTENSION:
 
-            //! TODO convert to equivalent function form
+            if (!convert_extension(curr_node))
+            {
+                // TODO maybe
+                return false;
+            }
 
-            break;
+            // unlink self
+            if (prev_node != NULL)
+            {
+                prev_node->next = curr_node->next;
+                free(curr_node);
+                curr_node = curr_node->next;
+                continue;
+            }
+            else // this was the very start
+            {
+                ast_head->as.program.first_decl = curr_node->next;
+                free(curr_node);
+                curr_node = ast_head->as.program.first_decl;
+                continue;
+            }
 
         case AST_CASE_CLASS:
 
@@ -1820,6 +1835,7 @@ bool semantic_analysis(node_AST_t *ast_head)
             break;
         }
 
+        prev_node = curr_node;
         curr_node = curr_node->next;
     }
 
@@ -2090,4 +2106,62 @@ bool convert_type_rec(node_AST_t *node, symtable_t symtab)
             return false;
         }
     }
+}
+
+bool convert_extension(node_AST_t *ext_node)
+{
+    assert(ext_node->type == AST_EXTENSION); // TODO debug
+
+    // basically, convert all functions like this:
+    // extension (value: Int) def plus(other: Int) -> plus(value: Int, other: Int)
+
+    if (ext_node->as.extension.recv_type == NULL)
+    {
+        // TODO unexplicitly typed extension parameter
+        return false;
+    }
+
+    node_AST_t *fun = ext_node->as.extension.first_method;
+    while (fun != NULL)
+    {
+        assert(fun->type == AST_FUN_DECL); // TODO debug
+        node_AST_t *param = ast_node_create(AST_PARAM);
+        if (param == NULL)
+            goto internal_err;
+
+        // copy datatype
+        param->as.param.data_type = semantic_datatype_duplicate(ext_node->as.extension.recv_type);
+        if (param->semantic_type == NULL)
+            goto param_err;
+
+        // copy identifier
+        param->as.param.name.data     = dynamic_buffer_export(&ext_node->as.extension.recv_name);
+        param->as.param.name.size     = ext_node->as.extension.recv_name.size;
+        param->as.param.name.capacity = ext_node->as.extension.recv_name.capacity;
+        if (param->as.param.name.data == NULL)
+            goto db_err;
+
+        // link into parameter linklist
+        param->next                  = fun->as.fun_decl.first_param;
+        fun->as.fun_decl.first_param = param;
+
+        // link the function among other functions
+        ext_node->next = fun;
+
+        continue;
+
+    db_err:
+        ast_type_free(param->as.param.data_type);
+    param_err:
+        ast_node_free(param);
+    internal_err:
+        // TODO internal error
+        return false;
+    }
+
+    // free self
+    ast_type_free(ext_node->as.extension.recv_type);
+    dynamic_buffer_free(&ext_node->as.extension.recv_name);
+
+    return true;
 }
