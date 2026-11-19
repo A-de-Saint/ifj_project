@@ -208,6 +208,17 @@ static bool gen_concat(void)
 }
 
 STATIC bool gen_expr(node_AST_t *n);
+STATIC bool gen_stmt(node_AST_t *n, bool keep_value);
+STATIC bool gen_block(node_AST_t *block, bool want_value);
+
+static bool gen_body(node_AST_t *n, bool want_value)
+{
+    if (n == NULL)
+        return want_value ? emit("PUSHS nil@nil") : true;
+    if (n->type == AST_BLOCK)
+        return gen_block(n, want_value);
+    return gen_stmt(n, want_value);
+}
 
 static bool gen_bin_op(node_AST_t *n)
 {
@@ -247,6 +258,34 @@ static bool gen_bin_op(node_AST_t *n)
     }
 }
 
+static bool gen_print(node_AST_t *call)
+{
+    node_AST_t *arg = call->as.func_call.first_arg;
+    if (arg == NULL || !gen_expr(arg)) // value goes to stack
+        return false;
+
+    if (node_type(arg) == DT_UNIT)
+        return emit("POPS GF@%discard") && emit("WRITE string@()") && emit("PUSHS nil@nil");
+
+    return emit("POPS GF@%tmp1") && emit("WRITE GF@%tmp1") && emit("PUSHS nil@nil");
+}
+
+static bool gen_call(node_AST_t *call)
+{
+    const char *name = call->as.func_call.func_name.data;
+    if (strcmp(name, "print") == 0)
+        return gen_print(call);
+
+    // argumenty zleva doprava; výsledek volání zůstane na zásobníku
+    for (node_AST_t *a = call->as.func_call.first_arg; a != NULL; a = a->next)
+    {
+        if (!gen_expr(a))
+            return false;
+    }
+    return dynamic_buffer_concat(&body, "CALL fn$") && dynamic_buffer_concat(&body, name)
+        && dynamic_buffer_concat(&body, "\n");
+}
+
 STATIC bool gen_expr(node_AST_t *n)
 {
     switch (n->type) {
@@ -267,6 +306,10 @@ STATIC bool gen_expr(node_AST_t *n)
     case AST_CAST_INT2FLOAT:
         return gen_expr(n->as.cast.operand) && emit("INT2FLOATS");
         break;
+    case AST_FUNC_CALL:
+        return gen_call(n);
+    case AST_IF:
+        return gen_stmt(n, true);
     default:
         return false;
     }
@@ -311,6 +354,41 @@ STATIC bool gen_stmt(node_AST_t *n, bool keep_value)
                 return false;
             // jump to the end of the function, value stays on the stack
             return emit_fmt("JUMP ret$%u", current_fn_id);
+            break;
+        }
+        case AST_IF: {
+            unsigned id = ++label_counter;
+
+            if (!gen_expr(n->as.if_stmt.cond))
+                return false;
+            if (!emit("PUSHS bool@false") || !emit_fmt("JUMPIFEQS if$%u$else", id))
+                return false;
+            if (!gen_body(n->as.if_stmt.then_body, keep_value))
+                return false;
+            if (!emit_fmt("JUMP if$%u$end", id) || !emit_fmt("LABEL if$%u$else", id))
+                return false;
+            if (!gen_body(n->as.if_stmt.else_body, keep_value)) // NULL = missing else
+                return false;
+            if (!emit_fmt("LABEL if$%u$end", id))
+                return false;
+            return true;
+
+            break;
+        }
+        case AST_WHILE: {
+            unsigned id = ++label_counter;
+
+            if (!emit_fmt("LABEL while$%u$start", id))
+                return false;
+            if (!gen_expr(n->as.while_stmt.cond)) // bool on stack
+                return false;
+            if (!emit("PUSHS bool@false") || !emit_fmt("JUMPIFEQS while$%u$end", id))
+                return false;
+            if (!gen_body(n->as.while_stmt.body, false)) // body doesn't return anything
+                return false;
+            if (!emit_fmt("JUMP while$%u$start", id) || !emit_fmt("LABEL while$%u$end", id))
+                return false;
+            break;
         }
         default:
             // anything else is an expression used a command
