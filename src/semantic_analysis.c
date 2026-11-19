@@ -358,7 +358,6 @@ static inline void semantic_datatype_clear(semantic_datatype_t *datatype)
     datatype->class_types_count = 0;
 }
 
-//! TODO fix ast_type_free() in ast.c - the char * stays in the end
 /**
  * @brief Inputs classes' own datatypes into the datatype
  *
@@ -1233,8 +1232,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
 
         break;
 
-        //!!TODO resolve member_access (either func converted or access to class member)
-
     case AST_MEMBER_ACCESS:
 
         // member access means smth.smth or smth.smth(smth, ...)
@@ -1544,7 +1541,6 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
             break;
 
         case AST_FOR:
-            //! TODO check if the 'by' step is not literal 0; if it is, error 10
 
             // push scope and the integer var
             scope_number++;
@@ -1609,6 +1605,17 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                     // TODO not Int iterator end value
                     return false;
                 }
+
+                // check if step size is not literal 0
+                if (curr_node->as.for_stmt.step_expr->type == AST_LITERAL)
+                {
+                    if (curr_node->as.for_stmt.step_expr->as.literal.lit.integer_val == 0)
+                    {
+                        // TODO error (10) - step size 0
+                        return false;
+                    }
+                }
+
                 semantic_datatype_clear(ret_dt); // clear for future checks
             }
 
@@ -1777,14 +1784,12 @@ bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, sc
         return false;
     }
 
-    //! TODO check below
-
     // now, the body eval datatype is in ret_val
 
     // if expected return datatype exists, compare
     if (ste_function->datatype != NULL)
     {
-        // TODO I can't think of how to resolve the cast yet
+        //! TODO I can't think of how to resolve the cast yet
         bool needs_cast = false;
         if (!datatypes_are_compatible(fun_node->as.fun_decl.ret_type, ste_function->datatype, &needs_cast) ||
             needs_cast)
@@ -2089,8 +2094,6 @@ bool semantic_analysis(node_AST_t *ast_head)
                 return false;
             }
 
-            //! TODO maybe check if the return value matches
-
             ast_type_free(tmp_dt);
         }
 
@@ -2099,7 +2102,9 @@ bool semantic_analysis(node_AST_t *ast_head)
         curr_node = curr_node->next;
     }
 
-    //! TODO
+    symtable_free(symtable);
+    scope_stack_free(&scope_stack);
+    return true;
 }
 
 bool convert_all_types(node_AST_t *ast_head, symtable_t symtab)
