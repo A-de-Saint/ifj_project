@@ -656,6 +656,8 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
     // fun call
     case AST_FUNC_CALL:
 
+    func_call_resol:
+
         // if the function datatype is unresolved, "reserve the stack"
         // if I'm not mistaken, it can be done by pushing an extra 0 (global stack)
         // then, the stack for the next function will be built on top of the current stack
@@ -1230,6 +1232,90 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         break;
 
         //!!TODO resolve member_access (either func converted or access to class member)
+
+    case AST_MEMBER_ACCESS:
+
+        // member access means smth.smth or smth.smth(smth, ...)
+        // one can be case class access -> point.x
+        //      this one is to be resolved here
+        // the second one can be a member function x.foo(...)
+        //      since I converted that to foo(x, ...), just reconstruct and reroute here again (also parentheses check)
+
+        // resolve the target
+        if (!resolve_expression(expr->as.member_access.target, symtable, stack, res_dt))
+        {
+            // TODO maybe
+            return false;
+        }
+
+        // if res_dt is just a class, it is probably a class access
+        if (res_dt->base_type == DT_EMPTY && res_dt->class_types_count == 1 &&
+            !expr->as.member_access.has_parens) // case class access never has parentheses
+        {
+            // find the class name in symtable
+            char *class_name              = vector_get_data(&res_dt->class_types.class_ids, 0);
+            symtable_element_t *class_ste = symtable_find(*symtable, class_name);
+
+            // shouldn't be possible to NOT find
+            assert(class_ste != NULL);
+
+            // get first parameter through the reference in symtable
+            node_AST_t *class_node = class_ste->fun_node;
+            node_AST_t *param      = class_node->as.case_class.first_field;
+
+            // do a linear search for the matching field name
+            // count which index it is - important for code generator
+            unsigned idx = 0;
+            bool found   = false;
+            while (param != NULL)
+            {
+                if (dynamic_buffer_strcmp(&param->as.param.name, class_name) == 0)
+                {
+                    found = true;
+                    break;
+                }
+
+                param = param->next;
+                idx++;
+            }
+
+            // if not found, it can still be an extension for this class
+            if (!found)
+                goto amends; // make amends if you wanna pass
+
+            //! TODO probably make some AST node with index for code gen
+        }
+
+    amends:
+
+        // in this case, we're definitely looking for a member function
+        // member name is the function identifier
+        symtable_element_t *memb_func = symtable_find(*symtable, expr->as.member_access.member_name.data);
+        if (memb_func == NULL)
+        {
+            // TODO error - member function not defined
+            return false;
+        }
+
+        // check if both have parentheses (or not)
+        if (expr->as.member_access.has_parens != memb_func->fun_node->as.fun_decl.has_param_parens)
+        {
+            // TODO error missing / extra parentheses
+            return false;
+        }
+
+        // convert to an equivalent function call and resolve
+        node_AST_t *args          = expr->as.member_access.target;    // target as the first argument
+        args->next                = expr->as.member_access.first_arg; // append other params
+        dynamic_buffer_t fun_name = expr->as.member_access.member_name;
+
+        // now just change the type
+        expr->type                   = AST_FUNC_CALL;
+        expr->as.func_call.func_name = fun_name;
+        expr->as.func_call.first_arg = args;
+
+        // jump back to resolve function call
+        goto func_call_resol;
 
     default:
         // shouldn't happen
@@ -1826,6 +1912,9 @@ bool semantic_analysis(node_AST_t *ast_head)
             }
 
             class_elem->type = STE_CASE_CLASS;
+
+            // save a reference to self so that all parameters are accessible
+            class_elem->fun_node = curr_node;
 
             // create datatype for this (I STILL HATE ALGEBDT)
             semantic_datatype_t *class_dt = ast_type_create();
