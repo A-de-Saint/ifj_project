@@ -348,7 +348,7 @@ void NoSemicolon(scan_report_t *report, token_t *Token)
         {
             DIE(INTERNAL_ERROR);
         }
-        else if(REPORT_CONTAINS_FLAG(*report,REPORT_SEMICOLON_READ))
+        else if (REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
             DIE(SYNTAX_ERROR);
         else
             DIE(LEXICAL_ERROR);
@@ -398,7 +398,7 @@ void Nothing_Allowed(scan_report_t *report, token_t *Token)
         {
             DIE(INTERNAL_ERROR);
         }
-        else if(REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
+        else if (REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
         {
             DIE(SYNTAX_ERROR);
         }
@@ -1904,18 +1904,17 @@ node_AST_t *atom(scan_report_t *report, token_t *Token)
 {
     node_AST_t *athom = NULL;
     ///@brief whether to allow newline or not
-    bool allowed_newline=false;
+    bool allowed_newline = false;
 
     // what if i receive newline FIX ME, but  i can receive newline when i am first
     if (hanging_token)
-        allowed_newline=true;
+        allowed_newline = true;
     NoSemicolon(report, Token);
-    if (!allowed_newline && REPORT_CONTAINS_FLAG(*report,REPORT_NEWLINE_READ) && !in_brackets) 
+    if (!allowed_newline && REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) && !in_brackets)
     {
         syntax_error("Forbidden newline");
         DIE(SYNTAX_ERROR);
     }
-
 
     if ((Token->type == TT_BOOL_OPERATOR && Token->value.bool_op == BOP_NOT) ||
         (Token->type == TT_OPERATOR && (Token->value.op == OP_MINUS || Token->value.op == OP_PLUS)))
@@ -2021,18 +2020,17 @@ node_AST_t *atom2(scan_report_t *report, token_t *Token)
     return athom;
 }
 
-node_AST_t* Analysis(FILE *source)
+node_AST_t *Analysis(FILE *source)
 {
-    how_deep_in_brackets = 0;
-    have_seen_main = false; 
-    in_on_line_function = false;
-    for_expression = false;
-    hanging_token = false;
-    in_brackets   = false;
-    forced_body   = false;
+    how_deep_in_brackets      = 0;
+    have_seen_main            = false;
+    in_on_line_function       = false;
+    for_expression            = false;
+    hanging_token             = false;
+    in_brackets               = false;
+    forced_body               = false;
     indent_after_for_appeared = false;
-    just_dedented = false;
-
+    just_dedented             = false;
 
     /// Incializations of scanner and TOKEN
     if (!scanner_start(source))
@@ -2148,7 +2146,6 @@ node_AST_t* Analysis(FILE *source)
     {
         scanner_end();
         return root;
-
     }
 
     ast_node_free(root);

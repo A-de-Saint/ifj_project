@@ -42,7 +42,7 @@
  * @param source usually stdin
  * @return AST
  */
-node_AST_t* Analysis(FILE *source);
+node_AST_t *Analysis(FILE *source);
 
 /**
  * @brief TOKENS inside expression.
