@@ -2084,13 +2084,13 @@ bool semantic_analysis(node_AST_t *ast_head)
     // initialize
     symtable_t symtable = symtable_init(SYMTABLE_START_CAPACITY);
     if (symtable == NULL)
-        return false; // alloc error
+        exit(err_code); // alloc error
 
     scope_stack_t scope_stack;
     if (!scope_stack_init(&scope_stack, SCOPE_STACK_START_CAPACITY))
     {
         symtable_free(symtable);
-        return false;
+        exit(err_code);
     }
 
     // read program head
@@ -2121,7 +2121,7 @@ bool semantic_analysis(node_AST_t *ast_head)
                 {
                     err_code = SEMANTIC_ERROR_INVALID_REDEFINITION;
                     // TODO error - two mains
-                    return false;
+                    exit(err_code);
                 }
             }
 
@@ -2134,7 +2134,7 @@ bool semantic_analysis(node_AST_t *ast_head)
             {
                 err_code = SEMANTIC_ERROR_INVALID_REDEFINITION;
                 // TODO error - double occurence
-                return false;
+                exit(err_code);
             }
 
             fun_elem->type = STE_FUNCTION;
@@ -2157,7 +2157,7 @@ bool semantic_analysis(node_AST_t *ast_head)
             {
                 err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
                 // TODO err - main with parameters
-                return false;
+                exit(err_code);
             }
             while (par != NULL)
             {
@@ -2166,7 +2166,7 @@ bool semantic_analysis(node_AST_t *ast_head)
                 {
                     err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
                     // TODO unexplicit parameter datatype error
-                    return false;
+                    exit(err_code);
                 }
 
                 par = par->next;
@@ -2179,7 +2179,7 @@ bool semantic_analysis(node_AST_t *ast_head)
             if (!convert_extension(curr_node))
             {
                 // TODO maybe
-                return false;
+                exit(err_code);
             }
 
             // unlink self
@@ -2209,7 +2209,7 @@ bool semantic_analysis(node_AST_t *ast_head)
             {
                 err_code = SEMANTIC_ERROR_INVALID_REDEFINITION;
                 // TODO error - double occurence
-                return false;
+                exit(err_code);
             }
 
             class_elem->type = STE_CASE_CLASS;
@@ -2231,7 +2231,7 @@ bool semantic_analysis(node_AST_t *ast_head)
             {
                 err_code = INTERNAL_ERROR;
                 // TODO internal error
-                return false;
+                exit(err_code);
             }
 
             // adding the identifier
@@ -2242,7 +2242,7 @@ bool semantic_analysis(node_AST_t *ast_head)
             {
                 err_code = INTERNAL_ERROR;
                 // TODO internal error
-                return false;
+                exit(err_code);
             }
 
             // iterate through parameters - add that to the datatype
@@ -2254,13 +2254,13 @@ bool semantic_analysis(node_AST_t *ast_head)
                 {
                     err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
                     // TODO error - must be explicit
-                    return false;
+                    exit(err_code);
                 }
                 if (curr_dt->as.param.data_type->class_types_count > 0)
                 {
                     err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                     // TODO error - don't support nested classes (please)
-                    return false;
+                    exit(err_code);
                 }
 
                 // add datatype to vector
@@ -2268,7 +2268,7 @@ bool semantic_analysis(node_AST_t *ast_head)
                 {
                     err_code = INTERNAL_ERROR;
                     // TODO internal error
-                    return false;
+                    exit(err_code);
                 }
 
                 curr_dt = curr_dt->next;
@@ -2322,7 +2322,7 @@ bool semantic_analysis(node_AST_t *ast_head)
     {
         err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
         // TODO err - missing main
-        return false;
+        exit(err_code);
     }
 
     // reset the curr node to the start
@@ -2331,7 +2331,7 @@ bool semantic_analysis(node_AST_t *ast_head)
     if (!convert_all_types(ast_head, symtable))
     {
         // TODO
-        return false;
+        exit(err_code);
     }
 
     // global functions and variables
@@ -2360,7 +2360,7 @@ bool semantic_analysis(node_AST_t *ast_head)
             if (!resolve_function(fun_elem, &symtable, &scope_stack, tmp_dt))
             {
                 // TODO maybe
-                return false;
+                exit(err_code);
             }
 
             // if main and return type is not unit, error
@@ -2369,7 +2369,7 @@ bool semantic_analysis(node_AST_t *ast_head)
             {
                 err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                 // TODO non-unit main
-                return false;
+                exit(err_code);
             }
 
             ast_type_free(tmp_dt);
