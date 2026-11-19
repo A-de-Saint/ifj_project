@@ -121,6 +121,9 @@ void ast_node_free(node_AST_t *node)
 
     ast_node_free(node->next);
 
+    if (node->semantic_type != NULL)
+        ast_type_free(node->semantic_type);
+
     /// FREE all strings and under nodes and datatypes and literals
     switch (node->type)
     {
@@ -232,6 +235,10 @@ void ast_node_free(node_AST_t *node)
     case AST_CLASS_CONSTRUCT:
         dynamic_buffer_free(&node->as.class_construct.class_name);
         ast_node_free(node->as.class_construct.first_arg);
+        break;
+
+    case AST_CLASS_ACCESS:
+        ast_node_free(node->as.class_access.expr);
         break;
 
     case AST_LITERAL:
