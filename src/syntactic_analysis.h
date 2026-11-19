@@ -39,8 +39,10 @@
 
 /**
  * @brief Main function of this modul. Handles scanner. Its combination of LL1 and PSA.
+ * @param source usually stdin
+ * @return AST
  */
-int Analysis(FILE *source);
+node_AST_t* Analysis(FILE *source);
 
 /**
  * @brief TOKENS inside expression.
