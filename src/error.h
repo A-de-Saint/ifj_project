@@ -86,7 +86,7 @@ typedef enum {
  * @param format custom message to add to the error report in the standard C string format
  * @param ... optional arguments for format
  */
-static void error_report(error_code_t error_code, const char *format, ...)
+static inline void error_report(error_code_t error_code, const char *format, ...)
 {
     // get arguments into the list only if there is any custom message
     va_list args;
@@ -108,11 +108,11 @@ static void error_report(error_code_t error_code, const char *format, ...)
         break;
 
     // for all semantic errors print the same message
-    [[fallthrough]] case SEMANTIC_ERROR_UNDEFINED_USAGE:
-    [[fallthrough]] case SEMANTIC_ERROR_INVALID_REDEFINITION:
-    [[fallthrough]] case SEMANTIC_ERROR_INVALID_PARAMETERS:
-    [[fallthrough]] case SEMANTIC_ERROR_INVALID_DATATYPE:
-    [[fallthrough]] case SEMANTIC_ERROR_INVALID_WRITE:
+    case SEMANTIC_ERROR_UNDEFINED_USAGE:
+    case SEMANTIC_ERROR_INVALID_REDEFINITION:
+    case SEMANTIC_ERROR_INVALID_PARAMETERS:
+    case SEMANTIC_ERROR_INVALID_DATATYPE:
+    case SEMANTIC_ERROR_INVALID_WRITE:
     case SEMANTIC_ERROR_OTHER:
         fprintf(stderr, "semantic error");
         break;
