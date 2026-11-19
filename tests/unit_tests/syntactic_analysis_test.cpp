@@ -1,7 +1,7 @@
 /**
  * @file syntactic_analysis_test.cpp
  * @brief Extensive Google Test suite for IFJ26 syntactic analysis & AST construction
- *        - Intercepts AST_PROGRAM via --wrap=ast_node_free without requiring semanthic_anal()
+ *        - Inspects the AST_PROGRAM returned directly by Analysis()
  *        - Tests large pure-base IFJ26 programs and all 7 extensions (FUNEXP, BOOLTHEN,
  *          CONTROL, VALMEM, ALGEBDT, INTERPOLATEDS, EXTKW)
  *        - Verifies false-positive immunity, exact error codes (1, 2, 3, 4, 5, 6, 10),
@@ -31,30 +31,11 @@ extern bool forced_body;
 extern bool indent_after_for_appeared;
 extern bool for_expression;
 extern bool just_dedented;
-
-void __real_ast_node_free(node_AST_t *node);
-void __wrap_ast_node_free(node_AST_t *node);
 }
 
 // ============================================================================
-// AST INTERCEPTOR & TEST RUNNERS
+// TEST RUNNERS
 // ============================================================================
-
-static std::function<void(node_AST_t *)> g_ast_inspector = nullptr;
-static bool g_program_ast_captured = false;
-
-extern "C" void __wrap_ast_node_free(node_AST_t *node)
-{
-    if (node != nullptr && node->type == AST_PROGRAM && !g_program_ast_captured)
-    {
-        g_program_ast_captured = true;
-        if (g_ast_inspector)
-        {
-            g_ast_inspector(node);
-        }
-    }
-    __real_ast_node_free(node);
-}
 
 static void reset_parser_globals()
 {
@@ -72,30 +53,36 @@ static void reset_parser_globals()
 static void parse_and_inspect_ast(const std::string &code, std::function<void(node_AST_t *)> inspector)
 {
     reset_parser_globals();
-    g_program_ast_captured = false;
-    g_ast_inspector        = inspector;
 
     FILE *stream = fmemopen(const_cast<char *>(code.c_str()), code.size(), "r");
     ASSERT_NE(stream, nullptr);
 
-    int res = Analysis(stream);
+    node_AST_t *root = Analysis(stream);
     fclose(stream);
 
-    g_ast_inspector = nullptr;
-    EXPECT_EQ(res, 0);
-    EXPECT_TRUE(g_program_ast_captured) << "AST_PROGRAM was not built or not intercepted!";
+    ASSERT_NE(root, nullptr) << "Analysis() returned NULL instead of AST_PROGRAM!";
+    if (inspector)
+    {
+        inspector(root);
+    }
+    ast_node_free(root);
 }
 
 static void run_parser_raw(const std::string &code)
 {
     reset_parser_globals();
-    g_ast_inspector = nullptr;
-    FILE *stream    = fmemopen(const_cast<char *>(code.c_str()), code.size(), "r");
+    FILE *stream = fmemopen(const_cast<char *>(code.c_str()), code.size(), "r");
     if (!stream)
         exit(INTERNAL_ERROR);
-    int res = Analysis(stream);
+
+    node_AST_t *root = Analysis(stream);
     fclose(stream);
-    exit(res);
+
+    if (root == nullptr)
+        exit(INTERNAL_ERROR);
+
+    ast_node_free(root);
+    exit(0);
 }
 
 #define EXPECT_VALID_PROGRAM(code_str) \
