@@ -2021,8 +2021,19 @@ node_AST_t *atom2(scan_report_t *report, token_t *Token)
     return athom;
 }
 
-int Analysis(FILE *source)
+node_AST_t* Analysis(FILE *source)
 {
+    how_deep_in_brackets = 0;
+    have_seen_main = false; 
+    in_on_line_function = false;
+    for_expression = false;
+    hanging_token = false;
+    in_brackets   = false;
+    forced_body   = false;
+    indent_after_for_appeared = false;
+    just_dedented = false;
+
+
     /// Incializations of scanner and TOKEN
     if (!scanner_start(source))
     {
@@ -2135,12 +2146,14 @@ int Analysis(FILE *source)
 
     if (Token.type == TT_EOF)
     {
-        // FIX ME
+        scanner_end();
+        return root;
+
     }
 
     ast_node_free(root);
 
     /// FREE
     scanner_end();
-    return 0;
+    return NULL;
 }

@@ -79,7 +79,3 @@ if (TARGET libsyntactic_analysis)
     )
     target_link_libraries(libsyntactic_analysis PUBLIC libscanner)
 endif()
-
-if (TARGET syntactic_analysis_test)
-    target_link_options(syntactic_analysis_test PRIVATE "-Wl,--wrap=ast_node_free")
-endif()
