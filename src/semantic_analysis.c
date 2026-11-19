@@ -54,6 +54,7 @@ bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, sc
 bool convert_extension(node_AST_t *ext_node);
 bool convert_all_types(node_AST_t *ast_head, symtable_t symtab);
 bool convert_type_rec(node_AST_t *node, symtable_t symtab);
+bool input_standard_functions(symtable_t *symtab, node_AST_t **fun_nodes);
 
 /// The length of UINT32_MAX if written as a string
 #define UINT_LIMIT_STRLEN 10
@@ -2105,6 +2106,10 @@ bool semantic_analysis(node_AST_t *ast_head)
     node_AST_t *prev_node = NULL;                            // enables unlinking in a singly-linked list
     bool main_encountered = false; // info on whether main function has been encountered already
 
+    // add standard functions
+    node_AST_t *standard_funcs;
+    input_standard_functions(&symtable, &standard_funcs);
+
     // load all top-level constructs
     // basically, I'm loading them all to minimise unresolved issues
     // and then to make resolution possible
@@ -2384,6 +2389,7 @@ bool semantic_analysis(node_AST_t *ast_head)
 
     symtable_free(symtable);
     scope_stack_free(&scope_stack);
+    ast_node_free(standard_funcs);
     return true;
 }
 
@@ -2661,5 +2667,115 @@ bool convert_extension(node_AST_t *ext_node)
     ast_type_free(ext_node->as.extension.recv_type);
     dynamic_buffer_free(&ext_node->as.extension.recv_name);
 
+    return true;
+}
+
+bool input_standard_functions(symtable_t *symtab, node_AST_t **fun_nodes)
+{
+    const char *standard_functions[] = {
+        "print", "readLine",     "readInt",         "readDouble",  "toStr",    "toInt", "strLenght", "subStr", "ord",
+        "chr",   "readIntMaybe", "readDoubleMaybe", "readBoolean", "toString", "toInt", "floor",     "length"};
+
+    datatype_t ret_types[] = {
+        DT_UNIT,             // print
+        DT_STRING,           // readLine
+        DT_INT,              // readInt
+        DT_DOUBLE,           // readDouble
+        DT_STRING,           // toStr
+        DT_INT,              // toInt
+        DT_INT,              // strLenght
+        DT_STRING,           // subStr
+        DT_INT,              // ord
+        DT_STRING,           // chr
+        DT_INT | DT_UNIT,    // readIntMaybe
+        DT_DOUBLE | DT_UNIT, // readDoubleMaybe
+        DT_BOOL,             // readBoolean
+        DT_STRING,           // toString
+        DT_INT,              // toInt
+        DT_DOUBLE,           // floor
+        DT_INT               // length
+    };
+
+    datatype_t parameters[][4] = {
+        {DT_INT | DT_DOUBLE | DT_BOOL | DT_STRING | DT_UNIT, DT_EMPTY}, // print
+        {DT_EMPTY},                                                     // readLine
+        {DT_EMPTY},                                                     // readInt
+        {DT_EMPTY},                                                     // readDouble
+        {DT_INT | DT_DOUBLE | DT_BOOL | DT_STRING | DT_UNIT, DT_EMPTY}, // toStr
+        {DT_DOUBLE, DT_EMPTY},                                          // toInt
+        {DT_STRING, DT_EMPTY},                                          // strLength
+        {DT_STRING, DT_INT, DT_INT, DT_EMPTY},                          // subStr
+        {DT_STRING, DT_INT, DT_EMPTY},                                  // ord
+        {DT_INT, DT_EMPTY},                                             // chr
+        {DT_EMPTY},                                                     // readIntMaybe
+        {DT_EMPTY},                                                     // readDoubleMaybe
+        {DT_EMPTY},                                                     // readBoolean
+        {DT_INT | DT_DOUBLE | DT_BOOL | DT_STRING | DT_UNIT, DT_EMPTY}, // toString
+        {DT_DOUBLE, DT_EMPTY},                                          // toInt
+        {DT_DOUBLE, DT_EMPTY},                                          // floor
+        {DT_STRING, DT_EMPTY}                                           // length
+    };
+
+    node_AST_t *start = NULL;
+
+    for (size_t i = 0; i < sizeof(standard_functions) / sizeof(*standard_functions); i++)
+    {
+        //! TODO NULL checks and all
+
+        node_AST_t *fun_node         = ast_node_create(AST_FUN_DECL);
+        semantic_datatype_t *ret_val = ast_type_create();
+        ret_val->has_been_semantized = true;
+        ret_val->base_type           = ret_types[i];
+
+        if (i >= 13)
+            fun_node->as.fun_decl.has_param_parens = false;
+
+        // set datatype
+        fun_node->as.fun_decl.ret_type = ret_val;
+
+        // link
+        if (start != NULL)
+        {
+            fun_node->next = start;
+            start          = fun_node;
+        }
+
+        // resolve parameters
+        node_AST_t *prev_param = NULL;
+        for (size_t j = 0; j < sizeof(parameters[i]); j++)
+        {
+            if (parameters[i][j] == DT_EMPTY)
+                break;
+
+            node_AST_t *param_node          = ast_node_create(AST_PARAM);
+            semantic_datatype_t *param_type = ast_type_create();
+            param_type->has_been_semantized = true;
+            param_type->base_type           = parameters[i][j];
+
+            param_node->as.param.data_type = param_type;
+            if (prev_param != NULL)
+            {
+                prev_param->next = param_node;
+            }
+            else
+            {
+                fun_node->as.fun_decl.first_param = param_node;
+            }
+
+            prev_param = param_node;
+        }
+
+        // params added, now add to symtable
+        symtable_element_t *fel = symtable_lookup_add(symtab, standard_functions[i]); // TODO alloc check
+
+        fel->datatype      = ret_val;
+        fel->type          = STE_FUNCTION;
+        fel->fun_res_state = RS_RESOLVED;
+        fel->fun_node      = fun_node;
+        if (i >= 13)
+            fel->is_member_function = true;
+    }
+
+    *fun_nodes = start;
     return true;
 }
