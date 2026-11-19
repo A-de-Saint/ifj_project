@@ -669,9 +669,10 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             return false;
         }
 
-        //! TODO check if this is function call or class construct
+        // first of all, check if it's a function call or a class constructor
+        // both look the same: foo(3, 5) vs. Point(10, 20)
 
-        /*else*/ if (func_st->type == STE_FUNCTION)
+        if (func_st->type == STE_FUNCTION)
         {
             // check if all parameters match
             node_AST_t *fun_param  = func_st->fun_node->as.fun_decl.first_param;
@@ -739,6 +740,86 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                 // TODO internal error
                 return false;
             }
+        }
+
+        // it's not a function, it's a class constructor
+        else if (func_st->type == STE_CASE_CLASS)
+        {
+            // change the type
+
+            // for me to do this, the two structs in the union MUST be the same
+            static_assert(sizeof(expr->as.func_call) == sizeof(expr->as.class_construct));
+
+            expr->type = AST_CLASS_CONSTRUCT;
+
+            assert(func_st->datatype->class_types_count = 1); // TODO debug
+
+            datatype_vector_t *arg_dt_vec = &func_st->datatype->class_types.class_types[0].base_types;
+            node_AST_t *arg               = expr->as.class_construct.first_arg;
+
+            // check if all datatypes match
+            for (size_t i = 0; i < arg_dt_vec->count; i++)
+            {
+                if (arg == NULL)
+                {
+                    // TODO unmatching argument count
+                    return false;
+                }
+
+                // resolve the argument expression
+                if (!resolve_expression(arg, symtable, stack, res_dt))
+                {
+                    // TODO maybe
+                    return false;
+                }
+
+                // datatypes must be compatible
+                // can't do this by datatypes_are_compatible(), because the vector's cotents are just base datatyeps
+                if (res_dt->class_types_count > 0)
+                {
+                    // TODO unmatching argument datatype
+                    return false;
+                }
+                if (!DT_ARE_SAME_DATATYPES(res_dt->base_type, datatype_vector_get_data(arg_dt_vec, i)))
+                {
+                    // now, only the case where the dst is float and the src is int can pass
+                    if (DT_ARE_SAME_DATATYPES(datatype_vector_get_data(arg_dt_vec, i), DT_DOUBLE) &&
+                        DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_INT))
+                    {
+                        // cast needed
+                        node_AST_t *cast = ast_node_create(AST_CAST_INT2FLOAT);
+                        if (cast == NULL)
+                        {
+                            // TODO internal error
+                            return false;
+                        }
+
+                        cast->as.cast.operand              = expr->as.class_construct.first_arg;
+                        expr->as.class_construct.first_arg = cast;
+
+                        goto pass;
+                    }
+
+                    // TODO unmatchin argument datatype
+                    return false;
+                }
+
+            pass:
+                arg = arg->next;
+            }
+            // if more arguments to come...
+            if (arg != NULL)
+            {
+                // TODO error - unmatching argument count
+                return false;
+            }
+        }
+
+        // not a class nor a function
+        else
+        {
+            // TODO error - not a function or class
+            return false;
         }
 
         break;
