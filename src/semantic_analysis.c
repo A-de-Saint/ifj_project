@@ -8,10 +8,14 @@
  */
 
 #include "semantic_analysis.h"
+#include "error.h"
 #include "symtable.h"
 #include "util.h"
 #include <assert.h>
 #include <string.h>
+
+// error code global var
+error_code_t err_code = LEXICAL_ERROR;
 
 /* -----------------------PSEUDO SCOPE STACK------------------------- */
 
@@ -272,6 +276,7 @@ bool datatypes_combine(semantic_datatype_t *dst, semantic_datatype_t *src)
         if (!vector_init(&dst->class_types.class_ids, src->class_types.class_ids.member_size, src->class_types_count) ||
             dst->class_types.class_types == NULL)
         {
+            err_code = INTERNAL_ERROR;
             // TODO internal error + memory management
             return false;
         }
@@ -430,6 +435,7 @@ bool semantic_datatype_input_classes(semantic_datatype_t *datatype, symtable_t s
 
     if (!ast_type_alloc_class_types(datatype))
     {
+        err_code = INTERNAL_ERROR;
         // TODO internal error
         return false;
     }
@@ -446,6 +452,7 @@ bool semantic_datatype_input_classes(semantic_datatype_t *datatype, symtable_t s
         symtable_element_t *class_st = symtable_find(symtable, class_id);
         if (class_st == NULL || (class_st->type != STE_CASE_CLASS && class_st->type != STE_TYPE_ALIAS))
         {
+            err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
             // TODO error - not found - nonexistent class
             return false;
         }
@@ -460,6 +467,7 @@ bool semantic_datatype_input_classes(semantic_datatype_t *datatype, symtable_t s
             // this essentially copies the vector
             if (!ast_type_add_class_type(datatype, dt_vec, i))
             {
+                err_code = INTERNAL_ERROR;
                 // TODO internal error
                 return false;
             }
@@ -504,7 +512,10 @@ symtable_element_t *find_id_in_symtable(dynamic_buffer_t *identifier, symtable_t
 
     // need to add something first so that the change_scope_id function works
     if (!add_scope_id(identifier, stack))
+    {
+        err_code = INTERNAL_ERROR;
         return NULL; // alloc fail TODO
+    }
 
     // pop from stack until the id is found
     do
@@ -551,6 +562,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         // binary operations are undefined on classes (I hope)
         if (left_res_dt->class_types_count > 0 || res_dt->class_types_count > 0)
         {
+            err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
             // TODO err report
             goto ast_bin_err;
         }
@@ -570,12 +582,13 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         }
 
         // '&&' and '||' must be between booleans
-        if (expr->as.bin_op.op_type ==
-            TT_BOOL_OPERATOR) //! TODO logical operators (&& type == BOP_AND, || type == BOP_OR)
+        if (expr->as.bin_op.op_type == TT_BOOL_OPERATOR &&
+            (expr->as.bin_op.bool_op == BOP_AND || expr->as.bin_op.bool_op == BOP_OR))
         {
             if (!(DT_ARE_SAME_DATATYPES(left_res_dt->base_type, DT_BOOL) &&
                   DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_BOOL)))
             {
+                err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                 // TODO err report
                 goto ast_bin_err;
             }
@@ -608,6 +621,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                      DT_ARE_SAME_DATATYPES(left_res_dt->base_type, DT_STRING) &&
                      DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_STRING)))
                 {
+                    err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                     // TODO error report
                     goto ast_bin_pass;
                 }
@@ -628,6 +642,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                     node_AST_t *cast_node = ast_node_create(AST_CAST_INT2FLOAT);
                     if (cast_node == NULL)
                     {
+                        err_code = INTERNAL_ERROR;
                         // TODO internal error
                         goto ast_bin_err;
                     }
@@ -646,6 +661,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                     node_AST_t *cast_node = ast_node_create(AST_CAST_INT2FLOAT);
                     if (cast_node == NULL)
                     {
+                        err_code = INTERNAL_ERROR;
                         // TODO internal error
                         goto ast_bin_err;
                     }
@@ -659,6 +675,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                     goto ast_bin_pass;
                 }
 
+                err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                 // TODO possibly error report (should not get here)
                 goto ast_bin_err;
             }
@@ -687,6 +704,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         // resolve datatype
         if (!resolve_expression(expr->as.unary_op.operand, symtable, stack, res_dt))
         {
+            err_code = INTERNAL_ERROR;
             // TODO internal error
             return false;
         }
@@ -696,6 +714,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         // classes definitely undefined
         if (res_dt->class_types_count > 0)
         {
+            err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
             // TODO error report
             return false;
         }
@@ -706,6 +725,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             // assert(expr->as.unary_op.bool_op == ) //TODO must be the not //TODO debug
             if (!DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_BOOL))
             {
+                err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                 // TODO err
                 return false;
             }
@@ -716,6 +736,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             datatype_t unwanted_types_mask = DT_UNIT | DT_BOOL | DT_STRING;
             if ((res_dt->base_type & unwanted_types_mask) != 0)
             {
+                err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                 // TODO err
                 return false;
             }
@@ -738,6 +759,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         symtable_element_t *func_st = symtable_find(*symtable, expr->as.func_call.func_name.data);
         if (func_st == NULL)
         {
+            err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
             // TODO error - undefined function
             return false;
         }
@@ -756,6 +778,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             {
                 if (param_expr == NULL)
                 {
+                    err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
                     // TODO error - unmatching parameter count
                     return false;
                 }
@@ -768,6 +791,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                 bool needs_cast = false;
                 if (!datatypes_are_compatible(fun_param->as.param.data_type, res_dt, &needs_cast))
                 {
+                    err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                     // TODO invalid parameter datatypes
                     return false;
                 }
@@ -778,6 +802,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                     node_AST_t *cast = ast_node_create(AST_CAST_INT2FLOAT);
                     if (cast == NULL)
                     {
+                        err_code = INTERNAL_ERROR;
                         // TODO internal error
                         return false;
                     }
@@ -806,6 +831,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             }
             if (param_expr != NULL) // expected parameters ended, but expressions continue
             {
+                err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
                 // TODO error - unmatching parameter count
                 return false;
             }
@@ -817,6 +843,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                 semantic_datatype_clear(res_dt);
                 if (!datatypes_combine(res_dt, func_st->datatype))
                 {
+                    err_code = INTERNAL_ERROR;
                     // TODO internal error
                     return false;
                 }
@@ -839,6 +866,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             expr->semantic_type = semantic_datatype_duplicate(res_dt);
             if (expr->semantic_type == NULL)
             {
+                err_code = INTERNAL_ERROR;
                 // TODO internal error
                 return false;
             }
@@ -865,6 +893,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             {
                 if (arg == NULL)
                 {
+                    err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
                     // TODO unmatching argument count
                     return false;
                 }
@@ -880,6 +909,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                 // can't do this by datatypes_are_compatible(), because the vector's cotents are just base datatyeps
                 if (res_dt->class_types_count > 0)
                 {
+                    err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                     // TODO unmatching argument datatype
                     return false;
                 }
@@ -893,6 +923,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                         node_AST_t *cast = ast_node_create(AST_CAST_INT2FLOAT);
                         if (cast == NULL)
                         {
+                            err_code = INTERNAL_ERROR;
                             // TODO internal error
                             return false;
                         }
@@ -913,6 +944,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                         goto pass;
                     }
 
+                    err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                     // TODO unmatchin argument datatype
                     return false;
                 }
@@ -925,6 +957,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             // if more arguments to come...
             if (arg != NULL)
             {
+                err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
                 // TODO error - unmatching argument count
                 return false;
             }
@@ -932,12 +965,14 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             // set res_dt to the result
             if (!datatypes_combine(res_dt, func_st->datatype))
             {
+                err_code = INTERNAL_ERROR;
                 // TODO internal error
                 return false;
             }
             expr->semantic_type = semantic_datatype_duplicate(func_st->datatype);
             if (expr->semantic_type == NULL)
             {
+                err_code = INTERNAL_ERROR;
                 // TODO internal error
                 return false;
             }
@@ -946,6 +981,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         // not a class nor a function
         else
         {
+            err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
             // TODO error - not a function or class
             return false;
         }
@@ -1014,12 +1050,14 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
 
         if (id_elem == NULL)
         {
+            err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
             // TODO not found (undeclared var usage)
             return false;
         }
 
         if (id_elem->type != STE_VAR && id_elem->type != STE_VAL)
         {
+            err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
             // TODO not an identifier (val/var)
             return false;
         }
@@ -1032,6 +1070,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         expr->semantic_type = semantic_datatype_duplicate(id_elem->datatype);
         if (!cpy_res || expr->semantic_type == NULL)
         {
+            err_code = INTERNAL_ERROR;
             // TODO internal error
             return false;
         }
@@ -1050,6 +1089,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         }
         if (res_dt->class_types_count > 0 || !DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_BOOL))
         {
+            err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
             // TODO condition must be bool err
             return false;
         }
@@ -1074,7 +1114,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             else_dt->has_been_semantized = true;
             if (!resolve_block(expr->as.if_stmt.else_body, symtable, stack, else_dt))
             {
-                // TODO error
+                // TODO maybe
                 ast_type_free(else_dt);
                 return false;
             }
@@ -1101,6 +1141,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         tested_dt->has_been_semantized = true;
         if (tested_dt == NULL)
         {
+            err_code = INTERNAL_ERROR;
             // TODO internal error
             return false;
         }
@@ -1115,6 +1156,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         tmp_dt->has_been_semantized = true;
         if (tmp_dt == NULL)
         {
+            err_code = INTERNAL_ERROR;
             // TODO internal error
             return false;
         }
@@ -1124,6 +1166,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         covered_dt->has_been_semantized = true;
         if (covered_dt == NULL)
         {
+            err_code = INTERNAL_ERROR;
             // TODO internal error
             return false;
         }
@@ -1150,6 +1193,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
 
                 if (!datatype_is_subset(tested_dt, tmp_dt))
                 {
+                    err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                     // TODO unmatchable value err
                     return false;
                 }
@@ -1170,6 +1214,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                 // pat_type must be a subset of tested_dt
                 if (!datatype_is_subset(tested_dt, match_case->as.case_branch.pat_type))
                 {
+                    err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                     // TODO unmatchable value err
                     return false;
                 }
@@ -1177,6 +1222,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                 // add to covered cases
                 if (!datatypes_combine(covered_dt, match_case->as.case_branch.pat_type))
                 {
+                    err_code = INTERNAL_ERROR;
                     // TODO internal error
                     return false;
                 }
@@ -1188,6 +1234,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                 // append scope id
                 if (!add_scope_id(&match_case->as.case_branch.ident_name, stack))
                 {
+                    err_code = INTERNAL_ERROR;
                     // TODO internal error
                     return false;
                 }
@@ -1196,6 +1243,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                 symtable_element_t *val_el = symtable_lookup_add(symtable, match_case->as.case_branch.ident_name.data);
                 if (val_el == NULL)
                 {
+                    err_code = INTERNAL_ERROR;
                     // TODO internal error
                     return false;
                 }
@@ -1211,12 +1259,14 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                 symtable_element_t *class_el = symtable_find(*symtable, match_case->as.case_branch.ident_name.data);
                 if (class_el == NULL || class_el->type != STE_CASE_CLASS)
                 {
+                    err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
                     // TODO undefined class err or not a case class
                     return false;
                 }
                 // must be a subset
                 if (!datatype_is_subset(tested_dt, class_el->datatype))
                 {
+                    err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                     // TODO err - invalid case (class not a parameter)
                     return false;
                 }
@@ -1224,6 +1274,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                 // add to covered cases
                 if (!datatypes_combine(covered_dt, class_el->datatype))
                 {
+                    err_code = INTERNAL_ERROR;
                     // TODO internal err
                     return false;
                 }
@@ -1237,6 +1288,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                 {
                     if (par == NULL)
                     {
+                        err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
                         // TODO error - not enough parameters for case class
                         return false;
                     }
@@ -1244,6 +1296,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                     // append scope id
                     if (!add_scope_id(&par->as.ident.name, stack))
                     {
+                        err_code = INTERNAL_ERROR;
                         // TODO internal error
                         return false;
                     }
@@ -1253,6 +1306,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                     par->semantic_type->has_been_semantized = true;
                     if (par->semantic_type == NULL)
                     {
+                        err_code = INTERNAL_ERROR;
                         // TODO internal error
                         return false;
                     }
@@ -1262,11 +1316,13 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                     symtable_element_t *par_el = symtable_lookup_add(symtable, par->as.ident.name.data);
                     if (par_el == NULL)
                     {
+                        err_code = INTERNAL_ERROR;
                         // TODO internal error
                         return false;
                     }
                     if (par_el->type != STE_UNKNOWN) // not the first one
                     {
+                        err_code = SEMANTIC_ERROR_INVALID_REDEFINITION;
                         // TODO two parameters of the same name err
                         return false;
                     }
@@ -1279,6 +1335,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                 }
                 if (par != NULL)
                 {
+                    err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
                     // TODO error - too many parameters
                     return false;
                 }
@@ -1292,6 +1349,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                 // all cases automatically covered
                 if (!datatypes_combine(covered_dt, tested_dt))
                 {
+                    err_code = INTERNAL_ERROR;
                     // TODO internal error
                     return false;
                 }
@@ -1315,6 +1373,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                 // the condition datatype must be strictly bool
                 if (tmp_dt->class_types_count > 0 || !DT_ARE_SAME_DATATYPES(tmp_dt->base_type, DT_BOOL))
                 {
+                    err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                     // TODO condition must be bool err
                     return false;
                 }
@@ -1336,6 +1395,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             // combine with res_dt - it's a part of the final datatype
             if (!datatypes_combine(res_dt, tmp_dt))
             {
+                err_code = INTERNAL_ERROR;
                 // TODO internal error
                 return false;
             }
@@ -1351,6 +1411,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         // check if all datatypes are covered
         if (!are_same_types(tested_dt, covered_dt))
         {
+            err_code = SEMANTIC_ERROR_OTHER;
             // TODO err - not all cases covered
             return false;
         }
@@ -1432,6 +1493,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             // works as datatype copy
             if (!datatypes_combine(res_dt, param->as.param.data_type) || expr->semantic_type == NULL)
             {
+                err_code = INTERNAL_ERROR;
                 // TODO internal error
                 return false;
             }
@@ -1447,12 +1509,14 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         symtable_element_t *memb_func = symtable_find(*symtable, expr->as.member_access.member_name.data);
         if (memb_func == NULL)
         {
+            err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
             // TODO error - member function not defined
             return false;
         }
 
         if (memb_func->type != STE_FUNCTION)
         {
+            err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
             // TODO invalid member
             return false;
         }
@@ -1460,6 +1524,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         // check if both have parentheses (or not)
         if (expr->as.member_access.has_parens != memb_func->fun_node->as.fun_decl.has_param_parens)
         {
+            err_code = SEMANTIC_ERROR_OTHER;
             // TODO error missing / extra parentheses
             return false;
         }
@@ -1484,8 +1549,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
     }
 
     return true;
-
-    // TODO check if compatible with member functions (there is no member func call case so far)
 }
 
 // PRE - THIS FUNCTION DOES NOT INCREASE SCOPE_NUMBER (need to do it beforehand)
@@ -1518,6 +1581,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
             // add to symtable
             if (!add_scope_id(&curr_node->as.var_decl.name, stack))
             {
+                err_code = INTERNAL_ERROR;
                 // TODO internal error
                 return false;
             }
@@ -1526,6 +1590,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
             // if previously declared...
             if (var_elem->type != STE_UNKNOWN)
             {
+                err_code = SEMANTIC_ERROR_INVALID_REDEFINITION;
                 // TODO err - redefinition
                 return false;
             }
@@ -1546,6 +1611,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                 bool cast_needed = false;
                 if (!datatypes_are_compatible(curr_node->as.var_decl.declared_type, ret_dt, &cast_needed))
                 {
+                    err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                     // TODO error - unmatching types during var init
                     return false;
                 }
@@ -1555,6 +1621,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                     node_AST_t *new_node = ast_node_create(AST_CAST_INT2FLOAT);
                     if (new_node == NULL)
                     {
+                        err_code = INTERNAL_ERROR;
                         // TODO internal error
                         return false;
                     }
@@ -1571,6 +1638,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                 semantic_datatype_t *new_dt = semantic_datatype_duplicate(ret_dt);
                 if (new_dt == NULL)
                 {
+                    err_code = INTERNAL_ERROR;
                     // TODO internal error
                     return false;
                 }
@@ -1595,12 +1663,21 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
 
             if (var == NULL)
             {
+                err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
                 // TODO err - undefined variable
                 return false;
             }
 
             if (var->type != STE_VAR)
             {
+                if (var->type == STE_VAL)
+                {
+                    err_code = SEMANTIC_ERROR_INVALID_WRITE;
+                }
+                else
+                {
+                    err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
+                }
                 // TODO unmatching type for assignment or val editation
                 return false;
             }
@@ -1616,6 +1693,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
             bool cast_need = false;
             if (!datatypes_are_compatible(var->datatype, ret_dt, &cast_need))
             {
+                err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                 // TODO unmatching types for assignment
                 return false;
             }
@@ -1625,6 +1703,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                 node_AST_t *new_node = ast_node_create(AST_CAST_INT2FLOAT);
                 if (new_node == NULL)
                 {
+                    err_code = INTERNAL_ERROR;
                     // TODO internal error
                     return false;
                 }
@@ -1635,6 +1714,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
             curr_node->semantic_type = semantic_datatype_duplicate(ret_dt);
             if (curr_node->semantic_type == NULL)
             {
+                err_code = INTERNAL_ERROR;
                 // TODO internal error
                 return false;
             }
@@ -1656,6 +1736,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
             // the condition datatype must be strictly bool
             if (ret_dt->class_types_count > 0 || !DT_ARE_SAME_DATATYPES(ret_dt->base_type, DT_BOOL))
             {
+                err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                 // TODO condition must be bool err
                 return false;
             }
@@ -1685,6 +1766,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
             }
             if (ret_dt->class_types_count > 0 || !DT_ARE_SAME_DATATYPES(ret_dt->base_type, DT_INT))
             {
+                err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                 // TODO not Int iterator start value
                 return false;
             }
@@ -1697,6 +1779,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
             }
             if (ret_dt->class_types_count > 0 || !DT_ARE_SAME_DATATYPES(ret_dt->base_type, DT_INT))
             {
+                err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                 // TODO not Int iterator end value
                 return false;
             }
@@ -1711,7 +1794,8 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                 }
                 if (ret_dt->class_types_count > 0 || !DT_ARE_SAME_DATATYPES(ret_dt->base_type, DT_INT))
                 {
-                    // TODO not Int iterator end value
+                    err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
+                    // TODO not Int iterator step value
                     return false;
                 }
 
@@ -1720,6 +1804,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                 {
                     if (curr_node->as.for_stmt.step_expr->as.literal.lit.integer_val == 0)
                     {
+                        err_code = SEMANTIC_ERROR_OTHER;
                         // TODO error (10) - step size 0
                         return false;
                     }
@@ -1736,12 +1821,14 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
             //  pushing iterator
             if (!add_scope_id(&curr_node->as.for_stmt.iter_name, stack))
             {
+                err_code = INTERNAL_ERROR;
                 // TODO internal error
                 return false;
             }
             symtable_element_t *it_el = symtable_lookup_add(symtable, curr_node->as.for_stmt.iter_name.data);
             if (it_el == NULL)
             {
+                err_code = INTERNAL_ERROR;
                 // TODO internal error
                 return false;
             }
@@ -1749,6 +1836,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
             it_dt->has_been_semantized = true;
             if (it_dt == NULL)
             {
+                err_code = INTERNAL_ERROR;
                 // TODO internal error
                 return false;
             }
@@ -1768,6 +1856,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                 // the condition datatype must be strictly bool
                 if (ret_dt->class_types_count > 0 || !DT_ARE_SAME_DATATYPES(ret_dt->base_type, DT_BOOL))
                 {
+                    err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                     // TODO condition must be bool err
                     return false;
                 }
@@ -1779,7 +1868,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
             // now, resolve the body
             if (!resolve_block(curr_node->as.for_stmt.body, symtable, stack, ret_dt))
             {
-                // TODO err
+                // TODO maaybe
                 return false;
             }
             semantic_datatype_clear(ret_dt); // clear for unit
@@ -1798,6 +1887,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
             // any return is invalid for an unexplicitly typed function
             if (resolving_func->as.fun_decl.ret_type == NULL)
             {
+                err_code = SEMANTIC_ERROR_OTHER;
                 // TODO error - return on a function that is not explicitly typed
                 return false;
             }
@@ -1809,6 +1899,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                 if (resolving_func->as.fun_decl.ret_type->class_types_count > 0 ||
                     !DT_ARE_SAME_DATATYPES(resolving_func->as.fun_decl.ret_type->base_type, DT_UNIT))
                 {
+                    err_code = SEMANTIC_ERROR_OTHER;
                     // TODO error - just return with unexplicitly said :Unit
                     return false;
                 }
@@ -1833,6 +1924,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
             bool cast_needed = false;
             if (!datatypes_are_compatible(resolving_func->as.fun_decl.ret_type, ret_dt, &cast_needed))
             {
+                err_code = INTERNAL_ERROR;
                 // TODO internal error
                 return false;
             }
@@ -1843,6 +1935,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                 node_AST_t *new_node = ast_node_create(AST_CAST_INT2FLOAT);
                 if (new_node == NULL)
                 {
+                    err_code = INTERNAL_ERROR;
                     // TODO internal error
                     return false;
                 }
@@ -1876,6 +1969,7 @@ bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, sc
 
     if (ste_function->fun_res_state == RS_RESOLVING)
     {
+        err_code = SEMANTIC_ERROR_OTHER;
         // TODO error - cyclic dependency of return types
         return false;
     }
@@ -1898,6 +1992,7 @@ bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, sc
     {
         if (!add_scope_id(&param->as.param.name, stack))
         {
+            err_code = INTERNAL_ERROR;
             // TODO internal error
             return false;
         }
@@ -1906,6 +2001,7 @@ bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, sc
 
         if (elem->type != STE_UNKNOWN) // if already added
         {
+            err_code = SEMANTIC_ERROR_INVALID_REDEFINITION;
             // TODO error - double parameter with the same name
             return false;
         }
@@ -1942,6 +2038,7 @@ bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, sc
         bool needs_cast = false;
         if (!datatypes_are_compatible(ste_function->datatype, ret_val, &needs_cast) || needs_cast)
         {
+            err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
             // TODO error - declared return type and actual return type don't match
             return false;
         }
@@ -1949,6 +2046,7 @@ bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, sc
         // the return value is still the whole declared thing
         if (!datatypes_combine(ret_val, ste_function->datatype))
         {
+            err_code = INTERNAL_ERROR;
             // TODO internal error
             return false;
         }
@@ -2021,6 +2119,7 @@ bool semantic_analysis(node_AST_t *ast_head)
                     main_encountered = true;
                 else
                 {
+                    err_code = SEMANTIC_ERROR_INVALID_REDEFINITION;
                     // TODO error - two mains
                     return false;
                 }
@@ -2033,6 +2132,7 @@ bool semantic_analysis(node_AST_t *ast_head)
             // if not first occurence
             if (fun_elem->type != STE_UNKNOWN)
             {
+                err_code = SEMANTIC_ERROR_INVALID_REDEFINITION;
                 // TODO error - double occurence
                 return false;
             }
@@ -2055,6 +2155,7 @@ bool semantic_analysis(node_AST_t *ast_head)
             node_AST_t *par = curr_node->as.fun_decl.first_param;
             if (curr_node->as.fun_decl.is_main && par != NULL)
             {
+                err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
                 // TODO err - main with parameters
                 return false;
             }
@@ -2063,6 +2164,7 @@ bool semantic_analysis(node_AST_t *ast_head)
                 assert(par->type == AST_PARAM); // TODO debug
                 if (par->as.param.data_type == NULL)
                 {
+                    err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
                     // TODO unexplicit parameter datatype error
                     return false;
                 }
@@ -2105,6 +2207,7 @@ bool semantic_analysis(node_AST_t *ast_head)
             // if not first occurence
             if (class_elem->type != STE_UNKNOWN)
             {
+                err_code = SEMANTIC_ERROR_INVALID_REDEFINITION;
                 // TODO error - double occurence
                 return false;
             }
@@ -2126,6 +2229,7 @@ bool semantic_analysis(node_AST_t *ast_head)
             if (cl_id == NULL || dt_cl_type == NULL ||
                 !vector_init(&class_dt->class_types.class_ids, sizeof(char *), 1))
             {
+                err_code = INTERNAL_ERROR;
                 // TODO internal error
                 return false;
             }
@@ -2136,6 +2240,7 @@ bool semantic_analysis(node_AST_t *ast_head)
             datatype_vector_t *dt_vec = &dt_cl_type->base_types;
             if (!vector_init(dt_vec, sizeof(datatype_t), 4))
             {
+                err_code = INTERNAL_ERROR;
                 // TODO internal error
                 return false;
             }
@@ -2147,11 +2252,13 @@ bool semantic_analysis(node_AST_t *ast_head)
             {
                 if (curr_dt->as.param.data_type == NULL)
                 {
+                    err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
                     // TODO error - must be explicit
                     return false;
                 }
                 if (curr_dt->as.param.data_type->class_types_count > 0)
                 {
+                    err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                     // TODO error - don't support nested classes (please)
                     return false;
                 }
@@ -2159,6 +2266,7 @@ bool semantic_analysis(node_AST_t *ast_head)
                 // add datatype to vector
                 if (!datatype_vector_add(dt_vec, curr_dt->as.param.data_type->base_type))
                 {
+                    err_code = INTERNAL_ERROR;
                     // TODO internal error
                     return false;
                 }
@@ -2188,6 +2296,7 @@ bool semantic_analysis(node_AST_t *ast_head)
             // if not first occurence
             if (alias_elem->type != STE_UNKNOWN)
             {
+                err_code = SEMANTIC_ERROR_INVALID_REDEFINITION;
                 // TODO error - double occurence
                 return false;
             }
@@ -2211,6 +2320,7 @@ bool semantic_analysis(node_AST_t *ast_head)
     // check if any main has been found
     if (!main_encountered)
     {
+        err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
         // TODO err - missing main
         return false;
     }
@@ -2257,6 +2367,7 @@ bool semantic_analysis(node_AST_t *ast_head)
             if (curr_node->as.fun_decl.is_main &&
                 (tmp_dt->class_types_count > 0 || !DT_ARE_SAME_DATATYPES(tmp_dt->base_type, DT_UNIT)))
             {
+                err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                 // TODO non-unit main
                 return false;
             }
@@ -2305,6 +2416,7 @@ bool convert_all_types(node_AST_t *ast_head, symtable_t symtab)
                 param->semantic_type = semantic_datatype_duplicate(param->as.param.data_type);
                 if (param->semantic_type == NULL)
                 {
+                    err_code = INTERNAL_ERROR;
                     // TODO alloc err
                     return false;
                 }
