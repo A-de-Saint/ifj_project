@@ -380,12 +380,19 @@ static inline void semantic_datatype_clear(semantic_datatype_t *datatype)
     datatype->base_type = DT_EMPTY;
     if (datatype->class_types_count > 0)
     {
-        vector_free(&datatype->class_types.class_ids);
-        for (size_t i = 0; i < datatype->class_types_count; i++)
+        for (size_t i = 0; i < datatype->class_types.class_ids.count; i++)
         {
-            vector_free(&datatype->class_types.class_types->base_types);
+            free(class_ids_vector_get_data(&datatype->class_types.class_ids, i));
         }
-        free(datatype->class_types.class_types);
+        vector_free(&datatype->class_types.class_ids);
+        if (datatype->class_types.class_types != NULL)
+        {
+            for (size_t i = 0; i < datatype->class_types_count; i++)
+            {
+                vector_free(&datatype->class_types.class_types[i].base_types);
+            }
+            free(datatype->class_types.class_types);
+        }
         datatype->class_types_count = 0;
     }
 }
@@ -401,6 +408,7 @@ bool semantic_datatype_input_classes(semantic_datatype_t *datatype, symtable_t s
 {
     // shouldnt happen
     assert(!datatype->has_been_semantized); // TODO debug
+    datatype->has_been_semantized = true;
 
     // if no classes present, no need to do anything
     if (datatype->class_types_count == 0)
@@ -413,6 +421,7 @@ bool semantic_datatype_input_classes(semantic_datatype_t *datatype, symtable_t s
     }
 
     size_t measured_count = 0;
+    size_t orig_count     = datatype->class_types_count;
 
     for (size_t i = 0; i < datatype->class_types_count; i++)
     {
@@ -460,7 +469,7 @@ bool semantic_datatype_input_classes(semantic_datatype_t *datatype, symtable_t s
     }
 
     // now, free all the vectors that were saved for classes that just didn't come
-    for (size_t j = measured_count; j < datatype->class_types_count; j++)
+    for (size_t j = measured_count; j < orig_count; j++)
     {
         vector_free(&datatype->class_types.class_types[j].base_types);
     }
@@ -519,6 +528,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
 
         // both sides must be the same datatype
         semantic_datatype_t *left_res_dt = ast_type_create();
+        left_res_dt->has_been_semantized = true;
         if (!resolve_expression(expr->as.bin_op.left, symtable, stack, left_res_dt))
             goto ast_bin_err;
         if (!resolve_expression(expr->as.bin_op.right, symtable, stack, res_dt))
@@ -532,14 +542,15 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         }
 
         // on unions too (I believe) - both must contain only one datatype
-        if (!DT_ARE_SAME_DATATYPES(left_res_dt->base_type, DT_UNIT) &&
-            !DT_ARE_SAME_DATATYPES(left_res_dt->base_type, DT_BOOL) &&
-            !DT_ARE_SAME_DATATYPES(left_res_dt->base_type, DT_INT) &&
-            !DT_ARE_SAME_DATATYPES(left_res_dt->base_type, DT_DOUBLE) &&
-            !DT_ARE_SAME_DATATYPES(left_res_dt->base_type, DT_STRING) &&
-            !DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_UNIT) && !DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_BOOL) &&
-            !DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_INT) && !DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_DOUBLE) &&
-            !DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_STRING))
+        if ((!DT_ARE_SAME_DATATYPES(left_res_dt->base_type, DT_UNIT) &&
+             !DT_ARE_SAME_DATATYPES(left_res_dt->base_type, DT_BOOL) &&
+             !DT_ARE_SAME_DATATYPES(left_res_dt->base_type, DT_INT) &&
+             !DT_ARE_SAME_DATATYPES(left_res_dt->base_type, DT_DOUBLE) &&
+             !DT_ARE_SAME_DATATYPES(left_res_dt->base_type, DT_STRING)) ||
+            (!DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_UNIT) && !DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_BOOL) &&
+             !DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_INT) &&
+             !DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_DOUBLE) &&
+             !DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_STRING)))
         {
             goto ast_bin_err;
         }
@@ -559,7 +570,9 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         else
         {
             // '==' and '!=' can be on any type (if same)
-            if (DT_ARE_SAME_DATATYPES(left_res_dt->base_type, res_dt->base_type))
+            if (DT_ARE_SAME_DATATYPES(left_res_dt->base_type, res_dt->base_type) &&
+                expr->as.bin_op.op_type == TT_BOOL_OPERATOR &&
+                (expr->as.bin_op.bool_op == BOP_EQ || expr->as.bin_op.bool_op == BOP_NE))
             {
                 goto ast_bin_pass;
             }
@@ -788,7 +801,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             {
                 // this works as a copy without pointer failures
                 semantic_datatype_clear(res_dt);
-                if (datatypes_combine(res_dt, func_st->datatype))
+                if (!datatypes_combine(res_dt, func_st->datatype))
                 {
                     // TODO internal error
                     return false;
@@ -1044,6 +1057,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             scope_number++;
             scope_stack_push(stack, scope_number);
             semantic_datatype_t *else_dt = ast_type_create(); // need to create a completely new datatype
+            else_dt->has_been_semantized = true;
             if (!resolve_block(expr->as.if_stmt.else_body, symtable, stack, else_dt))
             {
                 // TODO error
@@ -1070,6 +1084,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
 
         // resolve tested expression
         semantic_datatype_t *tested_dt = ast_type_create();
+        tested_dt->has_been_semantized = true;
         if (tested_dt == NULL)
         {
             // TODO internal error
@@ -1083,6 +1098,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
 
         // temporary helper datatype - for match cases
         semantic_datatype_t *tmp_dt = ast_type_create();
+        tmp_dt->has_been_semantized = true;
         if (tmp_dt == NULL)
         {
             // TODO internal error
@@ -1091,6 +1107,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
 
         // datatype storing covered cases
         semantic_datatype_t *covered_dt = ast_type_create();
+        covered_dt->has_been_semantized = true;
         if (covered_dt == NULL)
         {
             // TODO internal error
@@ -1218,7 +1235,8 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                     }
 
                     // also add datatype to the parameter
-                    par->semantic_type = ast_type_create();
+                    par->semantic_type                      = ast_type_create();
+                    par->semantic_type->has_been_semantized = true;
                     if (par->semantic_type == NULL)
                     {
                         // TODO internal error
@@ -1714,6 +1732,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                 return false;
             }
             semantic_datatype_t *it_dt = ast_type_create();
+            it_dt->has_been_semantized = true;
             if (it_dt == NULL)
             {
                 // TODO internal error
@@ -1791,6 +1810,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
             if (resolving_func->as.fun_decl.ret_type->class_types_count == 0 &&
                 DT_ARE_SAME_DATATYPES(resolving_func->as.fun_decl.ret_type->base_type, DT_UNIT))
             {
+                semantic_datatype_clear(ret_dt);
                 ret_dt->base_type = DT_UNIT;
                 break;
             }
@@ -1923,6 +1943,7 @@ bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, sc
     {
         // copy return value and store it
         fun_node->as.fun_decl.ret_type = semantic_datatype_duplicate(ret_val);
+        // TODO NULL check
 
         // reference in symtable
         ste_function->datatype = fun_node->as.fun_decl.ret_type;
@@ -2134,6 +2155,7 @@ bool semantic_analysis(node_AST_t *ast_head)
             // add to semantic_datatype
             class_dt->class_types_count       = 1;
             class_dt->class_types.class_types = dt_cl_type;
+            class_dt->has_been_semantized     = true;
 
             // finally, add the damn type to the symtable
             class_elem->datatype = class_dt;
@@ -2210,6 +2232,7 @@ bool semantic_analysis(node_AST_t *ast_head)
             assert(fun_elem->fun_res_state != RS_RESOLVING); // should not happen // TODO debug
 
             semantic_datatype_t *tmp_dt = ast_type_create();
+            tmp_dt->has_been_semantized = true;
             if (!resolve_function(fun_elem, &symtable, &scope_stack, tmp_dt))
             {
                 // TODO maybe
@@ -2480,7 +2503,7 @@ bool convert_extension(node_AST_t *ext_node)
         // copy identifier
         param->as.param.name.data     = dynamic_buffer_export(&ext_node->as.extension.recv_name);
         param->as.param.name.size     = ext_node->as.extension.recv_name.size;
-        param->as.param.name.capacity = ext_node->as.extension.recv_name.size;
+        param->as.param.name.capacity = ext_node->as.extension.recv_name.size + 1;
         if (param->as.param.name.data == NULL)
             goto db_err;
 
@@ -2489,10 +2512,11 @@ bool convert_extension(node_AST_t *ext_node)
         fun->as.fun_decl.first_param = param;
 
         // link the function among other functions
-        fun->next      = ext_node->next;
-        ext_node->next = fun;
+        node_AST_t *tmp = fun->next;
+        fun->next       = ext_node->next;
+        ext_node->next  = fun;
 
-        fun = fun->next;
+        fun = tmp;
 
         continue;
 
