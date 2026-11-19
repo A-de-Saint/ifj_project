@@ -7,6 +7,7 @@
  * @todo Add built-in functions support
  */
 
+#define _POSIX_C_SOURCE 200809L
 #include "semantic_analysis.h"
 #include "error.h"
 #include "symtable.h"
@@ -62,6 +63,7 @@ unsigned scope_number = 0;
 // global pointer to the function that is now being resolved
 node_AST_t *resolving_func = NULL;
 
+/*
 char *strdup(char *str)
 {
     char *new_str = malloc(strlen(str) + 1);
@@ -69,7 +71,7 @@ char *strdup(char *str)
         return NULL;
     strcpy(new_str, str);
     return new_str;
-}
+}*/
 
 static inline bool add_scope_id(dynamic_buffer_t *identifier, scope_stack_t *stack)
 {
@@ -791,7 +793,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                 bool needs_cast = false;
                 if (!datatypes_are_compatible(fun_param->as.param.data_type, res_dt, &needs_cast))
                 {
-                    err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
+                    err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
                     // TODO invalid parameter datatypes
                     return false;
                 }
@@ -1887,7 +1889,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
             // any return is invalid for an unexplicitly typed function
             if (resolving_func->as.fun_decl.ret_type == NULL)
             {
-                err_code = SEMANTIC_ERROR_OTHER;
+                err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                 // TODO error - return on a function that is not explicitly typed
                 return false;
             }
@@ -1899,7 +1901,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                 if (resolving_func->as.fun_decl.ret_type->class_types_count > 0 ||
                     !DT_ARE_SAME_DATATYPES(resolving_func->as.fun_decl.ret_type->base_type, DT_UNIT))
                 {
-                    err_code = SEMANTIC_ERROR_OTHER;
+                    err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                     // TODO error - just return with unexplicitly said :Unit
                     return false;
                 }
@@ -1969,7 +1971,7 @@ bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, sc
 
     if (ste_function->fun_res_state == RS_RESOLVING)
     {
-        err_code = SEMANTIC_ERROR_OTHER;
+        err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
         // TODO error - cyclic dependency of return types
         return false;
     }

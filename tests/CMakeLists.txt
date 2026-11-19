@@ -83,3 +83,13 @@ endif()
 if (TARGET syntactic_analysis_test)
     target_link_options(syntactic_analysis_test PRIVATE "-Wl,--wrap=ast_node_free")
 endif()
+
+if (TARGET libsemantic_analysis)
+    target_sources(libsemantic_analysis PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/ast.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/symtable.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/util.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/error.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/scanner.c"
+    )
+endif()
