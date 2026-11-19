@@ -9,6 +9,7 @@
 extern "C" {
 #include "util.h"
 #include "ast.h"
+#include "code_generator.h"
 
 extern dynamic_buffer_t body;
 extern dynamic_buffer_t defvars;
@@ -160,6 +161,109 @@ protected:
         size_t size = 0;
         FILE *out   = open_memstream(&buf, &size);
         *ok         = gen_function(fn, out);
+        fclose(out);
+        std::string result = buf ? buf : "";
+        free(buf);
+        return result;
+    }
+
+    // propojí uzly přes ->next a vrátí první
+    node_AST_t *chain(std::initializer_list<node_AST_t *> items)
+    {
+        node_AST_t *first = nullptr;
+        node_AST_t **link = &first;
+        for (node_AST_t *item : items)
+        {
+            *link = item;
+            link  = &item->next;
+        }
+        return first;
+    }
+
+    node_AST_t *bool_lit(bool value)
+    {
+        node_AST_t *n              = new_node(AST_LITERAL);
+        n->as.literal.lit.lit_type = LT_BOOL;
+        n->as.literal.lit.bool_val = value;
+        return n;
+    }
+
+    node_AST_t *unit_lit()
+    {
+        node_AST_t *n              = new_node(AST_LITERAL);
+        n->semantic_type           = &unit_type_;
+        n->as.literal.lit.lit_type = LT_UNIT;
+        return n;
+    }
+
+    node_AST_t *str_lit(const char *text)
+    {
+        node_AST_t *n                 = new_node(AST_LITERAL);
+        n->as.literal.lit.lit_type    = LT_STRING;
+        n->as.literal.lit.string_val  = const_cast<char *>(text); // generátor jen čte
+        return n;
+    }
+
+    node_AST_t *arith(operator_t op, node_AST_t *l, node_AST_t *r)
+    {
+        node_AST_t *n   = plus(l, r);
+        n->as.bin_op.op = op;
+        return n;
+    }
+
+    node_AST_t *compare(bool_operator_t op, node_AST_t *l, node_AST_t *r)
+    {
+        node_AST_t *n        = new_node(AST_BIN_OP);
+        n->as.bin_op.op_type = TT_BOOL_OPERATOR;
+        n->as.bin_op.bool_op = op;
+        n->as.bin_op.left    = l;
+        n->as.bin_op.right   = r;
+        return n;
+    }
+
+    node_AST_t *call(const char *name, std::initializer_list<node_AST_t *> args)
+    {
+        node_AST_t *n = new_node(AST_FUNC_CALL);
+        set_name(&n->as.func_call.func_name, name);
+        n->as.func_call.first_arg = chain(args);
+        return n;
+    }
+
+    node_AST_t *make_while(node_AST_t *cond, node_AST_t *loop_body)
+    {
+        node_AST_t *n         = new_node(AST_WHILE);
+        n->as.while_stmt.cond = cond;
+        n->as.while_stmt.body = loop_body;
+        return n;
+    }
+
+    node_AST_t *make_if(node_AST_t *cond, node_AST_t *then_body, node_AST_t *else_body)
+    {
+        node_AST_t *n           = new_node(AST_IF);
+        n->as.if_stmt.cond      = cond;
+        n->as.if_stmt.then_body = then_body;
+        n->as.if_stmt.else_body = else_body;
+        return n;
+    }
+
+    node_AST_t *program(std::initializer_list<node_AST_t *> decls)
+    {
+        node_AST_t *n            = new_node(AST_PROGRAM);
+        n->as.program.first_decl = chain(decls);
+        return n;
+    }
+
+    // spustí generate_code a vrátí, co zapsala na výstup
+    std::string run_program(node_AST_t *prog, bool *ok)
+    {
+        // generate_code si buffery inicializuje sama, ty z fixture proto nejdřív uvolníme
+        dynamic_buffer_free(&body);
+        dynamic_buffer_free(&defvars);
+
+        char *buf   = nullptr;
+        size_t size = 0;
+        FILE *out   = open_memstream(&buf, &size);
+        *ok         = generate_code(prog, out);
         fclose(out);
         std::string result = buf ? buf : "";
         free(buf);
@@ -514,4 +618,240 @@ TEST_F(CodeGenTest, FunctionWithoutBodyFails)
     bool ok = true;
     run_function(f, &ok);
     EXPECT_FALSE(ok);
+}
+
+/* ------------------------- print a volání funkcí ------------------------- */
+
+TEST_F(CodeGenTest, PrintInt)
+{
+    ASSERT_TRUE(gen_expr(call("print", {int_lit(5)})));
+    EXPECT_STREQ(body.data, "PUSHS int@5\nPOPS GF@%tmp1\nWRITE GF@%tmp1\nPUSHS nil@nil\n");
+}
+
+TEST_F(CodeGenTest, PrintUnitWritesParentheses)
+{
+    ASSERT_TRUE(gen_expr(call("print", {unit_lit()})));
+    EXPECT_STREQ(body.data, "PUSHS nil@nil\nPOPS GF@%discard\nWRITE string@()\nPUSHS nil@nil\n");
+}
+
+TEST_F(CodeGenTest, PrintWithoutArgumentFails)
+{
+    EXPECT_FALSE(gen_expr(call("print", {})));
+}
+
+TEST_F(CodeGenTest, CallPushesArgumentsLeftToRight)
+{
+    ASSERT_TRUE(gen_expr(call("f", {int_lit(1), int_lit(2)})));
+    EXPECT_STREQ(body.data, "PUSHS int@1\nPUSHS int@2\nCALL fn$f\n");
+}
+
+TEST_F(CodeGenTest, CallWithoutArguments)
+{
+    ASSERT_TRUE(gen_expr(call("f", {})));
+    EXPECT_STREQ(body.data, "CALL fn$f\n");
+}
+
+TEST_F(CodeGenTest, NestedCall)
+{
+    ASSERT_TRUE(gen_expr(call("f", {call("g", {int_lit(1)})})));
+    EXPECT_STREQ(body.data, "PUSHS int@1\nCALL fn$g\nCALL fn$f\n");
+}
+
+TEST_F(CodeGenTest, CallStatementDiscardsResult)
+{
+    ASSERT_TRUE(gen_stmt(call("f", {}), false));
+    EXPECT_STREQ(body.data, "CALL fn$f\nPOPS GF@%discard\n");
+}
+
+/* ------------------------- while ------------------------- */
+
+TEST_F(CodeGenTest, WhileLoop)
+{
+    ASSERT_NE(declare_var("x"), nullptr); // LF@x$1
+    // while x < 3 do x = x + 1
+    node_AST_t *loop = make_while(compare(BOP_LT, ident("x"), int_lit(3)),
+                                  block({assign("x", plus(ident("x"), int_lit(1)))}));
+
+    ASSERT_TRUE(gen_stmt(loop, false));
+    EXPECT_STREQ(body.data,
+                 "LABEL while$1$start\n"
+                 "PUSHS LF@x$1\nPUSHS int@3\nLTS\n"
+                 "PUSHS bool@false\nJUMPIFEQS while$1$end\n"
+                 "PUSHS LF@x$1\nPUSHS int@1\nADDS\nPOPS LF@x$1\n"
+                 "JUMP while$1$start\n"
+                 "LABEL while$1$end\n");
+}
+
+TEST_F(CodeGenTest, WhileYieldsNilWhenValueWanted)
+{
+    node_AST_t *loop = make_while(bool_lit(false), block({int_lit(1)}));
+
+    ASSERT_TRUE(gen_stmt(loop, true));
+    std::string out = body.data;
+    EXPECT_EQ(out.substr(out.size() - 14), "PUSHS nil@nil\n");
+}
+
+TEST_F(CodeGenTest, TwoLoopsGetDifferentLabels)
+{
+    ASSERT_TRUE(gen_stmt(make_while(bool_lit(false), block({int_lit(1)})), false));
+    ASSERT_TRUE(gen_stmt(make_while(bool_lit(false), block({int_lit(1)})), false));
+
+    std::string out = body.data;
+    EXPECT_NE(out.find("LABEL while$1$end"), std::string::npos);
+    EXPECT_NE(out.find("LABEL while$2$end"), std::string::npos);
+}
+
+TEST_F(CodeGenTest, NestedLoopsUseDistinctLabels)
+{
+    node_AST_t *inner = make_while(bool_lit(false), block({int_lit(1)}));
+    node_AST_t *outer = make_while(bool_lit(false), block({inner}));
+
+    ASSERT_TRUE(gen_stmt(outer, false));
+    std::string out = body.data;
+    EXPECT_NE(out.find("LABEL while$1$start"), std::string::npos); // vnější
+    EXPECT_NE(out.find("LABEL while$2$start"), std::string::npos); // vnitřní
+}
+
+/* ------------------------- if ------------------------- */
+
+TEST_F(CodeGenTest, IfElseStatement)
+{
+    ASSERT_NE(declare_var("x"), nullptr); // LF@x$1
+    node_AST_t *cond = make_if(compare(BOP_LT, ident("x"), int_lit(3)),
+                               block({assign("x", int_lit(1))}),
+                               block({assign("x", int_lit(2))}));
+
+    ASSERT_TRUE(gen_stmt(cond, false));
+    EXPECT_STREQ(body.data,
+                 "PUSHS LF@x$1\nPUSHS int@3\nLTS\n"
+                 "PUSHS bool@false\nJUMPIFEQS if$1$else\n"
+                 "PUSHS int@1\nPOPS LF@x$1\n"
+                 "JUMP if$1$end\n"
+                 "LABEL if$1$else\n"
+                 "PUSHS int@2\nPOPS LF@x$1\n"
+                 "LABEL if$1$end\n");
+}
+
+TEST_F(CodeGenTest, IfAsExpressionLeavesOneValue)
+{
+    node_AST_t *expr = make_if(bool_lit(true), block({int_lit(1)}), block({int_lit(2)}));
+
+    ASSERT_TRUE(gen_expr(expr));
+    EXPECT_STREQ(body.data,
+                 "PUSHS bool@true\nPUSHS bool@false\nJUMPIFEQS if$1$else\n"
+                 "PUSHS int@1\n"
+                 "JUMP if$1$end\n"
+                 "LABEL if$1$else\n"
+                 "PUSHS int@2\n"
+                 "LABEL if$1$end\n");
+}
+
+TEST_F(CodeGenTest, IfWithoutElseYieldsNilWhenValueWanted)
+{
+    node_AST_t *cond = make_if(bool_lit(true), block({int_lit(1)}), nullptr);
+
+    ASSERT_TRUE(gen_stmt(cond, true));
+    EXPECT_STREQ(body.data,
+                 "PUSHS bool@true\nPUSHS bool@false\nJUMPIFEQS if$1$else\n"
+                 "PUSHS int@1\n"
+                 "JUMP if$1$end\n"
+                 "LABEL if$1$else\n"
+                 "PUSHS nil@nil\n"
+                 "LABEL if$1$end\n");
+}
+
+TEST_F(CodeGenTest, IfWithoutElseAndWithoutValueHasEmptyElse)
+{
+    node_AST_t *cond = make_if(bool_lit(true), block({int_lit(1)}), nullptr);
+
+    ASSERT_TRUE(gen_stmt(cond, false));
+    EXPECT_STREQ(body.data,
+                 "PUSHS bool@true\nPUSHS bool@false\nJUMPIFEQS if$1$else\n"
+                 "PUSHS int@1\nPOPS GF@%discard\n"
+                 "JUMP if$1$end\n"
+                 "LABEL if$1$else\n"
+                 "LABEL if$1$end\n");
+}
+
+/* ------------------------- celé programy ------------------------- */
+
+TEST_F(CodeGenTest, HelloProgram)
+{
+    // @main def main(): Unit = print("ahoj")
+    node_AST_t *main_fn = fun("main", {}, block({call("print", {str_lit("ahoj")})}), true);
+    main_fn->as.fun_decl.is_main = true;
+
+    bool ok         = false;
+    std::string out = run_program(program({main_fn}), &ok);
+
+    ASSERT_TRUE(ok);
+    EXPECT_EQ(out,
+              ".IFJcode26\nDEFVAR GF@%tmp1\nDEFVAR GF@%tmp2\nDEFVAR GF@%discard\n"
+              "CALL fn$main\nPOPS GF@%discard\nEXIT int@0\n"
+              "LABEL fn$main\nCREATEFRAME\nPUSHFRAME\n"
+              "PUSHS string@ahoj\nPOPS GF@%tmp1\nWRITE GF@%tmp1\nPUSHS nil@nil\n"
+              "LABEL ret$1\nPOPS GF@%discard\nPUSHS nil@nil\nPOPFRAME\nRETURN\n");
+}
+
+TEST_F(CodeGenTest, ProgramWithoutMainFails)
+{
+    node_AST_t *f = fun("f", {}, block({int_lit(1)}), false);
+
+    bool ok         = true;
+    std::string out = run_program(program({f}), &ok);
+
+    EXPECT_FALSE(ok);
+    EXPECT_EQ(out, "");
+}
+
+TEST_F(CodeGenTest, FactorialProgram)
+{
+    // def factorial(n: Int): Int =
+    //   var result = 1
+    //   var i = n
+    //   while i > 1 do
+    //     result = result * i
+    //     i = i - 1
+    //   result
+    //
+    // @main def main(): Unit = print(factorial(5))
+    node_AST_t *factorial = fun(
+        "factorial", {param("n")},
+        block({var_decl("result", int_lit(1)),
+               var_decl("i", ident("n")),
+               make_while(compare(BOP_GT, ident("i"), int_lit(1)),
+                          block({assign("result", arith(OP_MUL, ident("result"), ident("i"))),
+                                 assign("i", arith(OP_MINUS, ident("i"), int_lit(1)))})),
+               ident("result")}),
+        false);
+
+    node_AST_t *main_fn = fun("main", {}, block({call("print", {call("factorial", {int_lit(5)})})}), true);
+    main_fn->as.fun_decl.is_main = true;
+
+    bool ok         = false;
+    std::string out = run_program(program({factorial, main_fn}), &ok);
+
+    ASSERT_TRUE(ok);
+    EXPECT_EQ(out,
+              ".IFJcode26\nDEFVAR GF@%tmp1\nDEFVAR GF@%tmp2\nDEFVAR GF@%discard\n"
+              "CALL fn$main\nPOPS GF@%discard\nEXIT int@0\n"
+
+              "LABEL fn$factorial\nCREATEFRAME\nPUSHFRAME\n"
+              "DEFVAR LF@n$1\nDEFVAR LF@result$2\nDEFVAR LF@i$3\n"
+              "POPS LF@n$1\n"
+              "PUSHS int@1\nPOPS LF@result$2\n"
+              "PUSHS LF@n$1\nPOPS LF@i$3\n"
+              "LABEL while$2$start\n"
+              "PUSHS LF@i$3\nPUSHS int@1\nGTS\n"
+              "PUSHS bool@false\nJUMPIFEQS while$2$end\n"
+              "PUSHS LF@result$2\nPUSHS LF@i$3\nMULS\nPOPS LF@result$2\n"
+              "PUSHS LF@i$3\nPUSHS int@1\nSUBS\nPOPS LF@i$3\n"
+              "JUMP while$2$start\n"
+              "LABEL while$2$end\n"
+              "PUSHS LF@result$2\n"
+              "LABEL ret$1\nPOPFRAME\nRETURN\n"
+
+              "LABEL fn$main\nCREATEFRAME\nPUSHFRAME\n"
+              "PUSHS int@5\nCALL fn$factorial\nPOPS GF@%tmp1\nWRITE GF@%tmp1\nPUSHS nil@nil\n"
+              "LABEL ret$3\nPOPS GF@%discard\nPUSHS nil@nil\nPOPFRAME\nRETURN\n");
 }
