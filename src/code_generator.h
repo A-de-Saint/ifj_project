@@ -13,15 +13,13 @@
 #include "ast.h"
 
 /**
- * @brief 
+ * @brief Generates the IFJcode26 code from it's abstract syntax tree
  * 
- * @param program 
- * @param out 
- * @return true 
- * @return false 
+ * @param program root of the AST, after semantic analysis
+ * @param out stream/file the generated code is written to
+ * @return true if the code was generated
+ * @return false on a missing @main function, invalid tree or allocation failure
  */
 bool generate_code(node_AST_t *program, FILE *out);
-
-// TODO add more functions here probably
 
 #endif
