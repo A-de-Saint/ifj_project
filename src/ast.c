@@ -291,15 +291,12 @@ void ast_type_free(semantic_datatype_t *type)
             }
         }
 
-        // syntactic free
-        else
+        // char *s stay till the end, free them as well
+        for (size_t i = 0; i < type->class_types.class_ids.count; i++)
         {
-            for (size_t i = 0; i < type->class_types.class_ids.count; i++)
-            {
-                free(((char **)(type->class_types.class_ids.data))[i]);
-            }
-            vector_free(&type->class_types.class_ids);
+            free(((char **)(type->class_types.class_ids.data))[i]);
         }
+        vector_free(&type->class_types.class_ids);
     }
 
     free(type);
