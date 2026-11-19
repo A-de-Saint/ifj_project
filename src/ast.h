@@ -198,6 +198,7 @@ typedef enum {
     AST_FUNC_CALL,     // Volání funkce id(arg1, arg2, ...)
     AST_MEMBER_ACCESS, // Tečková notace: target.member nebo target.method(args)
     AST_CLASS_CONSTRUCT,
+    AST_CLASS_ACCESS,
     AST_LITERAL,       // TT_LITERAL nebo prázdné závorky () -> LT_UNIT
     AST_IPS_STRING,    // Interpolovaný řetězec s"..." z IPS_string()
     AST_IPS_TEXT_PART, // Textová část TT_IPS_STRING_LITERAL uvnitř s"..."
@@ -351,7 +352,7 @@ struct node_AST {
             node_AST_t *first_arg; // Seznam argumentů z argument() (přes ->next)
         } func_call;
 
-        // 19. AST_MEMBER_ACCESS (dot_func_call_part) - after semantics, this basically means class access (point.x)
+        // 19. AST_MEMBER_ACCESS (dot_func_call_part)
         struct {
             node_AST_t *target;           // Výraz před tečkou '.'
             dynamic_buffer_t member_name; // Identifikátor za tečkou
@@ -364,6 +365,13 @@ struct node_AST {
             dynamic_buffer_t class_name;
             node_AST_t *first_arg; // Seznam argumentů z argument() (přes ->next)
         } class_construct;
+
+        // AST_CLASS_ACCESS - class object access, such as 'point.x', where 'case class Point(x: Int, y: Int)'
+        struct {
+            dynamic_buffer_t class_identifier; // id of the class object (in 'val pnt: Point', it would be 'pnt')
+            unsigned data_index;               // the index of the data (in 'Point(x, y)' -> 'pnt.y' -> 1)
+            // datatype is in this->semantic_type (for code gen)
+        } class_access;
 
         // 20. AST_LITERAL (využívá přímo literal_t z tokens.h!)
         struct {
