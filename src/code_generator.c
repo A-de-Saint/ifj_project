@@ -196,7 +196,21 @@ STATIC bool gen_literal(const literal_t *lit)
 
 static datatype_t node_type(const node_AST_t *n)
 {
-    return n->semantic_type ? n->semantic_type->base_type : DT_EMPTY;
+    if (n->semantic_type != NULL)
+        return n->semantic_type->base_type;
+
+    if (n->type == AST_LITERAL)
+    {
+        switch (n->as.literal.lit.lit_type)
+        {
+            case LT_INT:    return DT_INT;
+            case LT_DOUBLE: return DT_DOUBLE;
+            case LT_STRING: return DT_STRING;
+            case LT_BOOL:   return DT_BOOL;
+            case LT_UNIT:   return DT_UNIT;
+        }
+    }
+    return DT_EMPTY;
 }
 
 static bool gen_concat(void)
@@ -270,11 +284,58 @@ static bool gen_print(node_AST_t *call)
     return emit("POPS GF@%tmp1") && emit("WRITE GF@%tmp1") && emit("PUSHS nil@nil");
 }
 
+// argument, POPS, "<instr> tmp tmp", PUSHS
+static bool gen_simple_builtin(node_AST_t *call, const char *instr)
+{
+    node_AST_t *arg = call->as.func_call.first_arg;
+    return arg != NULL && gen_expr(arg) && emit("POPS GF@%tmp1")
+        && emit_fmt("%s GF@%%tmp1 GF@%%tmp1", instr) && emit("PUSHS GF@%tmp1");
+}
+
+static bool gen_to_str(node_AST_t *call)
+{
+    node_AST_t *arg = call->as.func_call.first_arg;
+    if (arg == NULL || !gen_expr(arg))
+        return false;
+
+    switch (node_type(arg))
+    {
+        case DT_INT:
+            return emit("POPS GF@%tmp1") && emit("INT2STR GF@%tmp1 GF@%tmp1") && emit("PUSHS GF@%tmp1");
+        case DT_DOUBLE:
+            return emit("POPS GF@%tmp1") && emit("FLOAT2STR GF@%tmp1 GF@%tmp1") && emit("PUSHS GF@%tmp1");
+        case DT_STRING:
+            return true; // the string is already on the stack
+        case DT_UNIT:
+            return emit("POPS GF@%discard") && emit("PUSHS string@()");
+        case DT_BOOL: {
+            unsigned id = ++label_counter;
+            return emit("POPS GF@%tmp1")
+                && emit_fmt("JUMPIFEQ tostr$%u$true GF@%%tmp1 bool@true", id)
+                && emit("PUSHS string@false")
+                && emit_fmt("JUMP tostr$%u$end", id)
+                && emit_fmt("LABEL tostr$%u$true", id)
+                && emit("PUSHS string@true")
+                && emit_fmt("LABEL tostr$%u$end", id);
+        }
+        default:
+            return false; // type unknown
+    }
+}
+
 static bool gen_call(node_AST_t *call)
 {
     const char *name = call->as.func_call.func_name.data;
     if (strcmp(name, "print") == 0)
         return gen_print(call);
+    if (strcmp(name, "toStr") == 0)
+        return gen_to_str(call);
+    if (strcmp(name, "strLength") == 0)
+        return gen_simple_builtin(call, "STRLEN");
+    if (strcmp(name, "toInt") == 0)
+        return gen_simple_builtin(call, "FLOAT2INT");
+    if (strcmp(name, "chr") == 0)
+        return gen_simple_builtin(call, "INT2CHAR");
 
     // argumenty zleva doprava; výsledek volání zůstane na zásobníku
     for (node_AST_t *a = call->as.func_call.first_arg; a != NULL; a = a->next)
@@ -474,6 +535,78 @@ STATIC bool gen_function(node_AST_t *fn, FILE *out)
     return ok;
 }
 
+// builtins with a fixed label; arguments come on the stack, the result is pushed back
+static const char BUILTINS_CODE[] =
+    "LABEL fn$readInt\n"
+    "READ GF@%tmp1 int\n"
+    "TYPE GF@%tmp2 GF@%tmp1\n"
+    "JUMPIFNEQ fn$readInt$ok GF@%tmp2 string@nil\n"
+    "MOVE GF@%tmp1 int@0\n"
+    "LABEL fn$readInt$ok\n"
+    "PUSHS GF@%tmp1\n"
+    "RETURN\n"
+
+    "LABEL fn$readDouble\n"
+    "READ GF@%tmp1 float\n"
+    "TYPE GF@%tmp2 GF@%tmp1\n"
+    "JUMPIFNEQ fn$readDouble$ok GF@%tmp2 string@nil\n"
+    "MOVE GF@%tmp1 float@0x0p+0\n"
+    "LABEL fn$readDouble$ok\n"
+    "PUSHS GF@%tmp1\n"
+    "RETURN\n"
+
+    "LABEL fn$readLine\n"
+    "READ GF@%tmp1 string\n"
+    "TYPE GF@%tmp2 GF@%tmp1\n"
+    "JUMPIFNEQ fn$readLine$ok GF@%tmp2 string@nil\n"
+    "MOVE GF@%tmp1 string@\n"
+    "LABEL fn$readLine$ok\n"
+    "PUSHS GF@%tmp1\n"
+    "RETURN\n"
+
+    "LABEL fn$ord\n"
+    "POPS GF@%tmp2\n"
+    "POPS GF@%tmp1\n"
+    "LT GF@%tmp3 GF@%tmp2 int@0\n"
+    "JUMPIFEQ fn$ord$bad GF@%tmp3 bool@true\n"
+    "STRLEN GF@%tmp3 GF@%tmp1\n"
+    "LT GF@%tmp3 GF@%tmp2 GF@%tmp3\n"
+    "JUMPIFEQ fn$ord$bad GF@%tmp3 bool@false\n"
+    "STRI2INT GF@%tmp1 GF@%tmp1 GF@%tmp2\n"
+    "PUSHS GF@%tmp1\n"
+    "RETURN\n"
+    "LABEL fn$ord$bad\n"
+    "PUSHS int@-1\n"
+    "RETURN\n"
+
+    "LABEL fn$subStr\n"
+    "POPS GF@%tmp3\n"                                    /* end   */
+    "POPS GF@%tmp2\n"                                    /* start */
+    "POPS GF@%tmp1\n"                                    /* string */
+    "STRLEN GF@%tmp4 GF@%tmp1\n"
+    "LT GF@%tmp5 GF@%tmp2 int@0\n"
+    "JUMPIFEQ fn$subStr$err GF@%tmp5 bool@true\n"        /* start < 0 */
+    "LT GF@%tmp5 GF@%tmp3 int@0\n"
+    "JUMPIFEQ fn$subStr$err GF@%tmp5 bool@true\n"        /* end < 0 */
+    "GT GF@%tmp5 GF@%tmp2 GF@%tmp3\n"
+    "JUMPIFEQ fn$subStr$err GF@%tmp5 bool@true\n"        /* start > end */
+    "LT GF@%tmp5 GF@%tmp2 GF@%tmp4\n"
+    "JUMPIFEQ fn$subStr$err GF@%tmp5 bool@false\n"       /* start >= length */
+    "GT GF@%tmp5 GF@%tmp3 GF@%tmp4\n"
+    "JUMPIFEQ fn$subStr$err GF@%tmp5 bool@true\n"        /* end > length */
+    "MOVE GF@%tmp4 string@\n"
+    "LABEL fn$subStr$loop\n"
+    "JUMPIFEQ fn$subStr$done GF@%tmp2 GF@%tmp3\n"
+    "GETCHAR GF@%tmp5 GF@%tmp1 GF@%tmp2\n"
+    "CONCAT GF@%tmp4 GF@%tmp4 GF@%tmp5\n"
+    "ADD GF@%tmp2 GF@%tmp2 int@1\n"
+    "JUMP fn$subStr$loop\n"
+    "LABEL fn$subStr$done\n"
+    "PUSHS GF@%tmp4\n"
+    "RETURN\n"
+    "LABEL fn$subStr$err\n"
+    "EXIT int@40\n";
+
 bool generate_code(node_AST_t *program, FILE *out)
 {
     label_counter = 0;
@@ -501,6 +634,9 @@ bool generate_code(node_AST_t *program, FILE *out)
            && write_out(out, ".IFJcode26\n"
                              "DEFVAR GF@%tmp1\n"
                              "DEFVAR GF@%tmp2\n"
+                             //"DEFVAR GF@%tmp3\n"
+                             //"DEFVAR GF@%tmp4\n"
+                             //"DEFVAR GF@%tmp5\n"
                              "DEFVAR GF@%discard\n"
                              "CALL fn$")
            && write_out(out, main_name)
@@ -512,6 +648,8 @@ bool generate_code(node_AST_t *program, FILE *out)
             ok = gen_function(d, out);
         // TODO: AST_EXTENSION, AST_CASE_CLASS, AST_TYPE_ALIAS
     }
+
+    //ok = ok && write_out(out, BUILTINS_CODE);
 
     vars_reset();
     dynamic_buffer_free(&defvars);
