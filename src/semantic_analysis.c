@@ -73,6 +73,11 @@ static inline unsigned scope_stack_pop(scope_stack_t *scope_stack)
     return ret;
 }
 
+static inline void scope_stack_free(scope_stack_t *scope_stack)
+{
+    vector_free(scope_stack);
+}
+
 /* ------------------------------------------------------------------ */
 
 /* -----------------------DATATYPE HANDLING-------------------------- */
@@ -147,6 +152,14 @@ fail_new_dt:
     return NULL;
 }
 
+/**
+ * @brief Determines if type_1 and type_2 are the same semantic datatypes
+ *
+ * @param type_1 semantic datatype 1
+ * @param type_2 semantic datatype 2
+ * @return true if they are the same
+ * @return false if they are not the same
+ */
 bool are_same_types(semantic_datatype_t *type_1, semantic_datatype_t *type_2)
 {
     if (!DT_ARE_SAME_DATATYPES(type_1->base_type, type_2->base_type))
@@ -158,7 +171,6 @@ bool are_same_types(semantic_datatype_t *type_1, semantic_datatype_t *type_2)
     // gotta do this O(N^2) search, because of random order (I HATE ALGEBDT)
     for (unsigned i = 0; i < type_1->class_types_count; i++)
     {
-        // TODO fix in ast.h
         char *class_id_1 = class_ids_vector_get_data(&type_1->class_types.class_ids, i);
         bool found       = false;
 
@@ -180,6 +192,14 @@ bool are_same_types(semantic_datatype_t *type_1, semantic_datatype_t *type_2)
     return true;
 }
 
+/**
+ * @brief Determines if subset is a subset of set's semantical types
+ *
+ * @param set Semantic datatype suspected to contain set
+ * @param subset Semantic datatype suspected to be in set
+ * @return true if subset is set's subset
+ * @return false if subset is not set's subset
+ */
 bool datatype_is_subset(semantic_datatype_t *set, semantic_datatype_t *subset)
 {
     // masking with set should return subset (set:1110 & subset:0100 = 0100)
@@ -213,6 +233,14 @@ bool datatype_is_subset(semantic_datatype_t *set, semantic_datatype_t *subset)
     return true;
 }
 
+/**
+ * @brief Combines src and dst, result is in dst
+ *
+ * @param dst Datatype into which to combine
+ * @param src Datatype which to combine with dst
+ * @return true All went well
+ * @return false Allocation failuer
+ */
 bool datatypes_combine(semantic_datatype_t *dst, semantic_datatype_t *src)
 {
     // macro bitwise OR magic
@@ -236,14 +264,50 @@ bool datatypes_combine(semantic_datatype_t *dst, semantic_datatype_t *src)
         // add only if not already contained
         if (!found)
         {
-            if (!class_ids_vector_add(&dst->class_types.class_ids, strdup(class_id_1))) // TODO maybe strdup not needed
+            char *dup = strdup(class_id_1);
+            semantic_class_type_t *sct =
+                realloc(&dst->class_types.class_types, (dst->class_types_count + 1) * sizeof(semantic_class_type_t));
+
+            if (dup == NULL)
                 return false;
+            if (sct == NULL)
+            {
+                free(dup);
+                return false;
+            }
+            dst->class_types.class_types = sct;
+            if (!class_ids_vector_add(&dst->class_types.class_ids, dup))
+            {
+                free(dup);
+                return false;
+            }
+            free(dup);
+            if (!vector_init(&dst->class_types.class_types[dst->class_types_count].base_types, sizeof(datatype_t),
+                             src->class_types.class_types[i].base_types.count))
+            {
+                vector_free(&dst->class_types.class_ids);
+                return false;
+            }
+
+            // copy the vector
+            memcpy(dst->class_types.class_types->base_types.data, src->class_types.class_types[i].base_types.data,
+                   src->class_types.class_types[i].base_types.count * sizeof(datatype_t));
+            dst->class_types.class_types->base_types.count = src->class_types.class_types->base_types.count;
         }
     }
 
     return true;
 }
 
+/**
+ * @brief Checks if src is a subset of target or if casting int2float solves the issue
+ *
+ * @param target the transaction accepter
+ * @param src the one that must be compatible with target
+ * @param needs_cast reference bool into which information about casting is saved
+ * @return true src is a subset of target with or without cast
+ * @return false src is uncompatible with target
+ */
 bool datatypes_are_compatible(semantic_datatype_t *target, semantic_datatype_t *src, bool *needs_cast)
 {
     if (needs_cast != NULL)
@@ -257,12 +321,11 @@ bool datatypes_are_compatible(semantic_datatype_t *target, semantic_datatype_t *
         {
             // compatible
             *needs_cast = true;
-            goto can_pass;
+            return src->class_types_count == 0; // src can't be anything else
         }
         return false;
     }
 
-can_pass:
     // gotta do this O(N^2) search, because of random order (I HATE ALGEBDT)
     for (unsigned i = 0; i < target->class_types_count; i++)
     {
@@ -364,7 +427,7 @@ bool semantic_datatype_input_classes(semantic_datatype_t *datatype, symtable_t s
         }
     }
 
-    // now, free all the vectors that weren't classes
+    // now, free all the vectors that were saved for classes that just didn't come
     for (size_t j = measured_count; j < datatype->class_types_count; j++)
     {
         vector_free(&datatype->class_types.class_types[j]);
@@ -460,7 +523,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             datatype_t unwanted_types_mask = DT_UNIT | DT_BOOL | DT_STRING;
             if ((unwanted_types_mask & left_res_dt->base_type) != 0)
             {
-                // only let pass if plus or boolean and both are strictly strings
+                // only let pass if plus and both are strictly strings
                 if (!((expr->as.bin_op.op_type == TT_OPERATOR) && expr->as.bin_op.op == OP_PLUS &&
                       DT_ARE_SAME_DATATYPES(left_res_dt->base_type, DT_STRING) &&
                       DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_STRING)))
@@ -470,8 +533,17 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                 }
             }
 
+            // if any side contains more than one base type (is a type union), throw
+            if (!DT_ARE_SAME_DATATYPES(left_res_dt->base_type, DT_INT) ||
+                !DT_ARE_SAME_DATATYPES(left_res_dt->base_type, DT_DOUBLE) ||
+                !DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_INT) ||
+                !DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_DOUBLE))
+            {
+                // TODO operations undefined on unions (I think)
+                goto ast_bin_err;
+            }
+
             // resolved now, check if both same type
-            // TODO maybe both should be only ONE datatype
             if (!DT_ARE_SAME_DATATYPES(left_res_dt->base_type, res_dt->base_type))
             {
                 // there can only be one case in which this passes
@@ -516,7 +588,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                     goto ast_bin_pass;
                 }
 
-                // TODO possibly error report
+                // TODO possibly error report (should not get here)
                 goto ast_bin_err;
             }
         }
@@ -599,64 +671,74 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
 
         //! TODO check if this is function call or class construct
 
-        // check if all parameters match
-        node_AST_t *fun_param  = func_st->fun_node->as.fun_decl.first_param;
-        node_AST_t *param_expr = expr->as.func_call.first_arg;
-
-        while (fun_param != NULL)
+        /*else*/ if (func_st->type == STE_FUNCTION)
         {
-            if (param_expr == NULL)
+            // check if all parameters match
+            node_AST_t *fun_param  = func_st->fun_node->as.fun_decl.first_param;
+            node_AST_t *param_expr = expr->as.func_call.first_arg;
+
+            while (fun_param != NULL)
+            {
+                if (param_expr == NULL)
+                {
+                    // TODO error - unmatching parameter count
+                    return false;
+                }
+
+                // resolve the datatype of the expression
+                if (!resolve_expression(param_expr, symtable, stack, res_dt))
+                    return false;
+
+                // check if types match
+                if (!are_same_types(res_dt, fun_param->as.param.data_type))
+                {
+                    // TODO invalid parameter datatypes
+                    return false;
+                }
+
+                // clear res_dt for next iterations
+                semantic_datatype_clear(res_dt);
+
+                fun_param  = fun_param->next;
+                param_expr = param_expr->next;
+            }
+            if (param_expr != NULL) // expected parameters ended, but expressions continue
             {
                 // TODO error - unmatching parameter count
                 return false;
             }
 
-            // resolve the datatype of the expression
-            if (!resolve_expression(param_expr, symtable, stack, res_dt))
-                return false;
-
-            // check if types match
-            if (!are_same_types(res_dt, fun_param->as.param.data_type))
+            // if return value known, use that
+            if (func_st->datatype != NULL)
             {
-                // TODO invalid parameter datatypes
-                return false;
+                res_dt = semantic_datatype_duplicate(func_st->datatype);
+                if (res_dt == NULL)
+                {
+                    // TODO internal error
+                    return false;
+                }
+            }
+            else
+            {
+                //"reserve" the stack
+                scope_stack_push(stack, 0);
+
+                // if return value unknown, resolve the function first
+                if (!resolve_function(func_st, symtable, stack, res_dt))
+                {
+                    // TODO maybe
+                    return false;
+                }
+
+                scope_stack_pop(stack);
             }
 
-            // clear res_dt for next iterations
-            semantic_datatype_clear(res_dt);
-
-            fun_param  = fun_param->next;
-            param_expr = param_expr->next;
-        }
-        if (param_expr != NULL) // expected parameters ended, but expressions continue
-        {
-            // TODO error - unmatching parameter count
-            return false;
-        }
-
-        // if return value known, use that
-        if (func_st->datatype != NULL)
-        {
-            // combine works as "copy" if used on empty datatype
-            if (!datatypes_combine(res_dt, func_st->datatype))
+            expr->semantic_type = semantic_datatype_duplicate(res_dt);
+            if (expr->semantic_type == NULL)
             {
                 // TODO internal error
                 return false;
             }
-        }
-        else
-        {
-            //"reserve" the stack
-            scope_stack_push(stack, 0);
-
-            // if return value unknown, resolve the function first
-            if (!resolve_function(func_st, symtable, stack, res_dt))
-            {
-                // TODO maybe
-                return false;
-            }
-
-            scope_stack_pop(stack);
         }
 
         return true;
@@ -689,6 +771,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
 
         // in this case, it is needed to check if all parts of the IPS are resolvable, only then return true with string
         node_AST_t *ips_part = expr->as.ips_string.first_part;
+        assert(ips_part != NULL); // TODO debug
         while (ips_part != NULL)
         {
             // these can only be ips_text, identifier or a valid expression
@@ -735,9 +818,11 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         assert(id_elem->datatype != NULL); // TODO debug
 
         // acts as datatype_copy
-        if (!datatypes_combine(res_dt, id_elem->datatype))
+        res_dt              = semantic_datatype_duplicate(id_elem->datatype);
+        expr->semantic_type = semantic_datatype_duplicate(id_elem->datatype);
+        if (res_dt == NULL || expr->semantic_type == NULL)
         {
-            // TODO internal err
+            // TODO internal error
             return false;
         }
 
@@ -745,6 +830,8 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
 
     // if (expression or not)
     case AST_IF:
+        // TODO maybe check if enforcing the same datatypes for both branches is ACTUALLY not better than this
+
         // eval expression with cond, must be of type Bool
         if (!resolve_expression(expr->as.if_stmt.cond, symtable, stack, res_dt))
         {
@@ -763,7 +850,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         scope_stack_push(stack, scope_number);
         if (!resolve_block(expr->as.if_stmt.then_body, symtable, stack, res_dt))
         {
-            // TODO error
+            // TODO maybe
             return false;
         }
         scope_stack_pop(stack);
@@ -997,6 +1084,8 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                 // prep for the body
                 scope_number++;
                 scope_stack_push(stack, scope_number);
+
+                break;
             }
 
             // resolve guards (all must be Bool)
@@ -1020,8 +1109,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             }
 
             // resolve the body after '=>'
-            if (!resolve_expression(match_case->as.case_branch.body_expr, symtable, stack,
-                                    tmp_dt)) //! TODO check if this is AST_BLOCK
+            if (!resolve_expression(match_case->as.case_branch.body_expr, symtable, stack, tmp_dt))
             {
                 // TODO maybe
                 return false;
@@ -1030,7 +1118,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             // pop the stack
             scope_stack_pop(stack);
 
-            // combine with ret_dt - it's a part of the final datatype
+            // combine with res_dt - it's a part of the final datatype
             if (!datatypes_combine(res_dt, tmp_dt))
             {
                 // TODO internal error
@@ -1074,6 +1162,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
 // PRE - THIS FUNCTION DOES NOT INCREASE SCOPE_NUMBER (need to do it beforehand)
 bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *stack, semantic_datatype_t *ret_dt)
 {
+    assert(block_p->type == AST_BLOCK); // TODO debug
     node_AST_t *curr_node = block_p->as.block.first_stmt;
     assert(curr_node != NULL); // TODO remove - debug
     assert(ret_dt != NULL);    // TODO remove - debug
@@ -1081,8 +1170,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
     while (curr_node != NULL)
     {
         // always reset return type - return value is the result of the last command on that block
-        if (ret_dt != NULL)
-            semantic_datatype_clear(ret_dt);
+        semantic_datatype_clear(ret_dt);
 
         switch (curr_node->type)
         {
@@ -1151,15 +1239,8 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
             // undeclared
             else // set to the determined datatype
             {
-                semantic_datatype_t *new_dt = ast_create_type();
+                semantic_datatype_t *new_dt = semantic_datatype_duplicate(ret_dt);
                 if (new_dt == NULL)
-                {
-                    // TODO internal error
-                    return false;
-                }
-
-                // works like datatypes_add
-                if (!datatypes_combine(new_dt, ret_dt))
                 {
                     // TODO internal error
                     return false;
@@ -1168,6 +1249,8 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                 curr_node->as.var_decl.declared_type = new_dt;
                 var_elem->datatype                   = new_dt;
             }
+            // set datatype for generator
+            curr_node->semantic_type = semantic_datatype_duplicate(var_elem->datatype);
 
             // result is unit
             semantic_datatype_clear(ret_dt);
@@ -1218,6 +1301,13 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                 }
                 new_node->as.cast.operand = curr_node->as.assign.expr;
                 curr_node->as.assign.expr = new_node;
+            }
+
+            curr_node->semantic_type = semantic_datatype_duplicate(ret_dt);
+            if (curr_node == NULL)
+            {
+                // TODO internal error
+                return false;
             }
 
             // result is unit
@@ -1372,8 +1462,15 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
             }
 
             // if just return, the type is unit
+            // but it must be explicitly said
             if (curr_node->as._return.expression == NULL)
             {
+                if (resolving_func->as.fun_decl.ret_type->class_types_count > 0 ||
+                    !DT_ARE_SAME_DATATYPES(resolving_func->as.fun_decl.ret_type->base_type, DT_UNIT))
+                {
+                    // TODO error - just return with unexplicitly said :Unit
+                    return false;
+                }
                 ret_dt->base_type = DT_UNIT;
             }
             else if (!resolve_expression(curr_node->as._return.expression, symtable, stack, ret_dt))
@@ -1382,7 +1479,14 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                 return false;
             }
 
-            // the return datatype is in ret_dt - it also needs to be combined with the function's return
+            // if Unit function, throw away and return Unit
+            if (resolving_func->as.fun_decl.ret_type->class_types_count > 0 ||
+                !DT_ARE_SAME_DATATYPES(resolving_func->as.fun_decl.ret_type->base_type, DT_UNIT))
+            {
+                ret_dt->base_type = DT_UNIT;
+            }
+
+            // return value must be a subset of the declared return
             bool cast_needed = false;
             if (!datatypes_are_compatible(resolving_func->as.fun_decl.ret_type, ret_dt, &cast_needed))
             {
@@ -1390,6 +1494,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                 return false;
             }
 
+            // cast to int if needed
             if (cast_needed)
             {
                 node_AST_t *new_node = ast_node_create(AST_CAST_INT2FLOAT);
@@ -1443,31 +1548,6 @@ bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, sc
     node_AST_t *resolving_func_backup = resolving_func;
     resolving_func                    = fun_node;
 
-#ifdef 0
-    // if type declared, it is already in TS, so clear it and the fill with the function's returns
-    semantic_datatype_t *dt_backup = NULL;
-    if (fun_node->as.fun_decl.ret_type != NULL)
-    {
-        // can't clear this one directly, since it's referenced in the symtable
-        dt_backup                      = fun_node->as.fun_decl.ret_type;
-        fun_node->as.fun_decl.ret_type = ast_type_create();
-        if (fun_node->as.fun_decl.ret_type == NULL)
-        {
-            // TODO internal error
-            return false;
-        }
-    }
-    else // alloc the type
-    {
-        fun_node->as.fun_decl.ret_type = ast_type_create();
-        if (fun_node->as.fun_decl.ret_type == NULL)
-        {
-            // TODO internal error
-            return false;
-        }
-    }
-#endif
-
     // resolve parameters - add them to symtable as local vals
     node_AST_t *param = fun_node->as.fun_decl.first_param;
     while (param != false)
@@ -1478,6 +1558,8 @@ bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, sc
             return false;
         }
         symtable_element_t *elem = symtable_lookup_add(symtable, param->as.param.name.data);
+        // TODO alloc check
+
         if (elem->type != STE_UNKNOWN) // if already added
         {
             // TODO error - double parameter with the same name
@@ -1497,6 +1579,8 @@ bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, sc
         // TODO maybe
         return false;
     }
+
+    //! TODO check below
 
     // now, the body eval datatype is in ret_val, the return statements' datatype is in the function's 'as' datatype
     //  and a possible expected return value is in TS
@@ -1522,12 +1606,6 @@ bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, sc
 
     // set the datatype to the symtable
     ste_function->datatype = fun_node->as.fun_decl.ret_type;
-
-#ifdef 0
-    // only NOW can I free the previous declared type
-    if (dt_backup != NULL)
-        ast_type_free(dt_backup);
-#endif
 
     // FINALLY, function resolved
     ste_function->fun_res_state = RS_RESOLVED;
@@ -1656,9 +1734,21 @@ bool semantic_analysis(node_AST_t *ast_head)
             // create datatype for this (I STILL HATE ALGEBDT)
             semantic_datatype_t *class_dt = ast_type_create();
 
+            // add the identifier to it, just to be sure
+            char *cl_id = strdup(curr_node->as.case_class.name.data);
+
             // create vector for datatype array
             semantic_class_type_t *dt_cl_type = malloc(sizeof(semantic_class_type_t));
-            // TODO alloc check
+
+            if (cl_id == NULL || dt_cl_type == NULL ||
+                !vector_init(&class_dt->class_types.class_ids, sizeof(char *), 1))
+            {
+                // TODO internal error
+                return false;
+            }
+
+            // adding the identifier
+            class_ids_vector_add(&class_dt->class_types.class_ids, cl_id);
 
             datatype_vector_t *dt_vec = &dt_cl_type->base_types;
             if (!vector_init(dt_vec, sizeof(datatype_t), 4))
@@ -1785,6 +1875,8 @@ bool semantic_analysis(node_AST_t *ast_head)
                 return false;
             }
 
+            //! TODO maybe check if the return value matches
+
             ast_type_free(tmp_dt);
         }
 
@@ -1824,7 +1916,7 @@ bool convert_all_types(node_AST_t *ast_head, symtable_t symtab)
                     // TODO
                     return false;
                 }
-                param->type = semantic_datatype_duplicate(param->as.param.data_type);
+                param->semantic_type = semantic_datatype_duplicate(param->as.param.data_type);
                 if (param->type == NULL)
                 {
                     // TODO alloc err
