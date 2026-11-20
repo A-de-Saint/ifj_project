@@ -58,7 +58,7 @@ $(FORMAT_BACKUP_DIR):
 
 #TODO
 clean:
-	rm -rf $(OBJ_DIR) $(FORMAT_BACKUP_DIR)
+	rm -rf $(OBJ_DIR) $(FORMAT_BACKUP_DIR) $(TARGET_BIN)
 
 # Include generated dependencies
 -include $(OBJ_DIR)/*.d
