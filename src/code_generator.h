@@ -8,13 +8,13 @@
 #ifndef IFJ26_CODE_GENERATOR_H
 #define IFJ26_CODE_GENERATOR_H
 
+#include "ast.h"
 #include <stdbool.h>
 #include <stdio.h>
-#include "ast.h"
 
 /**
  * @brief Generates the IFJcode26 code from it's abstract syntax tree
- * 
+ *
  * @param program root of the AST, after semantic analysis
  * @param out stream/file the generated code is written to
  * @return true if the code was generated

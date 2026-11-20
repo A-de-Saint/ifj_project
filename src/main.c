@@ -1,20 +1,29 @@
 /**
  * @file main.c
- * @author TBD
+ * @author Antonín Hrnčíř [xhrncia00]
  * @brief Main definition for the IFJ26 project
  * @date 2026-10-08
  *
  * @todo EVERYTHING
  */
 
+#include "code_generator.h"
+#include "semantic_analysis.h"
+#include "syntactic_analysis.h"
+#include <stdlib.h>
+
 /** TODO */
 int main(int argc, const char **argv)
 {
+    // TODO if even   needed
     (void)argc;
     (void)argv;
-    // TODO
-    // TODO
-    // TODO
+    node_AST_t *ast = Analysis(stdin);
+    bool sem_res    = semantic_analysis(ast);
+    if (!sem_res)
+        return 1;
+    bool gen_res = generate_code(ast, stdout);
+    if (!gen_res)
+        return 1;
     return 0;
-    // TODOOO
 }
