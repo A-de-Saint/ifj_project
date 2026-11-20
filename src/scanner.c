@@ -12,7 +12,7 @@
 
 /* -----------------------LINE INFO DEFINITIONS---------------------- */
 
-unsigned current_line = 1;
+unsigned current_line   = 1;
 unsigned current_column = 0;
 
 /* ------------------------------------------------------------------ */
@@ -41,9 +41,9 @@ static ring_buffer_t ring_buffer;
  */
 static void ring_buffer_init(FILE *source)
 {
-    ring_buffer.head = 0;
-    ring_buffer.count = 0;          // Number of characters loaded
-    ring_buffer.source = source;
+    ring_buffer.head        = 0;
+    ring_buffer.count       = 0; // Number of characters loaded
+    ring_buffer.source      = source;
     ring_buffer.eof_reached = (source == NULL);
 }
 
@@ -70,7 +70,7 @@ static int peek(size_t offset)
             break;
         }
 
-        size_t write_index = (ring_buffer.head + ring_buffer.count) % RING_BUFFER_CAPACITY;
+        size_t write_index            = (ring_buffer.head + ring_buffer.count) % RING_BUFFER_CAPACITY;
         ring_buffer.data[write_index] = character;
         ring_buffer.count++;
     }
@@ -152,8 +152,8 @@ static bool indent_stack_init(indent_stack_t *stack)
     }
 
     stack->capacity = INDENT_STACK_INITIAL_CAPACITY;
-    stack->data[0] = 0; // Base indentation level is always zero
-    stack->size = 1;
+    stack->data[0]  = 0; // Base indentation level is always zero
+    stack->size     = 1;
 
     return true;
 }
@@ -173,13 +173,13 @@ static bool indent_stack_push(indent_stack_t *stack, unsigned spaces_count)
     if (stack->size >= stack->capacity)
     {
         size_t new_capacity = stack->capacity * 2;
-        unsigned *new_data = realloc(stack->data, sizeof(unsigned) * new_capacity);
+        unsigned *new_data  = realloc(stack->data, sizeof(unsigned) * new_capacity);
         if (new_data == NULL)
         {
             return false;
         }
 
-        stack->data = new_data;
+        stack->data     = new_data;
         stack->capacity = new_capacity;
     }
 
@@ -233,8 +233,8 @@ static unsigned indent_stack_top(const indent_stack_t *stack)
 static void indent_stack_free(indent_stack_t *stack)
 {
     free(stack->data);
-    stack->data = NULL;
-    stack->size = 0;
+    stack->data     = NULL;
+    stack->size     = 0;
     stack->capacity = 0;
 }
 
@@ -248,9 +248,9 @@ static void indent_stack_free(indent_stack_t *stack)
  * @brief Enum of scanner modes for interpolated strings
  */
 typedef enum {
-    SCANNER_MODE_DEFAULT = 0,    /// Default mode
-    SCANNER_MODE_IN_S_STRING,    /// Inside single-line interpolated string s"..."
-    SCANNER_MODE_IN_S_MULTILINE  /// Inside multiline interpolated string s"""..."""
+    SCANNER_MODE_DEFAULT = 0,   /// Default mode
+    SCANNER_MODE_IN_S_STRING,   /// Inside single-line interpolated string s"..."
+    SCANNER_MODE_IN_S_MULTILINE /// Inside multiline interpolated string s"""..."""
 } scanner_mode_t;
 
 /**
@@ -287,10 +287,10 @@ static bool mode_stack_init(mode_stack_t *stack)
         return false;
     }
 
-    stack->capacity = MODE_STACK_INITIAL_CAPACITY;
-    stack->data[0].mode = SCANNER_MODE_DEFAULT;
+    stack->capacity                = MODE_STACK_INITIAL_CAPACITY;
+    stack->data[0].mode            = SCANNER_MODE_DEFAULT;
     stack->data[0].bracket_counter = 0;
-    stack->size = 1;
+    stack->size                    = 1;
 
     return true;
 }
@@ -311,17 +311,17 @@ static bool mode_stack_push(mode_stack_t *stack, const scanner_mode_t mode, cons
     if (stack->size >= stack->capacity)
     {
         const size_t new_capacity = stack->capacity * 2;
-        mode_entry_t *new_data = realloc(stack->data, sizeof(mode_entry_t) * new_capacity);
+        mode_entry_t *new_data    = realloc(stack->data, sizeof(mode_entry_t) * new_capacity);
         if (new_data == NULL)
         {
             return false;
         }
 
-        stack->data = new_data;
+        stack->data     = new_data;
         stack->capacity = new_capacity;
     }
 
-    stack->data[stack->size].mode = mode;
+    stack->data[stack->size].mode            = mode;
     stack->data[stack->size].bracket_counter = bracket_counter;
     stack->size++;
     return true;
@@ -405,7 +405,8 @@ static void mode_stack_increment_bracket_counter(const mode_stack_t *stack)
  */
 static void mode_stack_decrement_bracket_counter(const mode_stack_t *stack)
 {
-    // If the stack is not empty & bracket counter is already not zero (in case of unpair () - this error would be identified by parser)
+    // If the stack is not empty & bracket counter is already not zero (in case of unpair () - this error would be
+    // identified by parser)
     if (stack->size > 0 && stack->data[stack->size - 1].bracket_counter > 0)
     {
         stack->data[stack->size - 1].bracket_counter--;
@@ -420,8 +421,8 @@ static void mode_stack_decrement_bracket_counter(const mode_stack_t *stack)
 static void mode_stack_free(mode_stack_t *stack)
 {
     free(stack->data);
-    stack->data = NULL;
-    stack->size = 0;
+    stack->data     = NULL;
+    stack->size     = 0;
     stack->capacity = 0;
 }
 
@@ -455,8 +456,8 @@ static token_queue_t token_queue;
  */
 static void token_queue_init(token_queue_t *queue)
 {
-    queue->head = NULL;
-    queue->tail = NULL;
+    queue->head  = NULL;
+    queue->tail  = NULL;
     queue->count = 0;
 }
 
@@ -489,7 +490,7 @@ static bool token_queue_push(token_queue_t *queue, const token_t *token)
     }
 
     new_node->token = *token;
-    new_node->next = NULL;
+    new_node->next  = NULL;
 
     if (queue->tail == NULL)
     {
@@ -499,7 +500,7 @@ static bool token_queue_push(token_queue_t *queue, const token_t *token)
     else
     {
         queue->tail->next = new_node;
-        queue->tail = new_node;
+        queue->tail       = new_node;
     }
 
     queue->count++;
@@ -556,8 +557,8 @@ static void token_queue_clear(token_queue_t *queue)
         current = next;
     }
 
-    queue->head = NULL;
-    queue->tail = NULL;
+    queue->head  = NULL;
+    queue->tail  = NULL;
     queue->count = 0;
 }
 
@@ -584,28 +585,13 @@ static dynamic_buffer_t token_db;
  * @brief Array of keyword string literals indexed directly by keyword_t enum values
  */
 static const char *const keyword_names[KEYWORDS_COUNT] = {
-    [K_DEF] = "def",
-    [K_DO] = "do",
-    [K_DOUBLE] = "Double",
-    [K_ELSE] = "else",
-    [K_IF] = "if",
-    [K_IMPORT] = "import",
-    [K_INT] = "Int",
-    [K_RETURN] = "return",
-    [K_STRING] = "String",
-    [K_THEN] = "then",
-    [K_UNIT] = "Unit",
-    [K_VAL] = "val",
-    [K_VAR] = "var",
-    [K_WHILE] = "while",
-    [K_BOOLEAN] = "Boolean",
-    [K_CASE] = "case",
-    [K_FOR] = "for",
-    [K_EXTENSION] = "extension",
-    [K_CLASS] = "class",
-    [K_MATCH] = "match",
-    [K_TYPE] = "type"
-};
+    [K_DEF] = "def",     [K_DO] = "do",         [K_DOUBLE] = "Double",
+    [K_ELSE] = "else",   [K_IF] = "if",         [K_IMPORT] = "import",
+    [K_INT] = "Int",     [K_RETURN] = "return", [K_STRING] = "String",
+    [K_THEN] = "then",   [K_UNIT] = "Unit",     [K_VAL] = "val",
+    [K_VAR] = "var",     [K_WHILE] = "while",   [K_BOOLEAN] = "Boolean",
+    [K_CASE] = "case",   [K_FOR] = "for",       [K_EXTENSION] = "extension",
+    [K_CLASS] = "class", [K_MATCH] = "match",   [K_TYPE] = "type"};
 
 /**
  * @brief Searches for a keyword in the given string
@@ -682,9 +668,7 @@ static bool check_boolean_literal(const char *string_to_find, bool *out_boolean_
  */
 static inline bool is_identifier_start_char(const int character)
 {
-    return (character >= 'a' && character <= 'z') ||
-           (character >= 'A' && character <= 'Z') ||
-           (character == '_');
+    return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') || (character == '_');
 }
 
 /**
@@ -696,8 +680,7 @@ static inline bool is_identifier_start_char(const int character)
  */
 static inline bool is_identifier_part_char(const int character)
 {
-    return is_identifier_start_char(character) ||
-           (character >= '0' && character <= '9');
+    return is_identifier_start_char(character) || (character >= '0' && character <= '9');
 }
 
 /* ------------------------------------------------------------------ */
@@ -717,15 +700,15 @@ static inline bool is_identifier_part_char(const int character)
 static bool export_identifier_buffer(const dynamic_buffer_t *source, dynamic_buffer_t *destination)
 {
     const size_t extra_capacity = source->size + IDENTIFIER_EXTRA_CAPACITY;
-    destination->data = malloc(sizeof(char) * extra_capacity);
+    destination->data           = malloc(sizeof(char) * extra_capacity);
     if (destination->data == NULL)
     {
-        destination->size = 0;
+        destination->size     = 0;
         destination->capacity = 0;
         return false;
     }
 
-    destination->size = source->size;
+    destination->size     = source->size;
     destination->capacity = extra_capacity;
     strncpy(destination->data, source->data, source->size);
     destination->data[destination->size] = '\0';
@@ -782,8 +765,7 @@ static bool lf_valid(const scan_options_t options, scan_report_t *report)
         return false;
     }
 
-    if (OPTIONS_CONTAINS_FLAG(options, OPT_NEWLINE_ALLOWED) ||
-        OPTIONS_NEWLINE_IS_REQUIRED(options) ||
+    if (OPTIONS_CONTAINS_FLAG(options, OPT_NEWLINE_ALLOWED) || OPTIONS_NEWLINE_IS_REQUIRED(options) ||
         OPTIONS_EITHER_IS_REQUIRED(options))
     {
         *report |= REPORT_NEWLINE_READ;
@@ -819,8 +801,7 @@ static bool semicolon_valid(const scan_options_t options, scan_report_t *report)
         return false;
     }
 
-    if (OPTIONS_CONTAINS_FLAG(options, OPT_SEMICOLON_ALLOWED) ||
-        OPTIONS_EITHER_IS_REQUIRED(options))
+    if (OPTIONS_CONTAINS_FLAG(options, OPT_SEMICOLON_ALLOWED) || OPTIONS_EITHER_IS_REQUIRED(options))
     {
         consume();
         *report |= REPORT_SEMICOLON_READ;
@@ -839,7 +820,8 @@ static bool semicolon_valid(const scan_options_t options, scan_report_t *report)
  * If single line (//), characters are skipped until newline or EOF - without consuming the newline.
  * If block comment (/ * ... * /), skips all nested levels.
  * A single line block comment behaves as whitespace.
- * A multiline block comment behaves as end of line and makes sure that no unexpected tokens follow on the rest of the same line.
+ * A multiline block comment behaves as end of line and makes sure that no unexpected tokens follow on the rest of the
+ * same line.
  *
  * @retval 2  if not a comment (e. g. division operator),
  * @retval 1  if single line block comment - still on the same line,
@@ -877,7 +859,7 @@ static int skip_comments(void)
     }
 
     // Block comment - can be nested and can be on multiple lines
-    size_t nest_level = 1;
+    size_t nest_level     = 1;
     bool newline_detected = false;
 
     while (nest_level > 0)
@@ -991,7 +973,7 @@ static bool update_indentation(const unsigned spaces_count)
     // Increased indentation - new block started
     if (spaces_count > current_indent)
     {
-        const token_t indent_token = { .type = TT_INDENT };
+        const token_t indent_token = {.type = TT_INDENT};
         if (!token_queue_push(&token_queue, &indent_token))
         {
             error_report(INTERNAL_ERROR, "Memory allocation failed when queuing indent token");
@@ -1012,7 +994,7 @@ static bool update_indentation(const unsigned spaces_count)
     {
         while (spaces_count < indent_stack_top(&indent_stack))
         {
-            token_t dedent_token = { .type = TT_DEDENT };
+            token_t dedent_token = {.type = TT_DEDENT};
             if (!token_queue_push(&token_queue, &dedent_token))
             {
                 error_report(INTERNAL_ERROR, "Memory allocation failed when queuing dedent token");
@@ -1138,8 +1120,7 @@ static int is_line_empty(void)
 static scan_report_t finalize_report(const scan_report_t report, const scan_options_t options)
 {
     // Error occurred
-    if (REPORT_CONTAINS_FLAG(report, REPORT_LEXICAL_ERROR) ||
-        REPORT_CONTAINS_FLAG(report, REPORT_ALLOC_FAIL))
+    if (REPORT_CONTAINS_FLAG(report, REPORT_LEXICAL_ERROR) || REPORT_CONTAINS_FLAG(report, REPORT_ALLOC_FAIL))
     {
         return report;
     }
@@ -1151,8 +1132,7 @@ static scan_report_t finalize_report(const scan_report_t report, const scan_opti
     }
 
     // Either is required, but either wasn't read
-    if (OPTIONS_EITHER_IS_REQUIRED(options) &&
-        !REPORT_CONTAINS_FLAG(report, REPORT_NEWLINE_READ) &&
+    if (OPTIONS_EITHER_IS_REQUIRED(options) && !REPORT_CONTAINS_FLAG(report, REPORT_NEWLINE_READ) &&
         !REPORT_CONTAINS_FLAG(report, REPORT_SEMICOLON_READ))
     {
         return report;
@@ -1226,7 +1206,7 @@ bool scanner_start(FILE *source)
     // Clean up any previously allocated state before starting a new scan
     scanner_end();
 
-    current_line = 1;
+    current_line   = 1;
     current_column = 0;
     ring_buffer_init(source);
 
@@ -1301,8 +1281,8 @@ static bool read_digits_and_underscores(dynamic_buffer_t *buffer, bool *out_ende
  */
 static bool read_number_literal(token_t *token, scan_report_t *report)
 {
-    bool is_double = false;
-    bool integer_starts_with_zero = false;
+    bool is_double                   = false;
+    bool integer_starts_with_zero    = false;
     bool integer_has_multiple_digits = false;
     dynamic_buffer_reset(&token_db);
 
@@ -1313,8 +1293,7 @@ static bool read_number_literal(token_t *token, scan_report_t *report)
     {
         is_double = true;
         consume(); // '.'
-        if (!dynamic_buffer_putchar(&token_db, '0') ||
-            !dynamic_buffer_putchar(&token_db, '.'))
+        if (!dynamic_buffer_putchar(&token_db, '0') || !dynamic_buffer_putchar(&token_db, '.'))
         {
             dynamic_buffer_reset(&token_db);
             *report |= REPORT_ALLOC_FAIL;
@@ -1398,8 +1377,8 @@ static bool read_number_literal(token_t *token, scan_report_t *report)
     if (peek(0) == 'e' || peek(0) == 'E')
     {
         const int character_after_exponent = peek(1);
-        const bool has_sign = (character_after_exponent == '+' || character_after_exponent == '-');
-        const int digit_after_exponent = has_sign ? peek(2) : character_after_exponent;
+        const bool has_sign                = (character_after_exponent == '+' || character_after_exponent == '-');
+        const int digit_after_exponent     = has_sign ? peek(2) : character_after_exponent;
 
         if (digit_after_exponent >= '0' && digit_after_exponent <= '9')
         {
@@ -1479,12 +1458,12 @@ static bool read_number_literal(token_t *token, scan_report_t *report)
     token->type = TT_LITERAL;
     if (is_double)
     {
-        token->value.literal.lit_type = LT_DOUBLE;
+        token->value.literal.lit_type   = LT_DOUBLE;
         token->value.literal.double_val = strtod(token_db.data, NULL);
     }
     else
     {
-        token->value.literal.lit_type = LT_INT;
+        token->value.literal.lit_type    = LT_INT;
         token->value.literal.integer_val = (int)strtoll(token_db.data, NULL, 10);
     }
 
@@ -1650,8 +1629,8 @@ static bool read_string_literal(token_t *token, scan_report_t *report)
         }
     }
 
-    token->type = TT_LITERAL;
-    token->value.literal.lit_type = LT_STRING;
+    token->type                     = TT_LITERAL;
+    token->value.literal.lit_type   = LT_STRING;
     token->value.literal.string_val = dynamic_buffer_export(&token_db);
     if (token->value.literal.string_val == NULL)
     {
@@ -1700,7 +1679,7 @@ static bool read_interpolated_string_chunk(token_t *token, scan_report_t *report
 
                 mode_stack_pop(&mode_stack, NULL);
 
-                const token_t end_token = { .type = TT_IPS_END };
+                const token_t end_token = {.type = TT_IPS_END};
                 if (!token_queue_push(&token_queue, &end_token))
                 {
                     dynamic_buffer_reset(&token_db);
@@ -1708,7 +1687,8 @@ static bool read_interpolated_string_chunk(token_t *token, scan_report_t *report
                     return false;
                 }
 
-                // token_db contains the string chunk up to this point and will be exported as TT_IPS_STRING_LITERAL below
+                // token_db contains the string chunk up to this point and will be exported as TT_IPS_STRING_LITERAL
+                // below
                 break;
             }
         }
@@ -1722,7 +1702,7 @@ static bool read_interpolated_string_chunk(token_t *token, scan_report_t *report
                 consume(); // '"'
                 mode_stack_pop(&mode_stack, NULL);
 
-                const token_t end_token = { .type = TT_IPS_END };
+                const token_t end_token = {.type = TT_IPS_END};
                 if (!token_queue_push(&token_queue, &end_token))
                 {
                     dynamic_buffer_reset(&token_db);
@@ -1730,7 +1710,8 @@ static bool read_interpolated_string_chunk(token_t *token, scan_report_t *report
                     return false;
                 }
 
-                // token_db contains the string chunk up to this point and will be exported as TT_IPS_STRING_LITERAL below
+                // token_db contains the string chunk up to this point and will be exported as TT_IPS_STRING_LITERAL
+                // below
                 break;
             }
 
@@ -1841,7 +1822,7 @@ static bool read_interpolated_string_chunk(token_t *token, scan_report_t *report
                     return false;
                 }
 
-                const token_t expr_start_token = { .type = TT_IPS_EXPRESSION_START };
+                const token_t expr_start_token = {.type = TT_IPS_EXPRESSION_START};
                 if (!token_queue_push(&token_queue, &expr_start_token))
                 {
                     dynamic_buffer_reset(&token_db);
@@ -1879,7 +1860,7 @@ static bool read_interpolated_string_chunk(token_t *token, scan_report_t *report
                     }
                 }
 
-                token_t identifier_token = { .type = TT_IPS_IDENTIFIER };
+                token_t identifier_token = {.type = TT_IPS_IDENTIFIER};
                 if (!export_identifier_buffer(&identifier_buffer, &identifier_token.value.identifier))
                 {
                     dynamic_buffer_free(&identifier_buffer);
@@ -1918,7 +1899,7 @@ static bool read_interpolated_string_chunk(token_t *token, scan_report_t *report
         }
     }
 
-    token->type = TT_IPS_STRING_LITERAL;
+    token->type                  = TT_IPS_STRING_LITERAL;
     token->value.interps_str_lit = dynamic_buffer_export(&token_db);
     if (token->value.interps_str_lit == NULL)
     {
@@ -2036,7 +2017,7 @@ scan_report_t get_token(token_t *token, scan_options_t options)
             // Generate all remaining indentation tokens
             while (indent_stack_top(&indent_stack) > 0)
             {
-                const token_t dedent_token = { .type = TT_DEDENT };
+                const token_t dedent_token = {.type = TT_DEDENT};
                 if (!token_queue_push(&token_queue, &dedent_token))
                 {
                     report |= REPORT_ALLOC_FAIL;
@@ -2048,7 +2029,7 @@ scan_report_t get_token(token_t *token, scan_options_t options)
 
             if (!token_queue_is_empty(&token_queue))
             {
-                const token_t eof_token = { .type = TT_EOF };
+                const token_t eof_token = {.type = TT_EOF};
                 if (!token_queue_push(&token_queue, &eof_token))
                 {
                     report |= REPORT_ALLOC_FAIL;
@@ -2174,7 +2155,7 @@ scan_report_t get_token(token_t *token, scan_options_t options)
         if (character == '+')
         {
             consume();
-            token->type = TT_OPERATOR;
+            token->type     = TT_OPERATOR;
             token->value.op = OP_PLUS;
             return finalize_report(report, options);
         }
@@ -2183,7 +2164,7 @@ scan_report_t get_token(token_t *token, scan_options_t options)
         if (character == '-')
         {
             consume();
-            token->type = TT_OPERATOR;
+            token->type     = TT_OPERATOR;
             token->value.op = OP_MINUS;
             return finalize_report(report, options);
         }
@@ -2192,7 +2173,7 @@ scan_report_t get_token(token_t *token, scan_options_t options)
         if (character == '*')
         {
             consume();
-            token->type = TT_OPERATOR;
+            token->type     = TT_OPERATOR;
             token->value.op = OP_MUL;
             return finalize_report(report, options);
         }
@@ -2201,7 +2182,7 @@ scan_report_t get_token(token_t *token, scan_options_t options)
         if (character == '/')
         {
             consume();
-            token->type = TT_OPERATOR;
+            token->type     = TT_OPERATOR;
             token->value.op = OP_DIV;
             return finalize_report(report, options);
         }
@@ -2214,7 +2195,7 @@ scan_report_t get_token(token_t *token, scan_options_t options)
             {
                 consume();
                 consume();
-                token->type = TT_BOOL_OPERATOR;
+                token->type          = TT_BOOL_OPERATOR;
                 token->value.bool_op = BOP_EQ;
                 return finalize_report(report, options);
             }
@@ -2238,13 +2219,13 @@ scan_report_t get_token(token_t *token, scan_options_t options)
             {
                 consume();
                 consume();
-                token->type = TT_BOOL_OPERATOR;
+                token->type          = TT_BOOL_OPERATOR;
                 token->value.bool_op = BOP_LTE;
                 return finalize_report(report, options);
             }
 
             consume();
-            token->type = TT_BOOL_OPERATOR;
+            token->type          = TT_BOOL_OPERATOR;
             token->value.bool_op = BOP_LT;
             return finalize_report(report, options);
         }
@@ -2256,13 +2237,13 @@ scan_report_t get_token(token_t *token, scan_options_t options)
             {
                 consume();
                 consume();
-                token->type = TT_BOOL_OPERATOR;
+                token->type          = TT_BOOL_OPERATOR;
                 token->value.bool_op = BOP_GTE;
                 return finalize_report(report, options);
             }
 
             consume();
-            token->type = TT_BOOL_OPERATOR;
+            token->type          = TT_BOOL_OPERATOR;
             token->value.bool_op = BOP_GT;
             return finalize_report(report, options);
         }
@@ -2274,13 +2255,13 @@ scan_report_t get_token(token_t *token, scan_options_t options)
             {
                 consume();
                 consume();
-                token->type = TT_BOOL_OPERATOR;
+                token->type          = TT_BOOL_OPERATOR;
                 token->value.bool_op = BOP_NE;
                 return finalize_report(report, options);
             }
 
             consume();
-            token->type = TT_BOOL_OPERATOR;
+            token->type          = TT_BOOL_OPERATOR;
             token->value.bool_op = BOP_NOT;
             return finalize_report(report, options);
         }
@@ -2292,7 +2273,7 @@ scan_report_t get_token(token_t *token, scan_options_t options)
             {
                 consume();
                 consume();
-                token->type = TT_BOOL_OPERATOR;
+                token->type          = TT_BOOL_OPERATOR;
                 token->value.bool_op = BOP_OR;
                 return finalize_report(report, options);
             }
@@ -2309,7 +2290,7 @@ scan_report_t get_token(token_t *token, scan_options_t options)
             {
                 consume();
                 consume();
-                token->type = TT_BOOL_OPERATOR;
+                token->type          = TT_BOOL_OPERATOR;
                 token->value.bool_op = BOP_AND;
                 return finalize_report(report, options);
             }
@@ -2320,8 +2301,7 @@ scan_report_t get_token(token_t *token, scan_options_t options)
         }
 
         // Identifiers, keywords, and boolean literals
-        if (((character >= 'a' && character <= 'z') ||
-             (character >= 'A' && character <= 'Z') ||
+        if (((character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ||
              (character == '_' && is_identifier_part_char(peek(1)))) &&
             !(character == 's' && peek(1) == '"'))
         {
@@ -2342,7 +2322,7 @@ scan_report_t get_token(token_t *token, scan_options_t options)
             bool boolean_value = false;
             if (check_boolean_literal(token_db.data, &boolean_value))
             {
-                token->type = TT_LITERAL;
+                token->type                   = TT_LITERAL;
                 token->value.literal.lit_type = LT_BOOL;
                 token->value.literal.bool_val = boolean_value;
                 dynamic_buffer_reset(&token_db);
@@ -2353,7 +2333,7 @@ scan_report_t get_token(token_t *token, scan_options_t options)
             keyword_t keyword = K_DEF;
             if (find_keyword(token_db.data, &keyword))
             {
-                token->type = TT_KEYWORD;
+                token->type          = TT_KEYWORD;
                 token->value.keyword = keyword;
                 dynamic_buffer_reset(&token_db);
                 return finalize_report(report, options);
