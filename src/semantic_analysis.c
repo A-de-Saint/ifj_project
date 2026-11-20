@@ -7,7 +7,7 @@
  * @todo Add built-in functions support
  */
 
-#define _POSIX_C_SOURCE 200809L
+#define _POSIX_C_SOURCE 200809L // for strdup to work on C11
 #include "semantic_analysis.h"
 #include "error.h"
 #include "symtable.h"
@@ -64,16 +64,14 @@ unsigned scope_number = 0;
 // global pointer to the function that is now being resolved
 node_AST_t *resolving_func = NULL;
 
-/*
-char *strdup(char *str)
-{
-    char *new_str = malloc(strlen(str) + 1);
-    if (new_str == NULL)
-        return NULL;
-    strcpy(new_str, str);
-    return new_str;
-}*/
-
+/**
+ * @brief Appends '&' and scope id (from top of stack) to identifier ("id" -> "id&2" (for scope 2))
+ *
+ * @param identifier Identifier to append id to
+ * @param stack Scope stack
+ * @return true Transaction complete
+ * @return false Alloc fail
+ */
 static inline bool add_scope_id(dynamic_buffer_t *identifier, scope_stack_t *stack)
 {
     // +2 for '&' and '\0', UINT_LIMIT_STRLEN for 1 uint
@@ -83,25 +81,96 @@ static inline bool add_scope_id(dynamic_buffer_t *identifier, scope_stack_t *sta
     return dynamic_buffer_concat(identifier, scope_id);
 }
 
+/**
+ * @brief Changes idntifier's scope id after '&'
+ *
+ * @param identifier identifier to have its scope changed
+ * @param changed_scope new scope number
+ *
+ * @pre add_scope_id has been used on identifier
+ */
 static inline void change_scope_id(dynamic_buffer_t *identifier, unsigned changed_scope)
 {
     // index that holds the info about where the change should be written
-    //  -2 because there *must* be at least one char after '&'
-    size_t change_idx = identifier->size - 2;
-    while (true)
+    size_t change_idx = identifier->size - 1;
+    while (change_idx > 0)
     {
         if (identifier->data[change_idx] == '&')
         {
-            change_idx++;
+            change_idx++; /// write after '&'
             break;
         }
         change_idx--;
     }
+
+    // cannot overflow if used correctly, that is 'change' -> add_scope_id has been used first
     int write_len    = snprintf(&identifier->data[change_idx], UINT_LIMIT_STRLEN, "%u", changed_scope);
     identifier->size = change_idx + write_len; // size update
 }
 
 /* -----------------------DATATYPE HANDLING-------------------------- */
+
+bool semantic_datatype_copy(semantic_datatype_t *dst, semantic_datatype_t *src)
+{
+    dst->base_type           = src->base_type;
+    dst->has_been_semantized = src->has_been_semantized;
+    dst->class_types_count   = src->class_types_count;
+
+    if (src->class_types_count == 0)
+        return true;
+
+    // copy the class_ids vector and its contents
+    if (!vector_init(&dst->class_types.class_ids, src->class_types.class_ids.member_size,
+                     src->class_types.class_ids.count))
+        goto dt_cpy_fail;
+    for (size_t i = 0; i < src->class_types.class_ids.count; i++)
+    {
+        // duplicate string and add
+        char *dup = strdup(class_ids_vector_get_data(&src->class_types.class_ids, i));
+        if (dup == NULL)
+            goto fail_class_ids;
+        vector_add(&dst->class_types.class_ids, &dup);
+    }
+
+    // copy the datatypes vectors also
+    dst->class_types.class_types = malloc(sizeof(semantic_class_type_t) * src->class_types_count);
+    if (dst->class_types.class_types == NULL)
+    {
+        goto fail_class_ids;
+    }
+    size_t i = 0;
+    for (; i < src->class_types_count; i++)
+    {
+        // init the new vector with the reference vector's size
+        datatype_vector_t *dst_dt_vec = &dst->class_types.class_types[i].base_types; // pointer to current dst vect
+        datatype_vector_t *src_dt_vec = &src->class_types.class_types[i].base_types; // pointer to current src vect
+
+        if (!vector_init(dst_dt_vec, sizeof(datatype_t), src_dt_vec->count))
+            goto fail_class_types;
+
+        // copy data and count
+        memcpy(dst_dt_vec->data, src_dt_vec->data, sizeof(datatype_t) * src_dt_vec->count);
+        dst_dt_vec->count = src_dt_vec->count;
+    }
+
+    return true;
+
+fail_class_types:
+    for (size_t j = 0; j < i; j++)
+    {
+        vector_free(&dst->class_types.class_types[j].base_types);
+    }
+    free(dst->class_types.class_types);
+fail_class_ids:
+    for (size_t j = 0; j < dst->class_types.class_ids.count; j++)
+    {
+        // free duped strings
+        free(class_ids_vector_get_data(&dst->class_types.class_ids, j));
+    }
+    vector_free(&dst->class_types.class_ids);
+dt_cpy_fail:
+    return NULL;
+}
 
 /**
  * @brief Allocates new datatype identical to type
@@ -113,70 +182,19 @@ semantic_datatype_t *semantic_datatype_duplicate(semantic_datatype_t *type)
 {
     assert(type->has_been_semantized); // TODO debug
 
+    // alloc new dt
     semantic_datatype_t *new_dt = malloc(sizeof(semantic_datatype_t));
     if (new_dt == NULL)
         return NULL;
 
-    new_dt->base_type           = type->base_type;
-    new_dt->has_been_semantized = type->has_been_semantized;
-    new_dt->class_types_count   = type->class_types_count;
-
-    if (type->class_types_count == 0)
+    // copy
+    if (!semantic_datatype_copy(new_dt, type))
     {
-        new_dt->class_types.class_types = NULL;
-        return new_dt;
-    }
-
-    // copy the class_ids vector and its contents
-    if (!vector_init(&new_dt->class_types.class_ids, type->class_types.class_ids.member_size,
-                     type->class_types.class_ids.capacity))
-        goto fail_new_dt;
-    for (size_t i = 0; i < type->class_types.class_ids.count; i++)
-    {
-        char *dup = strdup(class_ids_vector_get_data(&type->class_types.class_ids, i));
-        if (dup == NULL)
-            goto fail_class_ids;
-        vector_add(&new_dt->class_types.class_ids, &dup);
-    }
-
-    // copy the datatypes vectors also
-    new_dt->class_types.class_types = malloc(sizeof(semantic_class_type_t) * type->class_types_count);
-    if (new_dt->class_types.class_types == NULL)
-    {
-        goto fail_class_ids;
-    }
-    size_t i = 0;
-    for (; i < type->class_types_count; i++)
-    {
-        // init the new vector with the reference vector's size
-        if (!vector_init(&new_dt->class_types.class_types[i].base_types, sizeof(datatype_t),
-                         type->class_types.class_types[i].base_types.count))
-            goto fail_class_types;
-
-        // copy data and count
-        memcpy(new_dt->class_types.class_types[i].base_types.data, type->class_types.class_types[i].base_types.data,
-               sizeof(datatype_t) * type->class_types.class_types[i].base_types.count);
-        new_dt->class_types.class_types[i].base_types.count = type->class_types.class_types[i].base_types.count;
+        free(new_dt);
+        return NULL;
     }
 
     return new_dt;
-
-fail_class_types:
-    for (size_t j = 0; j < i; j++)
-    {
-        vector_free(&new_dt->class_types.class_types[j].base_types);
-    }
-    free(new_dt->class_types.class_types);
-fail_class_ids:
-    for (size_t j = 0; j < new_dt->class_types.class_ids.count; j++)
-    {
-        free(class_ids_vector_get_data(&new_dt->class_types.class_ids, j));
-    }
-    vector_free(&new_dt->class_types.class_ids);
-fail_new_dt:
-    free(new_dt);
-
-    return NULL;
 }
 
 /**
@@ -273,11 +291,14 @@ bool datatypes_combine(semantic_datatype_t *dst, semantic_datatype_t *src)
     // macro bitwise OR magic
     dst->base_type |= src->base_type;
 
-    if (dst->class_types_count == 0 && src->class_types_count > 0)
+    // no classes to copy
+    if (src->class_types_count == 0)
+        return true;
+
+    // if no classes, alloc the class_ids vector
+    if (dst->class_types_count == 0)
     {
-        dst->class_types.class_types = malloc(sizeof(semantic_class_type_t) * src->class_types_count);
-        if (!vector_init(&dst->class_types.class_ids, src->class_types.class_ids.member_size, src->class_types_count) ||
-            dst->class_types.class_types == NULL)
+        if (!vector_init(&dst->class_types.class_ids, src->class_types.class_ids.member_size, src->class_types_count))
         {
             err_code = INTERNAL_ERROR;
             // TODO internal error + memory management
@@ -323,7 +344,6 @@ bool datatypes_combine(semantic_datatype_t *dst, semantic_datatype_t *src)
             if (!vector_init(&dst->class_types.class_types[dst->class_types_count].base_types, sizeof(datatype_t),
                              src->class_types.class_types[i].base_types.count))
             {
-                vector_free(&dst->class_types.class_ids);
                 free(dup);
                 return false;
             }
@@ -357,56 +377,43 @@ bool datatypes_are_compatible(semantic_datatype_t *target, semantic_datatype_t *
     if (needs_cast != NULL)
         *needs_cast = false;
 
-    // check base datatypes (checks subset, not equivalence)
-    if (!((target->base_type | src->base_type) == target->base_type))
+    // check subset
+    bool res = datatype_is_subset(target, src);
+
+    if (res)
+        return true;
+
+    // if not subset, src must be Int and target must be Double
+    if (target->class_types_count == 0 && src->class_types_count == 0 &&
+        DT_ARE_SAME_DATATYPES(src->base_type, DT_INT) && DT_ARE_SAME_DATATYPES(target->base_type, DT_DOUBLE))
     {
-        // one must be int and one must be double
-        if (DT_CONTAINS_DATATYPE(target->base_type, DT_DOUBLE) && DT_ARE_SAME_DATATYPES(src->base_type, DT_INT))
-        {
-            // compatible
-            if (needs_cast != NULL)
-                *needs_cast = true;
-            return src->class_types_count == 0; // src can't be anything else
-        }
-        return false;
+        if (needs_cast != NULL)
+            *needs_cast = true;
+
+        return true;
     }
 
-    // gotta do this O(N^2) search, because of random order (I HATE ALGEBDT)
-    for (unsigned i = 0; i < src->class_types_count; i++)
-    {
-        // TODO fix in ast.h
-        char *class_id_1 = class_ids_vector_get_data(&src->class_types.class_ids, i);
-        bool found       = false;
-
-        for (unsigned j = 0; j < target->class_types_count; j++)
-        {
-            char *class_id_2 = class_ids_vector_get_data(&target->class_types.class_ids, j);
-
-            if (strcmp(class_id_1, class_id_2) == 0)
-            {
-                found = true;
-                break;
-            }
-        }
-
-        if (!found)
-            return false;
-    }
-
-    return true;
+    return false;
 }
 
-// TODO this may cause memory leaks due to count being reset to 0 while class_types still exists
+/**
+ * @brief Clears the datatype, frees allocated memory and sets base_type to DT_EMPTY (0)
+ *
+ * @param datatype semantic_datatype_t to be cleared
+ */
 static inline void semantic_datatype_clear(semantic_datatype_t *datatype)
 {
     datatype->base_type = DT_EMPTY;
     if (datatype->class_types_count > 0)
     {
+        // free the class ids
         for (size_t i = 0; i < datatype->class_types.class_ids.count; i++)
         {
             free(class_ids_vector_get_data(&datatype->class_types.class_ids, i));
         }
         vector_free(&datatype->class_types.class_ids);
+
+        // free the datatypes
         if (datatype->class_types.class_types != NULL)
         {
             for (size_t i = 0; i < datatype->class_types_count; i++)
@@ -443,6 +450,7 @@ bool semantic_datatype_input_classes(semantic_datatype_t *datatype, symtable_t s
         return false;
     }
 
+    // measure how many of those were actually classes
     size_t measured_count = 0;
     size_t orig_count     = datatype->class_types_count;
 
