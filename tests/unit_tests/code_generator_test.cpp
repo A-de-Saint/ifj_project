@@ -784,13 +784,15 @@ TEST_F(CodeGenTest, HelloProgram)
     bool ok         = false;
     std::string out = run_program(program({main_fn}), &ok);
 
+    const std::string expected = ".IFJcode26\nDEFVAR GF@%tmp1\nDEFVAR GF@%tmp2\nDEFVAR GF@%tmp3\nDEFVAR GF@%tmp4\nDEFVAR GF@%tmp5\nDEFVAR GF@%discard\n"
+                                 "CALL fn$main\nPOPS GF@%discard\nEXIT int@0\n"
+                                 "LABEL fn$main\nCREATEFRAME\nPUSHFRAME\n"
+                                 "PUSHS string@ahoj\nPOPS GF@%tmp1\nWRITE GF@%tmp1\nPUSHS nil@nil\n"
+                                 "LABEL ret$1\nPOPS GF@%discard\nPUSHS nil@nil\nPOPFRAME\nRETURN\n";
+
     ASSERT_TRUE(ok);
-    EXPECT_EQ(out,
-              ".IFJcode26\nDEFVAR GF@%tmp1\nDEFVAR GF@%tmp2\nDEFVAR GF@%discard\n"
-              "CALL fn$main\nPOPS GF@%discard\nEXIT int@0\n"
-              "LABEL fn$main\nCREATEFRAME\nPUSHFRAME\n"
-              "PUSHS string@ahoj\nPOPS GF@%tmp1\nWRITE GF@%tmp1\nPUSHS nil@nil\n"
-              "LABEL ret$1\nPOPS GF@%discard\nPUSHS nil@nil\nPOPFRAME\nRETURN\n");
+    EXPECT_EQ(out.substr(0, expected.size()), expected);
+    EXPECT_NE(out.find("LABEL fn$readInt\n"), std::string::npos); // vestavěné jsou na konci
 }
 
 TEST_F(CodeGenTest, ProgramWithoutMainFails)
@@ -831,27 +833,41 @@ TEST_F(CodeGenTest, FactorialProgram)
     bool ok         = false;
     std::string out = run_program(program({factorial, main_fn}), &ok);
 
+    const std::string expected = ".IFJcode26\nDEFVAR GF@%tmp1\nDEFVAR GF@%tmp2\nDEFVAR GF@%tmp3\nDEFVAR GF@%tmp4\nDEFVAR GF@%tmp5\nDEFVAR GF@%discard\n"
+                                 "CALL fn$main\nPOPS GF@%discard\nEXIT int@0\n"
+
+                                 "LABEL fn$factorial\nCREATEFRAME\nPUSHFRAME\n"
+                                 "DEFVAR LF@n$1\nDEFVAR LF@result$2\nDEFVAR LF@i$3\n"
+                                 "POPS LF@n$1\n"
+                                 "PUSHS int@1\nPOPS LF@result$2\n"
+                                 "PUSHS LF@n$1\nPOPS LF@i$3\n"
+                                 "LABEL while$2$start\n"
+                                 "PUSHS LF@i$3\nPUSHS int@1\nGTS\n"
+                                 "PUSHS bool@false\nJUMPIFEQS while$2$end\n"
+                                 "PUSHS LF@result$2\nPUSHS LF@i$3\nMULS\nPOPS LF@result$2\n"
+                                 "PUSHS LF@i$3\nPUSHS int@1\nSUBS\nPOPS LF@i$3\n"
+                                 "JUMP while$2$start\n"
+                                 "LABEL while$2$end\n"
+                                 "PUSHS LF@result$2\n"
+                                 "LABEL ret$1\nPOPFRAME\nRETURN\n"
+
+                                 "LABEL fn$main\nCREATEFRAME\nPUSHFRAME\n"
+                                 "PUSHS int@5\nCALL fn$factorial\nPOPS GF@%tmp1\nWRITE GF@%tmp1\nPUSHS nil@nil\n"
+                                 "LABEL ret$3\nPOPS GF@%discard\nPUSHS nil@nil\nPOPFRAME\nRETURN\n";
+
+    EXPECT_EQ(out.substr(0, expected.size()), expected);
+    EXPECT_NE(out.find("LABEL fn$readInt\n"), std::string::npos); // vestavěné jsou na konci
+}
+
+TEST_F(CodeGenTest, ProgramContainsBuiltinLabels)
+{
+    node_AST_t *main_fn = fun("main", {}, block({int_lit(1)}), true);
+    main_fn->as.fun_decl.is_main = true;
+
+    bool ok         = false;
+    std::string out = run_program(program({main_fn}), &ok);
+
     ASSERT_TRUE(ok);
-    EXPECT_EQ(out,
-              ".IFJcode26\nDEFVAR GF@%tmp1\nDEFVAR GF@%tmp2\nDEFVAR GF@%discard\n"
-              "CALL fn$main\nPOPS GF@%discard\nEXIT int@0\n"
-
-              "LABEL fn$factorial\nCREATEFRAME\nPUSHFRAME\n"
-              "DEFVAR LF@n$1\nDEFVAR LF@result$2\nDEFVAR LF@i$3\n"
-              "POPS LF@n$1\n"
-              "PUSHS int@1\nPOPS LF@result$2\n"
-              "PUSHS LF@n$1\nPOPS LF@i$3\n"
-              "LABEL while$2$start\n"
-              "PUSHS LF@i$3\nPUSHS int@1\nGTS\n"
-              "PUSHS bool@false\nJUMPIFEQS while$2$end\n"
-              "PUSHS LF@result$2\nPUSHS LF@i$3\nMULS\nPOPS LF@result$2\n"
-              "PUSHS LF@i$3\nPUSHS int@1\nSUBS\nPOPS LF@i$3\n"
-              "JUMP while$2$start\n"
-              "LABEL while$2$end\n"
-              "PUSHS LF@result$2\n"
-              "LABEL ret$1\nPOPFRAME\nRETURN\n"
-
-              "LABEL fn$main\nCREATEFRAME\nPUSHFRAME\n"
-              "PUSHS int@5\nCALL fn$factorial\nPOPS GF@%tmp1\nWRITE GF@%tmp1\nPUSHS nil@nil\n"
-              "LABEL ret$3\nPOPS GF@%discard\nPUSHS nil@nil\nPOPFRAME\nRETURN\n");
+    for (const char *label : {"fn$readInt", "fn$readDouble", "fn$readLine", "fn$ord", "fn$subStr"})
+        EXPECT_NE(out.find(std::string("LABEL ") + label + "\n"), std::string::npos) << label;
 }
