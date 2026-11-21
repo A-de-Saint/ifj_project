@@ -186,8 +186,6 @@ dt_cpy_fail:
  */
 semantic_datatype_t *semantic_datatype_duplicate(semantic_datatype_t *type)
 {
-    assert(type->has_been_semantized); // TODO debug
-
     // alloc new dt
     semantic_datatype_t *new_dt = malloc(sizeof(semantic_datatype_t));
     if (new_dt == NULL)
@@ -643,11 +641,10 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                      DT_ARE_SAME_DATATYPES(left_res_dt->base_type, DT_STRING) &&
                      DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_STRING)))
                 {
-                    err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
-                    SEM_ERR("Cannot perform a binary operation on a non-number datatype");
-                    // TODO error report
                     goto ast_bin_pass;
                 }
+                err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
+                SEM_ERR("Cannot perform a binary operation on a non-number datatype");
                 goto ast_bin_err;
             }
 
@@ -979,7 +976,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                         goto pass;
                     }
 
-                    err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
+                    err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
                     SEM_ERR("Unmatching argument datatypes in construction of class: %s",
                             expr->as.class_construct.class_name.data);
                     // TODO unmatchin argument datatype
@@ -2232,7 +2229,7 @@ bool semantic_analysis(node_AST_t *ast_head)
 
             // also check that all parameters have an explicit type
             node_AST_t *par = curr_node->as.fun_decl.first_param;
-            if (curr_node->as.fun_decl.is_main && par != NULL)
+            if (curr_node->as.fun_decl.is_main && par != NULL) // main with parameters
             {
                 err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
                 SEM_ERR("Main function must not accept any parameters");
@@ -2387,12 +2384,19 @@ bool semantic_analysis(node_AST_t *ast_head)
                 SEM_ERR("Multiple identifier definitions of type alias: '%s'",
                         curr_node->as.type_alias.alias_name.data);
                 // TODO error - double occurence
-                return false;
+                exit(err_code);
             }
 
             alias_elem->type = STE_TYPE_ALIAS;
 
             alias_elem->datatype = curr_node->as.type_alias.target_type;
+
+            if (alias_elem->datatype->class_types_count > 0)
+            {
+                err_code = SEMANTIC_ERROR_OTHER;
+                SEM_ERR("Nested type aliases and type aliases with classes not supported");
+                exit(err_code);
+            }
 
             break;
 
@@ -2757,7 +2761,7 @@ bool convert_extension(node_AST_t *ext_node)
 bool input_standard_functions(symtable_t *symtab, node_AST_t **fun_nodes)
 {
     const char *standard_functions[] = {
-        "print", "readLine",     "readInt",         "readDouble",  "toStr",    "toInt", "strLenght", "subStr", "ord",
+        "print", "readLine",     "readInt",         "readDouble",  "toStr",    "toInt", "strLength", "subStr", "ord",
         "chr",   "readIntMaybe", "readDoubleMaybe", "readBoolean", "toString", "toInt", "floor",     "length"};
 
     datatype_t ret_types[] = {

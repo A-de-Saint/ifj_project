@@ -1677,7 +1677,7 @@ TEST(SemanticBuiltinsTest, CoreBuiltinsValidUsage)
         n_val("ti1", t_int(), n_call("toInt", {n_id("d1")})),
         n_val("ti2", t_int(), n_call("toInt", {n_int(5)})),
         n_val("len", t_int(), n_call("strLength", {n_id("s1")})),
-        n_val("sub", t_string(), n_call("substr", {n_id("s1"), n_int(0), n_int(2)})),
+        n_val("sub", t_string(), n_call("subStr", {n_id("s1"), n_int(0), n_int(2)})),
         n_val("o", t_int(), n_call("ord", {n_id("s1"), n_int(0)})),
         n_val("c", t_string(), n_call("chr", {n_int(65)})),
     }));
@@ -1698,8 +1698,8 @@ TEST(SemanticBuiltinsTest, BuiltinWrongArgCountOrTypeIsError5)
     EXPECT_SEM_ERR_DESC(n_prog_main({n_call("readInt", {n_int(1)})}), ERR_PARAMS, "readInt(1)");
     EXPECT_SEM_ERR_DESC(n_prog_main({n_call("toInt", {n_str("12")})}), ERR_PARAMS, "toInt(String)");
     EXPECT_SEM_ERR_DESC(n_prog_main({n_call("strLength", {n_int(5)})}), ERR_PARAMS, "strLength(Int)");
-    EXPECT_SEM_ERR_DESC(n_prog_main({n_call("substr", {n_str("abc"), n_double(0.0), n_int(1)})}), ERR_PARAMS,
-                        "substr Double start");
+    EXPECT_SEM_ERR_DESC(n_prog_main({n_call("subStr", {n_str("abc"), n_double(0.0), n_int(1)})}), ERR_PARAMS,
+                        "subStr Double start");
     EXPECT_SEM_ERR_DESC(n_prog_main({n_call("ord", {n_str("abc"), n_str("0")})}), ERR_PARAMS, "ord String idx");
     EXPECT_SEM_ERR_DESC(n_prog_main({n_call("chr", {n_double(65.0)})}), ERR_PARAMS, "chr Double");
 }
