@@ -234,8 +234,37 @@ static bool gen_body(node_AST_t *n, bool want_value)
     return gen_stmt(n, want_value);
 }
 
+static bool gen_logic(node_AST_t *n)
+{
+    node_AST_t *left  = n->as.bin_op.left;
+    node_AST_t *right = n->as.bin_op.right;
+
+    bool is_and = (n->as.bin_op.bool_op == BOP_AND);
+
+    unsigned id = ++label_counter;
+    const char *name = is_and ? "and" : "or";
+
+    return gen_expr(left)
+        && emit(is_and ? "PUSHS bool@false" : "PUSHS bool@true")
+        && emit_fmt("JUMPIFEQS %s$%u$short", name, id)
+        && gen_expr(right)
+        && emit_fmt("JUMP %s$%u$end", name, id)
+        && emit_fmt("LABEL %s$%u$short", name, id)
+        && emit(is_and ? "PUSHS bool@false" : "PUSHS bool@true")
+        && emit_fmt("LABEL %s$%u$end", name, id);
+}
+
 static bool gen_bin_op(node_AST_t *n)
 {
+    if (n->as.bin_op.op_type == TT_BOOL_OPERATOR)
+    {
+        if (n->as.bin_op.bool_op == BOP_AND ||
+            n->as.bin_op.bool_op == BOP_OR)
+        {
+            return gen_logic(n);
+        }
+    }
+
     node_AST_t *l = n->as.bin_op.left;
     node_AST_t *r = n->as.bin_op.right;
 
@@ -288,8 +317,27 @@ static bool gen_print(node_AST_t *call)
 static bool gen_simple_builtin(node_AST_t *call, const char *instr)
 {
     node_AST_t *arg = call->as.func_call.first_arg;
-    return arg != NULL && gen_expr(arg) && emit("POPS GF@%tmp1")
-        && emit_fmt("%s GF@%%tmp1 GF@%%tmp1", instr) && emit("PUSHS GF@%tmp1");
+    return arg != NULL && gen_expr(arg) && emit("POPS GF@%tmp1") && emit_fmt("%s GF@%%tmp1 GF@%%tmp1", instr) &&
+           emit("PUSHS GF@%tmp1");
+}
+
+static bool gen_unary_op(node_AST_t *n)
+{
+    node_AST_t *operand = n->as.unary_op.operand;
+    if (n->as.unary_op.op_type != TT_OPERATOR)
+        return false;
+    if (n->as.unary_op.op == OP_UNARY_PLUS)
+        return gen_expr(operand);
+    if (n->as.unary_op.op == OP_UNARY_MINUS)
+        return emit(node_type(operand) == DT_DOUBLE ? "PUSHS float@0x0p+0" : "PUSHS int@0")
+            && gen_expr(operand) && emit("SUBS"); // 0 - x
+            
+    if (n->as.unary_op.op_type == TT_BOOL_OPERATOR &&
+        n->as.unary_op.bool_op == BOP_NOT)
+    {
+        return gen_expr(operand) && emit("NOTS");
+    }
+    return false;
 }
 
 static bool gen_to_str(node_AST_t *call)
@@ -371,6 +419,8 @@ STATIC bool gen_expr(node_AST_t *n)
         return gen_call(n);
     case AST_IF:
         return gen_stmt(n, true);
+    case AST_UNARY_OP:
+        return gen_unary_op(n);
     default:
         return false;
     }
@@ -536,76 +586,86 @@ STATIC bool gen_function(node_AST_t *fn, FILE *out)
 }
 
 // builtins with a fixed label; arguments come on the stack, the result is pushed back
-static const char BUILTINS_CODE[] =
-    "LABEL fn$readInt\n"
-    "READ GF@%tmp1 int\n"
-    "TYPE GF@%tmp2 GF@%tmp1\n"
-    "JUMPIFNEQ fn$readInt$ok GF@%tmp2 string@nil\n"
-    "MOVE GF@%tmp1 int@0\n"
-    "LABEL fn$readInt$ok\n"
-    "PUSHS GF@%tmp1\n"
-    "RETURN\n"
+//#ifdef I_HATE_ALGEBDT__
+static const char BUILTINS_CODE[] = "LABEL fn$readInt\n"
+                                    "READ GF@%tmp1 int\n"
+                                    "TYPE GF@%tmp2 GF@%tmp1\n"
+                                    "JUMPIFNEQ fn$readInt$ok GF@%tmp2 string@nil\n"
+                                    "MOVE GF@%tmp1 int@0\n"
+                                    "LABEL fn$readInt$ok\n"
+                                    "PUSHS GF@%tmp1\n"
+                                    "RETURN\n"
 
-    "LABEL fn$readDouble\n"
-    "READ GF@%tmp1 float\n"
-    "TYPE GF@%tmp2 GF@%tmp1\n"
-    "JUMPIFNEQ fn$readDouble$ok GF@%tmp2 string@nil\n"
-    "MOVE GF@%tmp1 float@0x0p+0\n"
-    "LABEL fn$readDouble$ok\n"
-    "PUSHS GF@%tmp1\n"
-    "RETURN\n"
+                                    "LABEL fn$readDouble\n"
+                                    "READ GF@%tmp1 float\n"
+                                    "TYPE GF@%tmp2 GF@%tmp1\n"
+                                    "JUMPIFNEQ fn$readDouble$ok GF@%tmp2 string@nil\n"
+                                    "MOVE GF@%tmp1 float@0x0p+0\n"
+                                    "LABEL fn$readDouble$ok\n"
+                                    "PUSHS GF@%tmp1\n"
+                                    "RETURN\n"
 
-    "LABEL fn$readLine\n"
-    "READ GF@%tmp1 string\n"
-    "TYPE GF@%tmp2 GF@%tmp1\n"
-    "JUMPIFNEQ fn$readLine$ok GF@%tmp2 string@nil\n"
-    "MOVE GF@%tmp1 string@\n"
-    "LABEL fn$readLine$ok\n"
-    "PUSHS GF@%tmp1\n"
-    "RETURN\n"
+                                    "LABEL fn$readLine\n"
+                                    "READ GF@%tmp1 string\n"
+                                    "TYPE GF@%tmp2 GF@%tmp1\n"
+                                    "JUMPIFNEQ fn$readLine$ok GF@%tmp2 string@nil\n"
+                                    "MOVE GF@%tmp1 string@\n"
+                                    "LABEL fn$readLine$ok\n"
+                                    "PUSHS GF@%tmp1\n"
+                                    "RETURN\n"
 
-    "LABEL fn$ord\n"
-    "POPS GF@%tmp2\n"
-    "POPS GF@%tmp1\n"
-    "LT GF@%tmp3 GF@%tmp2 int@0\n"
-    "JUMPIFEQ fn$ord$bad GF@%tmp3 bool@true\n"
-    "STRLEN GF@%tmp3 GF@%tmp1\n"
-    "LT GF@%tmp3 GF@%tmp2 GF@%tmp3\n"
-    "JUMPIFEQ fn$ord$bad GF@%tmp3 bool@false\n"
-    "STRI2INT GF@%tmp1 GF@%tmp1 GF@%tmp2\n"
-    "PUSHS GF@%tmp1\n"
-    "RETURN\n"
-    "LABEL fn$ord$bad\n"
-    "PUSHS int@-1\n"
-    "RETURN\n"
+                                    "LABEL fn$readBoolean\n"
+                                    "READ GF@%tmp1 bool\n"
+                                    "TYPE GF@%tmp2 GF@%tmp1\n"
+                                    "JUMPIFNEQ fn$readBoolean$ok GF@%tmp2 string@nil\n"
+                                    "MOVE GF@%tmp1 bool@false\n"
+                                    "LABEL fn$readBoolean$ok\n"
+                                    "PUSHS GF@%tmp1\n"
+                                    "RETURN\n"
 
-    "LABEL fn$subStr\n"
-    "POPS GF@%tmp3\n"                                    /* end   */
-    "POPS GF@%tmp2\n"                                    /* start */
-    "POPS GF@%tmp1\n"                                    /* string */
-    "STRLEN GF@%tmp4 GF@%tmp1\n"
-    "LT GF@%tmp5 GF@%tmp2 int@0\n"
-    "JUMPIFEQ fn$subStr$err GF@%tmp5 bool@true\n"        /* start < 0 */
-    "LT GF@%tmp5 GF@%tmp3 int@0\n"
-    "JUMPIFEQ fn$subStr$err GF@%tmp5 bool@true\n"        /* end < 0 */
-    "GT GF@%tmp5 GF@%tmp2 GF@%tmp3\n"
-    "JUMPIFEQ fn$subStr$err GF@%tmp5 bool@true\n"        /* start > end */
-    "LT GF@%tmp5 GF@%tmp2 GF@%tmp4\n"
-    "JUMPIFEQ fn$subStr$err GF@%tmp5 bool@false\n"       /* start >= length */
-    "GT GF@%tmp5 GF@%tmp3 GF@%tmp4\n"
-    "JUMPIFEQ fn$subStr$err GF@%tmp5 bool@true\n"        /* end > length */
-    "MOVE GF@%tmp4 string@\n"
-    "LABEL fn$subStr$loop\n"
-    "JUMPIFEQ fn$subStr$done GF@%tmp2 GF@%tmp3\n"
-    "GETCHAR GF@%tmp5 GF@%tmp1 GF@%tmp2\n"
-    "CONCAT GF@%tmp4 GF@%tmp4 GF@%tmp5\n"
-    "ADD GF@%tmp2 GF@%tmp2 int@1\n"
-    "JUMP fn$subStr$loop\n"
-    "LABEL fn$subStr$done\n"
-    "PUSHS GF@%tmp4\n"
-    "RETURN\n"
-    "LABEL fn$subStr$err\n"
-    "EXIT int@40\n";
+                                    "LABEL fn$ord\n"
+                                    "POPS GF@%tmp2\n"
+                                    "POPS GF@%tmp1\n"
+                                    "LT GF@%tmp3 GF@%tmp2 int@0\n"
+                                    "JUMPIFEQ fn$ord$bad GF@%tmp3 bool@true\n"
+                                    "STRLEN GF@%tmp3 GF@%tmp1\n"
+                                    "LT GF@%tmp3 GF@%tmp2 GF@%tmp3\n"
+                                    "JUMPIFEQ fn$ord$bad GF@%tmp3 bool@false\n"
+                                    "STRI2INT GF@%tmp1 GF@%tmp1 GF@%tmp2\n"
+                                    "PUSHS GF@%tmp1\n"
+                                    "RETURN\n"
+                                    "LABEL fn$ord$bad\n"
+                                    "PUSHS int@-1\n"
+                                    "RETURN\n"
+
+                                    "LABEL fn$subStr\n"
+                                    "POPS GF@%tmp3\n" /* end   */
+                                    "POPS GF@%tmp2\n" /* start */
+                                    "POPS GF@%tmp1\n" /* string */
+                                    "STRLEN GF@%tmp4 GF@%tmp1\n"
+                                    "LT GF@%tmp5 GF@%tmp2 int@0\n"
+                                    "JUMPIFEQ fn$subStr$err GF@%tmp5 bool@true\n" /* start < 0 */
+                                    "LT GF@%tmp5 GF@%tmp3 int@0\n"
+                                    "JUMPIFEQ fn$subStr$err GF@%tmp5 bool@true\n" /* end < 0 */
+                                    "GT GF@%tmp5 GF@%tmp2 GF@%tmp3\n"
+                                    "JUMPIFEQ fn$subStr$err GF@%tmp5 bool@true\n" /* start > end */
+                                    "LT GF@%tmp5 GF@%tmp2 GF@%tmp4\n"
+                                    "JUMPIFEQ fn$subStr$err GF@%tmp5 bool@false\n" /* start >= length */
+                                    "GT GF@%tmp5 GF@%tmp3 GF@%tmp4\n"
+                                    "JUMPIFEQ fn$subStr$err GF@%tmp5 bool@true\n" /* end > length */
+                                    "MOVE GF@%tmp4 string@\n"
+                                    "LABEL fn$subStr$loop\n"
+                                    "JUMPIFEQ fn$subStr$done GF@%tmp2 GF@%tmp3\n"
+                                    "GETCHAR GF@%tmp5 GF@%tmp1 GF@%tmp2\n"
+                                    "CONCAT GF@%tmp4 GF@%tmp4 GF@%tmp5\n"
+                                    "ADD GF@%tmp2 GF@%tmp2 int@1\n"
+                                    "JUMP fn$subStr$loop\n"
+                                    "LABEL fn$subStr$done\n"
+                                    "PUSHS GF@%tmp4\n"
+                                    "RETURN\n"
+                                    "LABEL fn$subStr$err\n"
+                                    "EXIT int@40\n";
+//#endif
 
 bool generate_code(node_AST_t *program, FILE *out)
 {
@@ -634,9 +694,9 @@ bool generate_code(node_AST_t *program, FILE *out)
            && write_out(out, ".IFJcode26\n"
                              "DEFVAR GF@%tmp1\n"
                              "DEFVAR GF@%tmp2\n"
-                             //"DEFVAR GF@%tmp3\n"
-                             //"DEFVAR GF@%tmp4\n"
-                             //"DEFVAR GF@%tmp5\n"
+                             "DEFVAR GF@%tmp3\n"
+                             "DEFVAR GF@%tmp4\n"
+                             "DEFVAR GF@%tmp5\n"
                              "DEFVAR GF@%discard\n"
                              "CALL fn$")
            && write_out(out, main_name)
@@ -649,7 +709,7 @@ bool generate_code(node_AST_t *program, FILE *out)
         // TODO: AST_EXTENSION, AST_CASE_CLASS, AST_TYPE_ALIAS
     }
 
-    //ok = ok && write_out(out, BUILTINS_CODE);
+    ok = ok && write_out(out, BUILTINS_CODE);
 
     vars_reset();
     dynamic_buffer_free(&defvars);
