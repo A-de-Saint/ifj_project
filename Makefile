@@ -23,9 +23,6 @@ TARGET_BIN = ifj26_compiler
 
 .PHONY: build all clean test utest format doc
 
-# Include generated dependencies
--include $(OBJ_DIR)/*.d
-
 build: $(TARGET_BIN)
 
 #		   TODO  TODO        TODO
@@ -51,7 +48,7 @@ $(TARGET_BIN): $(OBJS)
 	$(CC) $(CFLAGS) $^ -o $@
 
 $(OBJ_DIR)/%.o: $(SRC_DIR)/%.c | $(OBJ_DIR)
-	$(CC) $(CFLAGS) -MMD -c $< -o $@
+	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
 
 $(OBJ_DIR):
 	mkdir -p $@
@@ -61,4 +58,7 @@ $(FORMAT_BACKUP_DIR):
 
 #TODO
 clean:
-	rm -rf $(OBJ_DIR) $(FORMAT_BACKUP_DIR)
+	rm -rf $(OBJ_DIR) $(FORMAT_BACKUP_DIR) $(TARGET_BIN)
+
+# Include generated dependencies
+-include $(OBJ_DIR)/*.d

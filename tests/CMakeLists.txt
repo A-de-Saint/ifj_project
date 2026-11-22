@@ -85,3 +85,13 @@ if (TARGET libsyntactic_analysis)
     )
     target_link_libraries(libsyntactic_analysis PUBLIC libscanner)
 endif()
+
+if (TARGET libsemantic_analysis)
+    target_sources(libsemantic_analysis PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/ast.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/symtable.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/util.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/error.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/scanner.c"
+    )
+endif()
