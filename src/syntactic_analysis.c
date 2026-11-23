@@ -1225,7 +1225,7 @@ node_AST_t *body_on_line(scan_report_t *report, token_t *token)
         can_be_anything                        = ast_node_create(AST_RETURN);
         can_be_anything->as._return.expression = NULL;
         all_allowed(report, token);
-        if (is_standard_expression(token) && !(REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) ||
+        if ( (token->type == TT_KEYWORD && token->value.keyword == K_IF) || is_standard_expression(token) && !(REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) ||
                                                REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ)))
         {
             hanging_token                          = true;
