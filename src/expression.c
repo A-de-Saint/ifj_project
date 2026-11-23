@@ -161,37 +161,37 @@ const psa_rule_t psa_table[7][7] = {
     /* $   */ {S, S, S, S, S, S, A}};
 
 /**
- * @return  index of concrete Token according to its place in the PSA table
+ * @return  index of concrete token according to its place in the PSA table
  * @param report lexer report.
- * @param Token Token to be evaluated
+ * @param token token to be evaluated
  */
-static Prec_table_index_enum get_prec_table_index(scan_report_t *report, token_t *Token)
+static Prec_table_index_enum get_prec_table_index(scan_report_t *report, token_t *token)
 {
-    switch (Token->type)
+    switch (token->type)
     {
     case TT_OPERATOR:
-        if (Token->value.op == OP_PLUS || Token->value.op == OP_MINUS)
+        if (token->value.op == OP_PLUS || token->value.op == OP_MINUS)
             return I_PLUS_MINUS;
-        else if (Token->value.op == OP_MUL || Token->value.op == OP_DIV)
+        else if (token->value.op == OP_MUL || token->value.op == OP_DIV)
             return I_MUL_DIV;
         else
             return -1;
 
     case TT_BOOL_OPERATOR:
-        if (Token->value.bool_op == BOP_LT || Token->value.bool_op == BOP_GT || Token->value.bool_op == BOP_GTE ||
-            Token->value.bool_op == BOP_LTE)
+        if (token->value.bool_op == BOP_LT || token->value.bool_op == BOP_GT || token->value.bool_op == BOP_GTE ||
+            token->value.bool_op == BOP_LTE)
             return I_COMP;
-        else if (Token->value.bool_op == BOP_EQ || Token->value.bool_op == BOP_NE)
+        else if (token->value.bool_op == BOP_EQ || token->value.bool_op == BOP_NE)
             return I_BOOL_COMP;
-        else if (Token->value.bool_op == BOP_OR)
+        else if (token->value.bool_op == BOP_OR)
             return I_OR;
-        else if (Token->value.bool_op == BOP_AND)
+        else if (token->value.bool_op == BOP_AND)
             return I_AND;
         else
             return -1;
 
     default:
-        if (!is_standard_expression(Token) || REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ) ||
+        if (!is_standard_expression(token) || REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ) ||
             (!in_brackets && REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ)))
         {
             hanging_token = true;
@@ -200,10 +200,10 @@ static Prec_table_index_enum get_prec_table_index(scan_report_t *report, token_t
         else
         {
             /// FOR Identifs handling
-            if (for_expression && Token->type == TT_IDENTIFIER &&
-                (dynamic_buffer_strcmp(&Token->value.identifier, "to") == 0 ||
-                 dynamic_buffer_strcmp(&Token->value.identifier, "by") == 0 ||
-                 dynamic_buffer_strcmp(&Token->value.identifier, "until") == 0))
+            if (for_expression && token->type == TT_IDENTIFIER &&
+                (dynamic_buffer_strcmp(&token->value.identifier, "to") == 0 ||
+                 dynamic_buffer_strcmp(&token->value.identifier, "by") == 0 ||
+                 dynamic_buffer_strcmp(&token->value.identifier, "until") == 0))
             {
                 hanging_token = true;
                 return I_DOLLAR;
@@ -226,13 +226,13 @@ bool reduce_function(stack_t *stack)
 
     /// NEW NOde creation
     node_AST_t *new_node        = ast_node_create(AST_BIN_OP);
-    new_node->as.bin_op.op_type = stack->stack[stack->top_index - 1].data.Token.type;
+    new_node->as.bin_op.op_type = stack->stack[stack->top_index - 1].data.token.type;
 
     // OPERATORS ASSIGNED
     if (new_node->as.bin_op.op_type == TT_BOOL_OPERATOR)
-        new_node->as.bin_op.bool_op = stack->stack[stack->top_index - 1].data.Token.value.bool_op;
+        new_node->as.bin_op.bool_op = stack->stack[stack->top_index - 1].data.token.value.bool_op;
     else
-        new_node->as.bin_op.op = stack->stack[stack->top_index - 1].data.Token.value.op;
+        new_node->as.bin_op.op = stack->stack[stack->top_index - 1].data.token.value.op;
 
     // NODES ASSIGNED
     new_node->as.bin_op.right = stack->stack[stack->top_index].data.Node;
@@ -254,11 +254,11 @@ bool reduce_function(stack_t *stack)
 /**
  * @brief Function for placing tokens in the stack and for deciding which action should now take place
  * @param stack place where the nodes and operators ae stored.
- * @param Token Token to be evaluated
+ * @param token token to be evaluated
  * @param report lexer report.
  * @param expecting_atom Whether to call atom function for a node or whether a operator is expected
  */
-node_AST_t *psa_loop(stack_t *stack, scan_report_t *report, token_t *Token, bool expecting_atom)
+node_AST_t *psa_loop(stack_t *stack, scan_report_t *report, token_t *token, bool expecting_atom)
 {
     while (true)
     {
@@ -266,7 +266,7 @@ node_AST_t *psa_loop(stack_t *stack, scan_report_t *report, token_t *Token, bool
         {
             stack_item_t node_item;
             node_item.type      = NODE;
-            node_item.data.Node = atom(report, Token);
+            node_item.data.Node = atom(report, token);
             if (!push_stack(&node_item, stack))
             {
                 reallocation_error;
@@ -276,9 +276,9 @@ node_AST_t *psa_loop(stack_t *stack, scan_report_t *report, token_t *Token, bool
         }
         else
         {
-            all_allowed(report, Token);
+            all_allowed(report, token);
 
-            ///@brief Incoming Token is a column in the table
+            ///@brief Incoming token is a column in the table
             int column;
 
             /// HANDLING OF NEWLINES AND HOW DO I CHECK THAT I READ newline CHECK ME A LOT
@@ -294,8 +294,8 @@ node_AST_t *psa_loop(stack_t *stack, scan_report_t *report, token_t *Token, bool
                     }
 
                     // Zde je NEWLINE a jsme v závorkách.
-                    // Token pokračuje na dalším řádku, výraz NEKONČÍ!
-                    column = get_prec_table_index(report, Token);
+                    // token pokračuje na dalším řádku, výraz NEKONČÍ!
+                    column = get_prec_table_index(report, token);
 
                     // NESMÍME nastavit hanging_token a nesmíme jít na I_DOLLAR,
                     // takže blok opustíme.
@@ -310,7 +310,7 @@ node_AST_t *psa_loop(stack_t *stack, scan_report_t *report, token_t *Token, bool
             else
             {
                 // Nebylo odřádkování ani středník, běžný průchod
-                column = get_prec_table_index(report, Token);
+                column = get_prec_table_index(report, token);
             }
 
             if (column == -1)
@@ -322,12 +322,12 @@ node_AST_t *psa_loop(stack_t *stack, scan_report_t *report, token_t *Token, bool
 
             int row;
 
-            /// HANDLING THE Hanging Token issue by checking, that top terminal is not bottom
+            /// HANDLING THE Hanging token issue by checking, that top terminal is not bottom
             stack_item_t *top_term = get_top_terminal(stack);
             if (top_term == &stack->stack[0])
                 row = I_DOLLAR;
             else
-                row = get_prec_table_index(report, &top_term->data.Token);
+                row = get_prec_table_index(report, &top_term->data.token);
             psa_rule_t rule = psa_table[row][column];
 
             switch (rule)
@@ -342,7 +342,7 @@ node_AST_t *psa_loop(stack_t *stack, scan_report_t *report, token_t *Token, bool
 
                 stack_item_t op_item;
                 op_item.type       = EXP_OPERATOR;
-                op_item.data.Token = *Token;
+                op_item.data.token = *token;
                 if (!push_stack(&op_item, stack))
                 {
                     reallocation_error;
@@ -363,11 +363,11 @@ node_AST_t *psa_loop(stack_t *stack, scan_report_t *report, token_t *Token, bool
                 else
                 {
                     /// Return the node
-                    node_AST_t *RESULT        = stack->stack[1].data.Node;
+                    node_AST_t *result        = stack->stack[1].data.Node;
                     stack->stack[1].data.Node = NULL;
                     stack_free(stack);
 
-                    return RESULT;
+                    return result;
                 }
                 break;
 
@@ -386,15 +386,15 @@ node_AST_t *psa_loop(stack_t *stack, scan_report_t *report, token_t *Token, bool
     }
 }
 
-node_AST_t *PSA_no_identif(scan_report_t *report, token_t *Token)
+node_AST_t *PSA_no_identif(scan_report_t *report, token_t *token)
 {
     bool expecting_atom = true;
     start_expression_analysis
 
-        return psa_loop(&stack, report, Token, expecting_atom);
+        return psa_loop(&stack, report, token, expecting_atom);
 }
 
-node_AST_t *PSA_rest_first_is_operand(scan_report_t *report, token_t *Token, node_AST_t *node)
+node_AST_t *PSA_rest_first_is_operand(scan_report_t *report, token_t *token, node_AST_t *node)
 {
     // no semicolon here
     start_expression_analysis
@@ -411,15 +411,15 @@ node_AST_t *PSA_rest_first_is_operand(scan_report_t *report, token_t *Token, nod
         die(INTERNAL_ERROR);
     }
 
-    return psa_loop(&stack, report, Token, expecting_atom);
+    return psa_loop(&stack, report, token, expecting_atom);
 }
 
-node_AST_t *std_expr_PSA(scan_report_t *report, token_t *Token)
+node_AST_t *std_expr_PSA(scan_report_t *report, token_t *token)
 {
     // IT is basically the same;
     hanging_token = true;
     node_AST_t *node;
-    node = PSA_no_identif(report, Token);
+    node = PSA_no_identif(report, token);
 
     if (!for_expression)
         MATCH_OPT(node);

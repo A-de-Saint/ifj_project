@@ -64,7 +64,7 @@ typedef enum {
 } expression_inside_t;
 
 typedef union {
-    token_t Token;
+    token_t token;
     node_AST_t *Node;
 
 } data_for_expression_t;
