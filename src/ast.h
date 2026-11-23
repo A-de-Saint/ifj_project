@@ -174,7 +174,7 @@ typedef enum {
 typedef enum {
     // Top-level konstrukce (Analysis, Phase_1)
     AST_PROGRAM = 0,
-    AST_FUN_DECL,   // Fun_Decl, @main i metody uvnitř Extension
+    AST_FUN_DECL,   // fun_decl, @main i metody uvnitř Extension
     AST_EXTENSION,  // Extension (hlavička + seznam metod)
     AST_CASE_CLASS, // case_class
     AST_TYPE_ALIAS, // Type (type id = ...)
@@ -224,20 +224,20 @@ struct node_AST {
             node_AST_t *first_decl; // Spojový seznam top-level deklarací (přes ->next)
         } program;
 
-        // 2. AST_FUN_DECL (Fun_Decl, @main, Extension_One_Line_no_DEF)
+        // 2. AST_FUN_DECL (fun_decl, @main, extension_one_line_no_DEF)
         struct {
             bool is_main;                  // true pro @main
             bool has_param_parens;         // u extension metod rozliší 'def f =' od 'def f() ='
             dynamic_buffer_t name;         // Název funkce
             node_AST_t *first_param;       // Seznam AST_PARAM (přes ->next)
-            semantic_datatype_t *ret_type; // Návratový typ z Of_Type (NULL, pokud chybí)
+            semantic_datatype_t *ret_type; // Návratový typ z of_type (NULL, pokud chybí)
             node_AST_t *body;              // AST_BLOCK z funkce body()
         } fun_decl;
 
         // 3. AST_EXTENSION
         struct {
             dynamic_buffer_t recv_name;     // Identifikátor v 'extension (id: Type)'
-            semantic_datatype_t *recv_type; // Typ z Of_Type v hlavičce extension
+            semantic_datatype_t *recv_type; // Typ z of_type v hlavičce extension
             node_AST_t *first_method;       // Seznam AST_FUN_DECL (přes ->next)
         } extension;
 
@@ -268,7 +268,7 @@ struct node_AST {
         struct {
             var_kind_t kind; // VAR_KIND_VAL (K_VAL) nebo VAR_KIND_VAR (K_VAR)
             dynamic_buffer_t name;
-            semantic_datatype_t *declared_type; // Typ z Of_Type (NULL, pokud nebyl zadán)
+            semantic_datatype_t *declared_type; // Typ z of_type (NULL, pokud nebyl zadán)
             node_AST_t *init_expr;              // Výraz za '='
         } var_decl;
 

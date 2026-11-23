@@ -57,7 +57,7 @@ static void parse_and_inspect_ast(const std::string &code, std::function<void(no
     FILE *stream = fmemopen(const_cast<char *>(code.c_str()), code.size(), "r");
     ASSERT_NE(stream, nullptr);
 
-    node_AST_t *root = Analysis(stream);
+    node_AST_t *root = analysis(stream);
     fclose(stream);
 
     ASSERT_NE(root, nullptr) << "Analysis() returned NULL instead of AST_PROGRAM!";
@@ -75,7 +75,7 @@ static void run_parser_raw(const std::string &code)
     if (!stream)
         exit(INTERNAL_ERROR);
 
-    node_AST_t *root = Analysis(stream);
+    node_AST_t *root = analysis(stream);
     fclose(stream);
 
     if (root == nullptr)

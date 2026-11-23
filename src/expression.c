@@ -20,7 +20,7 @@
     {                                                          \
         stack_free(stack);                                     \
         error_report(INTERNAL_ERROR, "reallocation failed\n"); \
-        DIE(INTERNAL_ERROR);                                   \
+        die(INTERNAL_ERROR);                                   \
     }                                                          \
     while (0)
 
@@ -34,7 +34,7 @@
         /* Could be changed*/                                  \
         stack_free(&stack);                                    \
         error_report(INTERNAL_ERROR, "reallocation failed\n"); \
-        DIE(INTERNAL_ERROR);                                   \
+        die(INTERNAL_ERROR);                                   \
     }                                                          \
     stack_item_t bottom;                                       \
     bottom.type = EXP_OPERATOR;                                \
@@ -42,7 +42,7 @@
     {                                                          \
         stack_free(&stack);                                    \
         error_report(INTERNAL_ERROR, "reallocation failed\n"); \
-        DIE(INTERNAL_ERROR);                                   \
+        die(INTERNAL_ERROR);                                   \
     }
 /*-----------------------------------------------------------------------*/
 
@@ -246,7 +246,7 @@ bool reduce_function(stack_t *stack)
     {
         stack_free(stack);
         error_report(INTERNAL_ERROR, "reallocation failed\n");
-        DIE(INTERNAL_ERROR);
+        die(INTERNAL_ERROR);
     }
     return true;
 }
@@ -276,7 +276,7 @@ node_AST_t *psa_loop(stack_t *stack, scan_report_t *report, token_t *Token, bool
         }
         else
         {
-            All_Allowed(report, Token);
+            all_allowed(report, Token);
 
             ///@brief Incoming Token is a column in the table
             int column;
@@ -290,7 +290,7 @@ node_AST_t *psa_loop(stack_t *stack, scan_report_t *report, token_t *Token, bool
                     if (REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
                     {
                         syntax_error("semicolon inside of brackets");
-                        DIE(SYNTAX_ERROR);
+                        die(SYNTAX_ERROR);
                     }
 
                     // Zde je NEWLINE a jsme v závorkách.
@@ -317,7 +317,7 @@ node_AST_t *psa_loop(stack_t *stack, scan_report_t *report, token_t *Token, bool
             {
                 syntax_error("Invalid expression");
                 stack_free(stack);
-                DIE(SYNTAX_ERROR);
+                die(SYNTAX_ERROR);
             }
 
             int row;
@@ -358,7 +358,7 @@ node_AST_t *psa_loop(stack_t *stack, scan_report_t *report, token_t *Token, bool
                     // soME ERROR.
                     stack_free(stack);
                     syntax_error("I DIED in expression and dont know why.");
-                    DIE(SYNTAX_ERROR);
+                    die(SYNTAX_ERROR);
                 }
                 else
                 {
@@ -376,7 +376,7 @@ node_AST_t *psa_loop(stack_t *stack, scan_report_t *report, token_t *Token, bool
                 {
                     syntax_error("Invalid expression syntax");
                     stack_free(stack);
-                    DIE(SYNTAX_ERROR);
+                    die(SYNTAX_ERROR);
                 }
                 expecting_atom = false;
                 hanging_token  = true;
@@ -408,7 +408,7 @@ node_AST_t *PSA_rest_first_is_operand(scan_report_t *report, token_t *Token, nod
     {
         stack_free(&stack);
         error_report(INTERNAL_ERROR, "reallocation failed\n");
-        DIE(INTERNAL_ERROR);
+        die(INTERNAL_ERROR);
     }
 
     return psa_loop(&stack, report, Token, expecting_atom);

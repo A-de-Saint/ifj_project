@@ -18,7 +18,7 @@ int main(int argc, const char **argv)
     // TODO if even   needed
     (void)argc;
     (void)argv;
-    node_AST_t *ast = Analysis(stdin);
+    node_AST_t *ast = analysis(stdin);
     bool sem_res    = semantic_analysis(ast);
     if (!sem_res)
         return 1;
