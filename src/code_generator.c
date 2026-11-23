@@ -313,79 +313,194 @@ static bool gen_print(node_AST_t *call)
     return emit("POPS GF@%tmp1") && emit("WRITE GF@%tmp1") && emit("PUSHS nil@nil");
 }
 
+// Expects one value on the stack.
+// Replaces it with the result of the instruction.
+static bool gen_stack_builtin(const char *instr)
+{
+    return emit("POPS GF@%tmp1")
+        && emit_fmt("%s GF@%%tmp1 GF@%%tmp1", instr)
+        && emit("PUSHS GF@%tmp1");
+}
+
 // argument, POPS, "<instr> tmp tmp", PUSHS
 static bool gen_simple_builtin(node_AST_t *call, const char *instr)
 {
     node_AST_t *arg = call->as.func_call.first_arg;
-    return arg != NULL && gen_expr(arg) && emit("POPS GF@%tmp1") && emit_fmt("%s GF@%%tmp1 GF@%%tmp1", instr) &&
-           emit("PUSHS GF@%tmp1");
+
+    return arg != NULL
+        && gen_expr(arg)
+        && gen_stack_builtin(instr);
 }
 
 static bool gen_unary_op(node_AST_t *n)
 {
     node_AST_t *operand = n->as.unary_op.operand;
+
+    if (operand == NULL)
+        return false;
+
+    if (n->as.unary_op.op_type == TT_BOOL_OPERATOR)
+    {
+        if (n->as.unary_op.bool_op == BOP_NOT)
+            return gen_expr(operand) && emit("NOTS");
+
+        return false;
+    }
+
     if (n->as.unary_op.op_type != TT_OPERATOR)
         return false;
-    if (n->as.unary_op.op == OP_UNARY_PLUS)
-        return gen_expr(operand);
-    if (n->as.unary_op.op == OP_UNARY_MINUS)
-        return emit(node_type(operand) == DT_DOUBLE ? "PUSHS float@0x0p+0" : "PUSHS int@0")
-            && gen_expr(operand) && emit("SUBS"); // 0 - x
-            
-    if (n->as.unary_op.op_type == TT_BOOL_OPERATOR &&
-        n->as.unary_op.bool_op == BOP_NOT)
+
+    switch (n->as.unary_op.op)
     {
-        return gen_expr(operand) && emit("NOTS");
+    case OP_UNARY_PLUS:
+        return gen_expr(operand);
+
+    case OP_UNARY_MINUS:
+        return emit(node_type(operand) == DT_DOUBLE
+                    ? "PUSHS float@0x0p+0"
+                    : "PUSHS int@0")
+            && gen_expr(operand)
+            && emit("SUBS");
+
+    default:
+        return false;
     }
-    return false;
+}
+
+static bool gen_stack_to_str(datatype_t type)
+{
+    switch (type)
+    {
+    case DT_INT:
+        return gen_stack_builtin("INT2STR");
+
+    case DT_DOUBLE:
+        return gen_stack_builtin("FLOAT2STR");
+
+    case DT_STRING:
+        return true;
+
+    case DT_UNIT:
+        return emit("POPS GF@%discard")
+            && emit("PUSHS string@()");
+
+    case DT_BOOL: {
+        unsigned id = ++label_counter;
+
+        return emit("POPS GF@%tmp1")
+            && emit_fmt(
+                "JUMPIFEQ tostr$%u$true GF@%%tmp1 bool@true", id)
+            && emit("PUSHS string@false")
+            && emit_fmt("JUMP tostr$%u$end", id)
+            && emit_fmt("LABEL tostr$%u$true", id)
+            && emit("PUSHS string@true")
+            && emit_fmt("LABEL tostr$%u$end", id);
+    }
+
+    default:
+        return false;
+    }
 }
 
 static bool gen_to_str(node_AST_t *call)
 {
     node_AST_t *arg = call->as.func_call.first_arg;
-    if (arg == NULL || !gen_expr(arg))
+
+    return arg != NULL
+        && gen_expr(arg)
+        && gen_stack_to_str(node_type(arg));
+}
+
+// Expects a Double on the stack.
+// Leaves floor(value) as Double on the stack.
+static bool gen_floor()
+{
+    unsigned id = ++label_counter;
+
+    return emit("POPS GF@%tmp1")
+
+        // Truncate toward zero.
+        && emit("FLOAT2INT GF@%tmp2 GF@%tmp1")
+        && emit("INT2FLOAT GF@%tmp2 GF@%tmp2")
+
+        // If truncated value > original value,
+        // subtract 1.0 (negative non-integer input).
+        && emit("GT GF@%tmp3 GF@%tmp2 GF@%tmp1")
+        && emit_fmt("JUMPIFEQ floor$%u$done GF@%%tmp3 bool@false", id)
+
+        && emit("SUB GF@%tmp2 GF@%tmp2 float@0x1p+0")
+
+        && emit_fmt("LABEL floor$%u$done", id)
+        && emit("PUSHS GF@%tmp2");
+}
+
+static bool gen_ips_string(node_AST_t *n)
+{
+    if (n == NULL || n->type != AST_IPS_STRING)
+    {
+        return false;
+    }
+
+    node_AST_t *part = n->as.ips_string.first_part;
+
+    if (!gen_string_literal(""))
         return false;
 
-    switch (node_type(arg))
+    while (part != NULL)
     {
-        case DT_INT:
-            return emit("POPS GF@%tmp1") && emit("INT2STR GF@%tmp1 GF@%tmp1") && emit("PUSHS GF@%tmp1");
-        case DT_DOUBLE:
-            return emit("POPS GF@%tmp1") && emit("FLOAT2STR GF@%tmp1 GF@%tmp1") && emit("PUSHS GF@%tmp1");
-        case DT_STRING:
-            return true; // the string is already on the stack
-        case DT_UNIT:
-            return emit("POPS GF@%discard") && emit("PUSHS string@()");
-        case DT_BOOL: {
-            unsigned id = ++label_counter;
-            return emit("POPS GF@%tmp1")
-                && emit_fmt("JUMPIFEQ tostr$%u$true GF@%%tmp1 bool@true", id)
-                && emit("PUSHS string@false")
-                && emit_fmt("JUMP tostr$%u$end", id)
-                && emit_fmt("LABEL tostr$%u$true", id)
-                && emit("PUSHS string@true")
-                && emit_fmt("LABEL tostr$%u$end", id);
+        if (part->type == AST_IPS_TEXT_PART)
+        {
+            if (!gen_string_literal(part->as.ips_text.text))
+                return false;
         }
-        default:
-            return false; // type unknown
+        else
+        {
+            if (!gen_expr(part))
+                return false;
+
+            if (!gen_stack_to_str(node_type(part)))
+                return false;
+        }
+
+        if (!gen_concat())
+            return false;
+
+        part = part->next;
     }
+
+    return true;
 }
 
 static bool gen_call(node_AST_t *call)
 {
     const char *name = call->as.func_call.func_name.data;
+
     if (strcmp(name, "print") == 0)
         return gen_print(call);
-    if (strcmp(name, "toStr") == 0)
-        return gen_to_str(call);
-    if (strcmp(name, "strLength") == 0)
-        return gen_simple_builtin(call, "STRLEN");
     if (strcmp(name, "toInt") == 0)
         return gen_simple_builtin(call, "FLOAT2INT");
     if (strcmp(name, "chr") == 0)
         return gen_simple_builtin(call, "INT2CHAR");
 
-    // argumenty zleva doprava; výsledek volání zůstane na zásobníku
+    if (strcmp(name, "toStr") == 0 ||
+        strcmp(name, "toString") == 0)
+        return gen_to_str(call);
+
+    if (strcmp(name, "strLength") == 0 ||
+        strcmp(name, "length") == 0)
+        return gen_simple_builtin(call, "STRLEN");
+
+    if (strcmp(name, "floor") == 0)
+    {
+        node_AST_t *arg = call->as.func_call.first_arg;
+
+        if (arg == NULL || arg->next != NULL)
+            return false;
+
+        return gen_expr(arg) && gen_floor();
+    }
+
+    // arguments from left to right, result will stay on stack
     for (node_AST_t *a = call->as.func_call.first_arg; a != NULL; a = a->next)
     {
         if (!gen_expr(a))
@@ -421,6 +536,9 @@ STATIC bool gen_expr(node_AST_t *n)
         return gen_stmt(n, true);
     case AST_UNARY_OP:
         return gen_unary_op(n);
+    case AST_IPS_STRING:
+        return gen_ips_string(n);
+
     default:
         return false;
     }
