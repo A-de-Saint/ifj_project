@@ -281,7 +281,7 @@ node_AST_t *psa_loop(stack_t *stack, scan_report_t *report, token_t *token, bool
             ///@brief Incoming token is a column in the table
             int column;
 
-            /// HANDLING OF NEWLINES AND HOW DO I CHECK THAT I READ newline CHECK ME A LOT
+            // HANDLING OF NEWLINES AND HOW DO I CHECK THAT I READ newline CHECK ME A LOT
             if (REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ) ||
                 REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
             {
@@ -293,12 +293,11 @@ node_AST_t *psa_loop(stack_t *stack, scan_report_t *report, token_t *token, bool
                         die(SYNTAX_ERROR);
                     }
 
-                    // Zde je NEWLINE a jsme v závorkách.
-                    // token pokračuje na dalším řádku, výraz NEKONČÍ!
+                    // newline and in brackets
+                    // Not an end of expression!
                     column = get_prec_table_index(report, token);
 
-                    // NESMÍME nastavit hanging_token a nesmíme jít na I_DOLLAR,
-                    // takže blok opustíme.
+                    // leaving
                 }
                 else
                 {
@@ -309,7 +308,7 @@ node_AST_t *psa_loop(stack_t *stack, scan_report_t *report, token_t *token, bool
             }
             else
             {
-                // Nebylo odřádkování ani středník, běžný průchod
+                //no semicolon nor newline. normal entry
                 column = get_prec_table_index(report, token);
             }
 
@@ -355,7 +354,7 @@ node_AST_t *psa_loop(stack_t *stack, scan_report_t *report, token_t *token, bool
             case A:
                 if (!(stack->top_index == 1 && stack->stack[1].type == NODE))
                 {
-                    // soME ERROR.
+                    // some ERROR.
                     stack_free(stack);
                     syntax_error("I DIED in expression and dont know why.");
                     die(SYNTAX_ERROR);
@@ -398,8 +397,8 @@ node_AST_t *PSA_rest_first_is_operand(scan_report_t *report, token_t *token, nod
 {
     // no semicolon here
     start_expression_analysis
-        // Because i expect operator
-        bool expecting_atom = false;
+    // Because i expect operator
+    bool expecting_atom = false;
 
     stack_item_t start;
     start.type      = NODE;
@@ -416,11 +415,12 @@ node_AST_t *PSA_rest_first_is_operand(scan_report_t *report, token_t *token, nod
 
 node_AST_t *std_expr_PSA(scan_report_t *report, token_t *token)
 {
-    // IT is basically the same;
+    // IT is basically the same as Psa no identif
     hanging_token = true;
     node_AST_t *node;
     node = PSA_no_identif(report, token);
 
+    //might enlarge this check also for if expressions
     if (!for_expression)
         MATCH_OPT(node);
 
