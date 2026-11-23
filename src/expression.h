@@ -65,7 +65,7 @@ typedef enum {
 
 typedef union {
     token_t token;
-    node_AST_t *Node;
+    node_AST_t *node;
 
 } data_for_expression_t;
 
@@ -95,11 +95,11 @@ void stack_free(stack_t *stack);
 
 /**
  * @brief Pushes item at top of the stack
- * @param Item operator or node to be placed in stack
+ * @param item operator or node to be placed in stack
  * @param stack where to be stored
  * @return true if succesfull
  */
-bool push_stack(stack_item_t *Item, stack_t *stack);
+bool push_stack(stack_item_t *item, stack_t *stack);
 
 /**
  * @brief places Lshift after last operator or terminal
@@ -107,7 +107,7 @@ bool push_stack(stack_item_t *Item, stack_t *stack);
  * @param start_capacity how many stack items can stack initially accept
  * @return true if succesfull
  */
-bool push_Lshift_stack(stack_item_t *Item, stack_t *stack);
+bool push_Lshift_stack(stack_item_t *item, stack_t *stack);
 
 /**
  * @brief returns the item

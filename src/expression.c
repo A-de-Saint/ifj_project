@@ -63,7 +63,7 @@ void stack_free(stack_t *stack)
     for (int i = 0; i <= stack->top_index; i++)
     {
         if (stack->stack[i].type == NODE)
-            ast_node_free(stack->stack[i].data.Node);
+            ast_node_free(stack->stack[i].data.node);
     }
 
     free(stack->stack);
@@ -235,13 +235,13 @@ bool reduce_function(stack_t *stack)
         new_node->as.bin_op.op = stack->stack[stack->top_index - 1].data.token.value.op;
 
     // NODES ASSIGNED
-    new_node->as.bin_op.right = stack->stack[stack->top_index].data.Node;
-    new_node->as.bin_op.left  = stack->stack[stack->top_index - 2].data.Node;
+    new_node->as.bin_op.right = stack->stack[stack->top_index].data.node;
+    new_node->as.bin_op.left  = stack->stack[stack->top_index - 2].data.node;
 
     stack->top_index -= 4;
     stack_item_t new_item;
     new_item.type      = NODE;
-    new_item.data.Node = new_node;
+    new_item.data.node = new_node;
     if (!push_stack(&new_item, stack))
     {
         stack_free(stack);
@@ -266,7 +266,7 @@ node_AST_t *psa_loop(stack_t *stack, scan_report_t *report, token_t *token, bool
         {
             stack_item_t node_item;
             node_item.type      = NODE;
-            node_item.data.Node = atom(report, token);
+            node_item.data.node = atom(report, token);
             if (!push_stack(&node_item, stack))
             {
                 reallocation_error;
@@ -363,8 +363,8 @@ node_AST_t *psa_loop(stack_t *stack, scan_report_t *report, token_t *token, bool
                 else
                 {
                     /// Return the node
-                    node_AST_t *result        = stack->stack[1].data.Node;
-                    stack->stack[1].data.Node = NULL;
+                    node_AST_t *result        = stack->stack[1].data.node;
+                    stack->stack[1].data.node = NULL;
                     stack_free(stack);
 
                     return result;
@@ -403,7 +403,7 @@ node_AST_t *PSA_rest_first_is_operand(scan_report_t *report, token_t *token, nod
 
     stack_item_t start;
     start.type      = NODE;
-    start.data.Node = node;
+    start.data.node = node;
     if (!push_stack(&start, &stack))
     {
         stack_free(&stack);
