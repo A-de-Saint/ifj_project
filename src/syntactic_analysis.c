@@ -9,7 +9,7 @@
 #include "expression.h"
 #include "util.h"
 
-/// PARAMS seem OK
+/// Macro to handle empty list of parameters
 #define PARAMS(out_param_list)                         \
     do                                                 \
     {                                                  \
@@ -32,7 +32,7 @@
     }                                                  \
     while (0)
 
-/// This is wrong as well Where is my bracket when no expression appears. FIXED
+/// Macro to handle empty list of arguments
 #define ARGUMENTS(out_arg_list)                                                                           \
     do                                                                                                    \
     {                                                                                                     \
@@ -83,7 +83,7 @@ bool is_PSA_no_identif(token_t *token);
 bool is_body_on_line(token_t *token);
 
 /**
- * @brief TOKENS inside expression.
+ * @brief acceptable TOKENS inside expression.
  * @param token A variable to store current token
  * @return true if matches
  */
@@ -333,7 +333,6 @@ void die(error_code_t A)
     scanner_end();
     exit(A);
 }
-// FREE insides of TOKEN before asking for next WHO is supposed to do it?
 
 void no_semicolon(scan_report_t *report, token_t *token)
 {
@@ -361,7 +360,7 @@ void no_semicolon(scan_report_t *report, token_t *token)
 
     hanging_token = false;
 }
-/// Create branhces to track what was the problem and. Then decide what error it was.
+
 void all_allowed(scan_report_t *report, token_t *token)
 {
     if (!hanging_token)
@@ -555,7 +554,7 @@ node_AST_t *type(scan_report_t *report, token_t *token)
     if (is_data_type(token))
     {
         data_type(report, token, au);
-        // because data type without unification can occur and token is not
+        // because data type without unification can occur and token is not consumed
         hanging_token = true;
     }
     else
@@ -692,11 +691,11 @@ node_AST_t *extension_one_line_no_DEF(scan_report_t *report, token_t *token)
     }
     Method->as.fun_decl.name = string_pointer_provider(token);
 
-    /// No semicolon or nothing allowed??
+    /// No semicolon or nothing allowed?
     no_semicolon(report, token);
     if (token->type == TT_BRACKET_OPEN)
     {
-        // FUN_Brackets
+        /// FUN_Brackets
         Method->as.fun_decl.has_param_parens = true;
 
         PARAMS(Method->as.fun_decl.first_param);
@@ -741,7 +740,7 @@ node_AST_t *fun_decl(scan_report_t *report, token_t *token)
     node_AST_t *function = ast_node_create(AST_FUN_DECL);
 
     function->as.fun_decl.has_param_parens = true;
-    // Makro rovnou zapíše seznam parametrů do uzlu funkce
+    // macro writes nodes inside the list
     PARAMS(function->as.fun_decl.first_param);
 
     semantic_datatype_t *muj;
@@ -794,7 +793,7 @@ node_AST_t *parameter(scan_report_t *report, token_t *token)
             die(SYNTAX_ERROR);
         }
 
-        // dalsi token
+        // next token
         no_semicolon(report, token);
         if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
         {
@@ -854,7 +853,7 @@ node_AST_t *argument(scan_report_t *report, token_t *token)
             die(SYNTAX_ERROR);
         }
 
-        // dalsi token
+        // next token
         no_semicolon(report, token);
         if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
         {
@@ -998,11 +997,10 @@ node_AST_t *body_normal(scan_report_t *report, token_t *token)
     bool prev_forced = forced_body;
     forced_body      = false;
 
-    // 1. Založíme si prázdný ukazatel, do kterého budeme skládat příkazy
     node_AST_t *first = NULL;
 
     //   a:   =
-    //   INDENT  g
+    //   INDENT  5
     nothing_allowed(report, token);
     /// When not dedent then must be token, and newline or semicolon betweeen two lines of body
     /// Except for first line of body normal
@@ -1235,7 +1233,6 @@ node_AST_t *body_on_line(scan_report_t *report, token_t *token)
         else
             hanging_token = true;
     }
-    // FIX ME? I might happe to be empty, so i should have an else branch to report error?
 
     return can_be_anything;
 }
@@ -1270,12 +1267,12 @@ node_AST_t *for_function(scan_report_t *report, token_t *token)
     for_expression             = true;
     fr->as.for_stmt.start_expr = expression(report, token);
     /// Ignoring trailing operator AND I CHOSE to do so.
-    /// WONT be fixed never.
-    // (THIS MF NEEDS INDENT!) and other stuff, FIX ME perhaps
+    /// WONT be fixed ever.
+    // (INDENT) and other stuff, FIX ME perhaps
 
     for_expression = false;
     no_semicolon(report, token);
-    /// FIX ME I am not token I am an identifier and that might fuck me up
+    /// I am not token I am an identifier and that might break me down
     if (token->type == TT_IDENTIFIER && dynamic_buffer_strcmp(&token->value.identifier, "to") == 0)
     {
         for_expression             = true;
@@ -1284,7 +1281,7 @@ node_AST_t *for_function(scan_report_t *report, token_t *token)
         for_expression             = false;
         no_semicolon(report, token);
         fr->as.for_stmt.step_expr = NULL;
-        // FIX ME am an identifier
+        //  am an identifier
         // NEED some expression magic  ATOM and expression when identifier is not expected
         if (token->type == TT_IDENTIFIER && dynamic_buffer_strcmp(&token->value.identifier, "by") == 0)
         {
@@ -1309,7 +1306,7 @@ node_AST_t *for_function(scan_report_t *report, token_t *token)
 
     if (token->type == TT_DEDENT && !in_on_line_function && indent_after_for_appeared)
     {
-        // DO
+        /// DO
         no_semicolon(report, token);
         if (!(token->type == TT_KEYWORD && token->value.keyword == K_DO))
         {
@@ -1411,7 +1408,6 @@ node_AST_t *while_function(scan_report_t *report, token_t *token)
     return me;
 }
 
-// Check me
 node_AST_t *identif_tail(scan_report_t *report, token_t *token, dynamic_buffer_t name, node_AST_t *node)
 {
     /// CALL PART EXCL
@@ -1422,18 +1418,18 @@ node_AST_t *identif_tail(scan_report_t *report, token_t *token, dynamic_buffer_t
         hanging_token = true;
         if (node == NULL)
         {
-            // Bylo to jen samotné jméno na konci řádku (např. "mojePromenna\n")
+            // it was just a single identifier just as -> "mojePromenna\n"
             node_AST_t *ident_node    = ast_node_create(AST_IDENTIFIER);
             ident_node->as.ident.name = name;
             return ident_node;
         }
         else
         {
-            // Byla to tečka a jméno na konci řádku (např. "objekt.atribut\n")
+            // it was member acces "objekt.atribut\n"
             node_AST_t *member_node                   = ast_node_create(AST_MEMBER_ACCESS);
             member_node->as.member_access.target      = node;
             member_node->as.member_access.member_name = name;
-            member_node->as.member_access.has_parens  = false; // Nebyly tu závorky ()
+            member_node->as.member_access.has_parens  = false; // No  ()
             member_node->as.member_access.first_arg   = NULL;
             return member_node;
         }
@@ -1452,7 +1448,7 @@ node_AST_t *identif_tail(scan_report_t *report, token_t *token, dynamic_buffer_t
 
             ARGUMENTS(args);
 
-            // 2. Makro ARGUMENTS skončilo (narazilo na zavírací závorku), opouštíme závorku
+            // i left arguments so i am one less deep in brackets
             how_deep_in_brackets--;
             if (how_deep_in_brackets == 0)
                 in_brackets = false;
@@ -1462,28 +1458,28 @@ node_AST_t *identif_tail(scan_report_t *report, token_t *token, dynamic_buffer_t
         node_AST_t *curr = NULL;
         if (node == NULL)
         {
-            // Před jménem nebyla tečka
+            // no . found
             if (parens_found)
             {
-                // Jsou tu závorky -> je to volání normální funkce: funkce(args)
+                // brackets are present we are just a single call of function on a line
                 curr                         = ast_node_create(AST_FUNC_CALL);
                 curr->as.func_call.func_name = name;
                 curr->as.func_call.first_arg = args;
             }
             else
             {
-                // Nejsou tu závorky -> je to jen proměnná uprostřed výrazu: promenna + 5
+                // just a variable -> promenna + 5
                 curr                = ast_node_create(AST_IDENTIFIER);
                 curr->as.ident.name = name;
             }
         }
         else
         {
-            // Před jménem BYLA tečka (target něco obsahuje) -> je to přístup k metodě/atributu
+            // . was present its a member acces
             curr                               = ast_node_create(AST_MEMBER_ACCESS);
             curr->as.member_access.target      = node;
             curr->as.member_access.member_name = name;
-            curr->as.member_access.has_parens  = parens_found; // Uložíme, jestli tam byly ()
+            curr->as.member_access.has_parens  = parens_found; // save whether () were found
             curr->as.member_access.first_arg   = args;
         }
 
@@ -1573,7 +1569,7 @@ node_AST_t *case_loop(scan_report_t *report, token_t *token)
         }
         else if (token->type == TT_IDENTIFIER)
         {
-            // Uloží jméno proměnné (pro 'case x: Int') NEBO jméno třídy (pro 'case Trida(a, b)')
+            // saves an identifier of variable or case -> Trida(a, b)
             vratak->as.case_branch.ident_name = string_pointer_provider(token);
 
             /// VAR OF TYPE
@@ -1591,7 +1587,7 @@ node_AST_t *case_loop(scan_report_t *report, token_t *token)
 
                 semantic_datatype_t *typer = ast_type_create();
 
-                /// ADD The IDentif type
+                /// ADD The Identif type
                 if (token->type == TT_KEYWORD)
                 {
                     switch (token->value.keyword)
@@ -1617,7 +1613,7 @@ node_AST_t *case_loop(scan_report_t *report, token_t *token)
                 }
                 else if (token->type == TT_IDENTIFIER)
                 {
-                    // Pro případ 'case x: MujTyp =>'
+                    // if its a type alias  MujTyp =>'
                     char *type_name = token->value.identifier.data;
                     ast_type_add_class_id(typer, type_name);
                 }
@@ -1626,8 +1622,8 @@ node_AST_t *case_loop(scan_report_t *report, token_t *token)
             }
             else
             {
-                /// CUSTOM TYPE (součinový typ 'case Trida(a, b) =>')
-                // Jméno 'Trida' už máme v ident_name, v Tokenu teď musí být '('
+                // CUSTOM TYPE (součinový typ 'case Trida(a, b) =>')
+                // name is already in ident_name, Token should contain '('
                 vratak->as.case_branch.pat_kind = CASE_PAT_CONSTRUCT;
 
                 if (token->type != TT_BRACKET_OPEN)
@@ -1636,7 +1632,7 @@ node_AST_t *case_loop(scan_report_t *report, token_t *token)
                     die(SYNTAX_ERROR);
                 }
 
-                // Načteme první token uvnitř závorek: buď ')' nebo první identifikátor
+                // either ')' or identifier is possible
                 no_semicolon(report, token);
                 if (token->type == TT_BRACKET_CLOSE)
                 {
@@ -1665,7 +1661,7 @@ node_AST_t *case_loop(scan_report_t *report, token_t *token)
             die(SYNTAX_ERROR);
         }
 
-        // Načte 'if' (pro guard) nebo '=>'
+        // reads 'if' (for guard) or '=>'
         no_semicolon(report, token);
 
         /// GUARD No newline allowed
@@ -1677,7 +1673,7 @@ node_AST_t *case_loop(scan_report_t *report, token_t *token)
             no_semicolon(report, token);
         }
 
-        /// possible cancelation point CHECK ME
+        /// possible cancelation point 
         if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) && token->type == TT_KEYWORD &&
             token->value.keyword == K_IF)
         {
@@ -1722,7 +1718,7 @@ node_AST_t *guts(scan_report_t *report, token_t *token)
             die(SYNTAX_ERROR);
         }
 
-        // dalsi token
+        // next token
         no_semicolon(report, token);
         if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))
         {
@@ -1784,7 +1780,6 @@ node_AST_t *expression(scan_report_t *report, token_t *token)
     }
     else
     {
-        // CHECK ME I DONT KNOW IF I AM RIGHT!
         return std_expr_PSA(report, token);
     }
 }
@@ -1808,7 +1803,7 @@ node_AST_t *if_forced_else(scan_report_t *report, token_t *token)
 
     if (token->type == TT_DEDENT)
     {
-        // bylo body normal nesmi byt ;
+        // was body normal cant be ';'
         no_semicolon(report, token);
     }
     else
@@ -1846,7 +1841,7 @@ node_AST_t *if_forced_else(scan_report_t *report, token_t *token)
 
 node_AST_t *IPS_string(scan_report_t *report, token_t *token)
 {
-    // DEPENDS on HONZA
+    // DEPENDS on scanner
     if (token->type == TT_IPS_END)
         return NULL;
 
@@ -1886,7 +1881,6 @@ node_AST_t *IPS_string(scan_report_t *report, token_t *token)
     else if (token->type == TT_IPS_STRING_LITERAL)
     {
         /// TEXT
-        /// CHECK ME
         str                   = ast_node_create(AST_IPS_TEXT_PART);
         str->as.ips_text.text = token->value.interps_str_lit;
 
@@ -2058,7 +2052,6 @@ node_AST_t *analysis(FILE *source)
     no_semicolon(&report, &token);
     if (!((token.type == TT_IDENTIFIER) && dynamic_buffer_strcmp(&token.value.identifier, "ifj26") == 0))
     {
-        /// CHECK ME
         syntax_error("Missing \"ifj26\"");
         die(SYNTAX_ERROR);
     }
@@ -2145,7 +2138,7 @@ node_AST_t *analysis(FILE *source)
 
     have_seen_main = true;
 
-    /// PHASE will be checking wheher there isnt a second Main function
+    /// PHASE is checking whether there isnt a second Main function
     phase_1(&report, &token, root);
 
     if (token.type == TT_EOF)
