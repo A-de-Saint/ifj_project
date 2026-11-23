@@ -620,11 +620,11 @@ standard_func_pass:
     return memb_el;
 }
 
-bool function_insert_cast(node_AST_t *fun_node)
+bool body_insert_cast(node_AST_t *body_node)
 {
     // keep track of the two last statements
     node_AST_t *prev = NULL;
-    node_AST_t *curr = fun_node->as.fun_decl.body->as.block.first_stmt;
+    node_AST_t *curr = body_node->as.block.first_stmt;
 
     if (curr == NULL)
         return false;
@@ -651,7 +651,7 @@ bool function_insert_cast(node_AST_t *fun_node)
     }
     else
     {
-        fun_node->as.fun_decl.body->as.block.first_stmt = cast;
+        body_node->as.block.first_stmt = cast;
     }
 
     return true;
@@ -1272,8 +1272,38 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             }
             scope_stack_pop(stack);
 
+            // if cast can reduce the number of returned datatypes, do it
+            bool cast_possible = false;
+            if (datatypes_are_compatible(res_dt, else_dt, &cast_possible) && cast_possible) // if to cast
+            {
+                // else can be casted
+                node_AST_t *cast = ast_node_create(AST_CAST_INT2FLOAT);
+                if (cast == NULL || !body_insert_cast(expr->as.if_stmt.else_body))
+                {
+                    err_code = INTERNAL_ERROR;
+                    return false;
+                }
+                // remove the int datatype from else_dt by bitwise magic
+                else_dt->base_type = (else_dt->base_type & (~(DT_INT)));
+            }
+            else if (datatypes_are_compatible(else_dt, res_dt, &cast_possible) && cast_possible) // else to cast
+            {
+                // if can be casted
+                node_AST_t *cast = ast_node_create(AST_CAST_INT2FLOAT);
+                if (cast == NULL || !body_insert_cast(expr->as.if_stmt.then_body))
+                {
+                    // TODO (also above)
+                    err_code = INTERNAL_ERROR;
+                    return false;
+                }
+                // remove the int datatype from res_dt by bitwise magic
+                res_dt->base_type = (res_dt->base_type & (~(DT_INT)));
+            }
+
             // combine types of then and else - that is the resulting res_dt
             datatypes_combine(res_dt, else_dt);
+
+            fprintf(stderr, "Thing: %d\n", res_dt->base_type);
 
             ast_type_free(else_dt);
         }
@@ -2251,7 +2281,7 @@ bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, sc
         // if cast on the last statement is needed, do it
         if (needs_cast)
         {
-            if (!function_insert_cast(fun_node))
+            if (!body_insert_cast(fun_node->as.fun_decl.body))
                 return false;
         }
 
