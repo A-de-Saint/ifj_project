@@ -620,6 +620,43 @@ standard_func_pass:
     return memb_el;
 }
 
+bool function_insert_cast(node_AST_t *fun_node)
+{
+    // keep track of the two last statements
+    node_AST_t *prev = NULL;
+    node_AST_t *curr = fun_node->as.fun_decl.body->as.block.first_stmt;
+
+    if (curr == NULL)
+        return false;
+
+    while (curr->next != NULL)
+    {
+        prev = curr;
+        curr = curr->next;
+    }
+
+    // now, curr is last and prev is pre-last
+    node_AST_t *cast = ast_node_create(AST_CAST_INT2FLOAT);
+    if (cast == NULL)
+    {
+        err_code = INTERNAL_ERROR;
+        return false;
+    }
+
+    cast->as.cast.operand = curr;
+    cast->next            = NULL;
+    if (prev != NULL)
+    {
+        prev->next = cast;
+    }
+    else
+    {
+        fun_node->as.fun_decl.body->as.block.first_stmt = cast;
+    }
+
+    return true;
+}
+
 bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *stack, semantic_datatype_t *res_dt)
 {
     // information if the function should skip the first parameter (already has been resolved in member access)
@@ -1696,7 +1733,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
 
     default:
         // shouldn't happen
-        assert(false);
+
         break;
     }
 
@@ -2090,8 +2127,8 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
             bool cast_needed = false;
             if (!datatypes_are_compatible(resolving_func->as.fun_decl.ret_type, ret_dt, &cast_needed))
             {
-                err_code = INTERNAL_ERROR;
-                // TODO internal error
+                err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
+                SEM_ERR("Value of 'return' expression does not match the function's declared type");
                 return false;
             }
 
@@ -2202,14 +2239,20 @@ bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, sc
             goto func_res_pass;
         }
 
-        //! TODO I can't think of how to resolve the cast yet
         bool needs_cast = false;
-        if (!datatypes_are_compatible(ste_function->datatype, ret_val, &needs_cast) || needs_cast)
+        if (!datatypes_are_compatible(ste_function->datatype, ret_val, &needs_cast))
         {
             err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
             SEM_ERR("Function's declared return datatype does not match the actual return datatype");
             // TODO error - declared return type and actual return type don't match
             return false;
+        }
+
+        // if cast on the last statement is needed, do it
+        if (needs_cast)
+        {
+            if (!function_insert_cast(fun_node))
+                return false;
         }
 
         // the return value is still the whole declared thing
@@ -2501,7 +2544,6 @@ bool semantic_analysis(node_AST_t *ast_head)
 
         default:
             // shouldn't happen
-            assert(false);
             break;
         }
 
@@ -2881,7 +2923,7 @@ bool input_standard_functions(symtable_t *symtab, node_AST_t **fun_nodes)
         DT_DOUBLE,           // readDouble
         DT_STRING,           // toStr
         DT_INT,              // toInt
-        DT_INT,              // strLenght
+        DT_INT,              // strLength
         DT_STRING,           // subStr
         DT_INT,              // ord
         DT_STRING,           // chr
