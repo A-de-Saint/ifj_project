@@ -24,6 +24,9 @@ int main(int argc, const char **argv)
         return (error_code_t)sem_res;
     bool gen_res = generate_code(ast, stdout);
     if (!gen_res)
-        return 1;
+    {
+        fprintf(stderr, "Code gen didn't make it\n");
+        return 99;
+    }
     return 0;
 }
