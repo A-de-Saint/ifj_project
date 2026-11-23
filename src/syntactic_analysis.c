@@ -1673,7 +1673,7 @@ node_AST_t *case_loop(scan_report_t *report, token_t *token)
             no_semicolon(report, token);
         }
 
-        /// possible cancelation point 
+        /// possible cancelation point
         if (REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) && token->type == TT_KEYWORD &&
             token->value.keyword == K_IF)
         {

@@ -308,7 +308,7 @@ node_AST_t *psa_loop(stack_t *stack, scan_report_t *report, token_t *token, bool
             }
             else
             {
-                //no semicolon nor newline. normal entry
+                // no semicolon nor newline. normal entry
                 column = get_prec_table_index(report, token);
             }
 
@@ -397,8 +397,8 @@ node_AST_t *PSA_rest_first_is_operand(scan_report_t *report, token_t *token, nod
 {
     // no semicolon here
     start_expression_analysis
-    // Because i expect operator
-    bool expecting_atom = false;
+        // Because i expect operator
+        bool expecting_atom = false;
 
     stack_item_t start;
     start.type      = NODE;
@@ -420,7 +420,7 @@ node_AST_t *std_expr_PSA(scan_report_t *report, token_t *token)
     node_AST_t *node;
     node = PSA_no_identif(report, token);
 
-    //might enlarge this check also for if expressions
+    // might enlarge this check also for if expressions
     if (!for_expression)
         MATCH_OPT(node);
 
