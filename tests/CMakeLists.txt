@@ -99,3 +99,21 @@ if (TARGET libsemantic_analysis)
         "${CMAKE_CURRENT_SOURCE_DIR}/../src/scanner.c"
     )
 endif()
+
+# Black-box tests (ifj26_compiler + ic26int)
+find_package(Python3 COMPONENTS Interpreter)
+if (Python3_FOUND)
+    file(GLOB_RECURSE BLACK_BOX_TESTS "${CMAKE_CURRENT_SOURCE_DIR}/black_box/*.scala")
+    foreach(BB_TEST ${BLACK_BOX_TESTS})
+        file(RELATIVE_PATH BB_REL "${CMAKE_CURRENT_SOURCE_DIR}/black_box" "${BB_TEST}")
+        string(REGEX REPLACE "\\.scala$" "" BB_NAME "${BB_REL}")
+        add_test(
+            NAME "black_box/${BB_NAME}"
+            COMMAND ${Python3_EXECUTABLE}
+                "${CMAKE_CURRENT_SOURCE_DIR}/black_box_test.py"
+                --no-color
+                "${BB_TEST}"
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.."
+        )
+    endforeach()
+endif()
