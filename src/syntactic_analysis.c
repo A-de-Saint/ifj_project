@@ -9,7 +9,7 @@
 #include "expression.h"
 #include "util.h"
 
-// PARAMS seem OK
+/// PARAMS seem OK
 #define PARAMS(out_param_list)                         \
     do                                                 \
     {                                                  \
@@ -303,8 +303,10 @@ node_AST_t *atom2(scan_report_t *report, token_t *token);
  */
 int how_deep_in_brackets = 0;
 
+/// @brief if main has already appeared
 bool have_seen_main = false;
-/// CHECK ME
+
+/// @brief if i should stay strictly on the same row.
 bool in_on_line_function = false;
 
 /// @brief if i am in the for header
@@ -312,10 +314,13 @@ bool for_expression = false;
 
 bool hanging_token = false;
 bool in_brackets   = false;
-bool forced_body   = false;
+
+/// @brief if i am inside of a forced body
+bool forced_body = false;
 
 /// @brief To check that do in for is on the same level as for is.
 bool indent_after_for_appeared = false;
+
 /// @brief fixes an issue when newline was consumed by previous token dedent, and body of a function wouldnt know it was
 /// there.
 bool just_dedented = false;
