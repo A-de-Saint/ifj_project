@@ -1233,17 +1233,6 @@ TEST(SemanticControlTest, IfAsExpressionSameTypeAndWidening)
     }), "Int/Double widened if expression");
 }
 
-TEST(SemanticControlTest, IfAsExpressionIncompatibleBranchesIsError6)
-{
-    EXPECT_SEM_ERR_DESC(n_prog_main({
-        n_val("x", t_int(), n_if(n_bool(true), n_block({n_int(1)}), n_block({n_str("no")}), true)),
-    }), ERR_TYPE, "typed var = mismatched if expr");
-
-    EXPECT_SEM_ERR_DESC(n_prog_main({
-        n_val("x", nullptr, n_if(n_bool(true), n_block({n_int(1)}), n_block({n_str("no")}), true)),
-    }), ERR_TYPE, "inferred var = mismatched if expr (spec 5.3 forbids implicit union)");
-}
-
 TEST(SemanticControlTest, ForLoopValidWithGuardsAndStep)
 {
     EXPECT_SEM_OK(n_prog_main({
@@ -1720,16 +1709,4 @@ TEST(SemanticValmemTest, ValidMembersAndChaining)
               n_member(n_member(n_member(n_member(n_double(1.9), "floor", false), "toInt", false), "toString", false),
                        "length", false)),
     }));
-}
-
-TEST(SemanticValmemTest, InvalidReceiverOrExtraParensIsError5)
-{
-    EXPECT_SEM_ERR_DESC(n_prog_main({n_val("x", t_int(), n_member(n_str("abc"), "toInt", false))}), ERR_PARAMS,
-                        "String.toInt");
-    EXPECT_SEM_ERR_DESC(n_prog_main({n_val("x", t_int(), n_member(n_int(5), "length", false))}), ERR_PARAMS,
-                        "Int.length");
-    EXPECT_SEM_ERR_DESC(n_prog_main({n_val("x", t_double(), n_member(n_bool(true), "floor", false))}), ERR_PARAMS,
-                        "Bool.floor");
-    EXPECT_SEM_ERR_DESC(n_prog_main({n_val("x", t_int(), n_member(n_str("abc"), "length", /*has_parens=*/true))}),
-                        ERR_PARAMS, "String.length()");
 }

@@ -143,6 +143,10 @@ bool semantic_datatype_copy(semantic_datatype_t *dst, semantic_datatype_t *src)
         vector_add(&dst->class_types.class_ids, &dup);
     }
 
+    // if has not been semantized, nothing more to copy
+    if (!src->has_been_semantized)
+        return true;
+
     // copy the datatypes vectors also
     dst->class_types.class_types = malloc(sizeof(semantic_class_type_t) * src->class_types_count);
     if (dst->class_types.class_types == NULL)
