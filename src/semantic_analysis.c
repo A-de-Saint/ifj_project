@@ -353,7 +353,6 @@ bool datatypes_combine(semantic_datatype_t *dst, semantic_datatype_t *src)
             if (!vector_init(&dst->class_types.class_types[dst->class_types_count].base_types, sizeof(datatype_t),
                              src->class_types.class_types[i].base_types.count))
             {
-                free(dup);
                 return false;
             }
 
@@ -431,7 +430,8 @@ static inline void semantic_datatype_clear(semantic_datatype_t *datatype)
             }
             free(datatype->class_types.class_types);
         }
-        datatype->class_types_count = 0;
+        datatype->class_types_count       = 0;
+        datatype->class_types.class_types = NULL;
     }
 }
 
@@ -1277,8 +1277,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             if (datatypes_are_compatible(res_dt, else_dt, &cast_possible) && cast_possible) // if to cast
             {
                 // else can be casted
-                node_AST_t *cast = ast_node_create(AST_CAST_INT2FLOAT);
-                if (cast == NULL || !body_insert_cast(expr->as.if_stmt.else_body))
+                if (!body_insert_cast(expr->as.if_stmt.else_body))
                 {
                     err_code = INTERNAL_ERROR;
                     return false;
@@ -1289,8 +1288,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             else if (datatypes_are_compatible(else_dt, res_dt, &cast_possible) && cast_possible) // else to cast
             {
                 // if can be casted
-                node_AST_t *cast = ast_node_create(AST_CAST_INT2FLOAT);
-                if (cast == NULL || !body_insert_cast(expr->as.if_stmt.then_body))
+                if (!body_insert_cast(expr->as.if_stmt.then_body))
                 {
                     // TODO (also above)
                     err_code = INTERNAL_ERROR;
@@ -1302,8 +1300,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
 
             // combine types of then and else - that is the resulting res_dt
             datatypes_combine(res_dt, else_dt);
-
-            fprintf(stderr, "Thing: %d\n", res_dt->base_type);
 
             ast_type_free(else_dt);
         }
@@ -1611,6 +1607,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         // free everything allocated
         ast_type_free(tested_dt);
         ast_type_free(covered_dt);
+        ast_type_free(tmp_dt);
 
         break;
 
@@ -1683,7 +1680,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             semantic_datatype_clear(res_dt);
 
             // works as datatype copy
-            if (!datatypes_combine(res_dt, param->as.param.data_type) || expr->semantic_type == NULL)
+            if (!semantic_datatype_copy(res_dt, param->as.param.data_type) || expr->semantic_type == NULL)
             {
                 err_code = INTERNAL_ERROR;
                 // TODO internal error
@@ -1701,7 +1698,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         symtable_element_t *memb_func = find_member_func_in_symtable(&expr->as.member_access.member_name, *symtable);
         if (memb_func == NULL)
         {
-            fprintf(stderr, "HERE\n");
             return false;
         }
 
@@ -2063,16 +2059,17 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                 return false;
             }
             semantic_datatype_t *it_dt = ast_type_create();
-            it_dt->has_been_semantized = true;
             if (it_dt == NULL)
             {
                 err_code = INTERNAL_ERROR;
                 // TODO internal error
                 return false;
             }
-            it_dt->base_type = DT_INT;
-            it_el->datatype  = it_dt;
-            it_el->type      = STE_VAL;
+            it_dt->has_been_semantized = true;
+            it_dt->base_type           = DT_INT;
+            it_el->datatype            = it_dt;
+            it_el->type                = STE_VAL;
+            curr_node->semantic_type   = it_dt;
 
             // now, check if all if guards' expressions return strictly Bool
             node_AST_t *guard = curr_node->as.for_stmt.first_guard;
@@ -2907,7 +2904,7 @@ bool convert_extension(node_AST_t *ext_node)
         param->as.param.name.size     = ext_node->as.extension.recv_name.size;
         param->as.param.name.capacity = ext_node->as.extension.recv_name.size + 1;
         if (param->as.param.name.data == NULL)
-            goto db_err;
+            goto param_err;
 
         // link into parameter linklist
         param->next                  = fun->as.fun_decl.first_param;
@@ -2922,8 +2919,6 @@ bool convert_extension(node_AST_t *ext_node)
 
         continue;
 
-    db_err:
-        ast_type_free(param->as.param.data_type);
     param_err:
         ast_node_free(param);
     internal_err:
@@ -2998,15 +2993,12 @@ bool input_standard_functions(symtable_t *symtab, node_AST_t **fun_nodes)
         fun_node->as.fun_decl.ret_type = ret_val;
 
         // link
-        if (start != NULL)
-        {
-            fun_node->next = start;
-            start          = fun_node;
-        }
+        fun_node->next = start;
+        start          = fun_node;
 
         // resolve parameters
         node_AST_t *prev_param = NULL;
-        for (size_t j = 0; j < sizeof(parameters[i]); j++)
+        for (size_t j = 0; j < sizeof(parameters[i]) / sizeof(parameters[i][0]); j++)
         {
             if (parameters[i][j] == DT_EMPTY)
                 break;
