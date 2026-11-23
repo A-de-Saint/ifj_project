@@ -114,6 +114,11 @@ static inline void change_scope_id(dynamic_buffer_t *identifier, unsigned change
     identifier->size = change_idx + write_len; // size update
 }
 
+static inline bool add_e_to_id(dynamic_buffer_t *identifier)
+{
+    return (dynamic_buffer_putchar(identifier, '*') && dynamic_buffer_putchar(identifier, 'e'));
+}
+
 /* -----------------------DATATYPE HANDLING-------------------------- */
 
 bool semantic_datatype_copy(semantic_datatype_t *dst, semantic_datatype_t *src)
@@ -387,9 +392,9 @@ bool datatypes_are_compatible(semantic_datatype_t *target, semantic_datatype_t *
     if (res)
         return true;
 
-    // if not subset, src must be Int and target must be Double
-    if (target->class_types_count == 0 && src->class_types_count == 0 &&
-        DT_ARE_SAME_DATATYPES(src->base_type, DT_INT) && DT_ARE_SAME_DATATYPES(target->base_type, DT_DOUBLE))
+    // if not subset, src must be Int and target must include Double
+    if (src->class_types_count == 0 && DT_ARE_SAME_DATATYPES(src->base_type, DT_INT) &&
+        DT_CONTAINS_DATATYPE(target->base_type, DT_DOUBLE))
     {
         if (needs_cast != NULL)
             *needs_cast = true;
@@ -559,8 +564,67 @@ symtable_element_t *find_id_in_symtable(dynamic_buffer_t *identifier, symtable_t
     return NULL;
 }
 
+/**
+ * @brief Tries to find a member function element in symtable, taking into account standard functions
+ *
+ * @param memb_id identifier of the member function
+ * @param symtable symtable
+ * @return symtable_element_t* found element of NULL if not found
+ */
+symtable_element_t *find_member_func_in_symtable(dynamic_buffer_t *memb_id, symtable_t symtable)
+{
+    // check if it's not a standard function
+    if (dynamic_buffer_strcmp(memb_id, "toInt") == 0)
+    {
+        // nothing to change here
+        goto standard_func_pass;
+    }
+    else if (dynamic_buffer_strcmp(memb_id, "toString") == 0)
+    {
+        // convert the memb_id string to toStr - just remove the 'ing'
+        memb_id->size -= 3;
+        memb_id->data[memb_id->size] = '\0';
+        assert(strcmp(memb_id->data, "toStr") == 0); // TODO debug
+    }
+    else if (dynamic_buffer_strcmp(memb_id, "length") == 0)
+    {
+        // rewrite to strLength
+        dynamic_buffer_reset(memb_id);
+        if (!dynamic_buffer_concat(memb_id, "strLength"))
+        {
+            err_code = INTERNAL_ERROR;
+            return NULL;
+        }
+    }
+    else if (dynamic_buffer_strcmp(memb_id, "floor") == 0)
+    {
+        // nothing to change here
+        goto standard_func_pass;
+    }
+    else
+    {
+        // if not a standard function, append '*e' and try to find
+        if (!add_e_to_id(memb_id))
+            return NULL;
+    }
+
+standard_func_pass:
+
+    // now, try to find it in symtable
+    symtable_element_t *memb_el = symtable_find(symtable, memb_id->data);
+    if (memb_el == NULL)
+    {
+        err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
+        SEM_ERR("Call to undefined member function: '%s'", memb_id->data);
+    }
+    return memb_el;
+}
+
 bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *stack, semantic_datatype_t *res_dt)
 {
+    // information if the function should skip the first parameter (already has been resolved in member access)
+    bool func_skip_first_param = false;
+
     // To resolve an expression, all datatypes included must be the same (I think (hope))
     switch (expr->type)
     {
@@ -725,8 +789,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         // resolve datatype
         if (!resolve_expression(expr->as.unary_op.operand, symtable, stack, res_dt))
         {
-            err_code = INTERNAL_ERROR;
-            // TODO internal error
             return false;
         }
 
@@ -798,6 +860,19 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             node_AST_t *fun_param       = func_st->fun_node->as.fun_decl.first_param;
             node_AST_t *param_expr      = expr->as.func_call.first_arg;
             node_AST_t *prev_param_expr = NULL;
+
+            // for member access, the first argument is already resolved, so skip
+            if (func_skip_first_param)
+            {
+                if (fun_param != NULL)
+                    fun_param = fun_param->next;
+
+                prev_param_expr = param_expr;
+                if (param_expr != NULL)
+                    param_expr = param_expr->next;
+
+                func_skip_first_param = false;
+            }
 
             while (fun_param != NULL)
             {
@@ -1556,12 +1631,10 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
 
         // in this case, we're definitely looking for a member function
         // member name is the function identifier
-        symtable_element_t *memb_func = symtable_find(*symtable, expr->as.member_access.member_name.data);
+        symtable_element_t *memb_func = find_member_func_in_symtable(&expr->as.member_access.member_name, *symtable);
         if (memb_func == NULL)
         {
-            err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
-            SEM_ERR("Meber function '%s' not defined", expr->as.member_access.member_name.data);
-            // TODO error - member function not defined
+            fprintf(stderr, "HERE\n");
             return false;
         }
 
@@ -1581,6 +1654,32 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             // TODO error missing / extra parentheses
             return false;
         }
+
+        // resolve first parameter (its datatype is in res_dt)
+        bool cast_need = false;
+        if (!datatypes_are_compatible(memb_func->fun_node->as.fun_decl.first_param->as.param.data_type, res_dt,
+                                      &cast_need))
+        {
+            err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
+            SEM_ERR("In call of member function '%s': wrong expression datatype",
+                    expr->as.member_access.member_name.data);
+            return false;
+        }
+
+        if (cast_need)
+        {
+            node_AST_t *new_node = ast_node_create(AST_CAST_INT2FLOAT);
+            if (new_node == NULL)
+            {
+                err_code = INTERNAL_ERROR;
+                // TODO internal error
+                return false;
+            }
+            new_node->as.cast.operand     = expr->as.member_access.target;
+            expr->as.member_access.target = new_node;
+        }
+
+        func_skip_first_param = true;
 
         // convert to an equivalent function call and resolve
         node_AST_t *args          = expr->as.member_access.target;    // target as the first argument
@@ -2696,6 +2795,7 @@ bool convert_type_rec(node_AST_t *node, symtable_t symtab)
 }
 
 //! TODO could add like a special character to avoid conflicts with regular functions
+//!! TODO make it so that symtable can say is_member_function = true for all of those
 bool convert_extension(node_AST_t *ext_node)
 {
     assert(ext_node->type == AST_EXTENSION); // TODO debug
@@ -2713,6 +2813,14 @@ bool convert_extension(node_AST_t *ext_node)
     while (fun != NULL)
     {
         assert(fun->type == AST_FUN_DECL); // TODO debug
+
+        // add '*e' to function name (so that it is distictive from normal functions)
+        if (!add_e_to_id(&fun->as.fun_decl.name))
+        {
+            err_code = INTERNAL_ERROR;
+            return false;
+        }
+
         node_AST_t *param = ast_node_create(AST_PARAM);
         if (param == NULL)
             goto internal_err;
@@ -2760,9 +2868,11 @@ bool convert_extension(node_AST_t *ext_node)
 
 bool input_standard_functions(symtable_t *symtab, node_AST_t **fun_nodes)
 {
-    const char *standard_functions[] = {
-        "print", "readLine",     "readInt",         "readDouble",  "toStr",    "toInt", "strLength", "subStr", "ord",
-        "chr",   "readIntMaybe", "readDoubleMaybe", "readBoolean", "toString", "toInt", "floor",     "length"};
+    // Valmem standard functions .toString, .toInt and .length will be rerouted to toStr, toInt and strLength
+
+    const char *standard_functions[] = {"print",        "readLine",        "readInt",     "readDouble", "toStr",
+                                        "toInt",        "strLength",       "subStr",      "ord",        "chr",
+                                        "readIntMaybe", "readDoubleMaybe", "readBoolean", "floor"};
 
     datatype_t ret_types[] = {
         DT_UNIT,             // print
@@ -2778,10 +2888,7 @@ bool input_standard_functions(symtable_t *symtab, node_AST_t **fun_nodes)
         DT_INT | DT_UNIT,    // readIntMaybe
         DT_DOUBLE | DT_UNIT, // readDoubleMaybe
         DT_BOOL,             // readBoolean
-        DT_STRING,           // toString
-        DT_INT,              // toInt
         DT_DOUBLE,           // floor
-        DT_INT               // length
     };
 
     datatype_t parameters[][4] = {
@@ -2798,10 +2905,7 @@ bool input_standard_functions(symtable_t *symtab, node_AST_t **fun_nodes)
         {DT_EMPTY},                                                     // readIntMaybe
         {DT_EMPTY},                                                     // readDoubleMaybe
         {DT_EMPTY},                                                     // readBoolean
-        {DT_INT | DT_DOUBLE | DT_BOOL | DT_STRING | DT_UNIT, DT_EMPTY}, // toString
-        {DT_DOUBLE, DT_EMPTY},                                          // toInt
         {DT_DOUBLE, DT_EMPTY},                                          // floor
-        {DT_STRING, DT_EMPTY}                                           // length
     };
 
     node_AST_t *start = NULL;
