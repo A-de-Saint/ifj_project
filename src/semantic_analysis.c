@@ -15,6 +15,9 @@
 #include <assert.h>
 #include <string.h>
 
+#define sem_ret_err (int)(err_code)
+#define sem_ret_ok  0
+
 // error code global var
 error_code_t err_code = LEXICAL_ERROR;
 
@@ -2319,7 +2322,7 @@ func_res_pass:
 /// Start capacity of symtable, best when it's prime
 #define SYMTABLE_START_CAPACITY 1021
 
-bool semantic_analysis(node_AST_t *ast_head)
+int semantic_analysis(node_AST_t *ast_head)
 {
     scope_number   = 0;
     resolving_func = NULL;
@@ -2327,13 +2330,17 @@ bool semantic_analysis(node_AST_t *ast_head)
     // initialize
     symtable_t symtable = symtable_init(SYMTABLE_START_CAPACITY);
     if (symtable == NULL)
-        exit(err_code); // alloc error
+    {
+        err_code = INTERNAL_ERROR;
+        return sem_ret_err;
+    }
 
     scope_stack_t scope_stack;
     if (!scope_stack_init(&scope_stack, SCOPE_STACK_START_CAPACITY))
     {
         symtable_free(symtable);
-        exit(err_code);
+        err_code = INTERNAL_ERROR;
+        goto err_exit_early;
     }
 
     // read program head
@@ -2369,7 +2376,7 @@ bool semantic_analysis(node_AST_t *ast_head)
                     err_code = SEMANTIC_ERROR_INVALID_REDEFINITION;
                     SEM_ERR("Multiple main functions");
                     // TODO error - two mains
-                    exit(err_code);
+                    goto err_exit;
                 }
             }
 
@@ -2383,7 +2390,7 @@ bool semantic_analysis(node_AST_t *ast_head)
                 err_code = SEMANTIC_ERROR_INVALID_REDEFINITION;
                 SEM_ERR("Multiple declarations of function: '%s'", curr_node->as.fun_decl.name.data);
                 // TODO error - double occurence
-                exit(err_code);
+                goto err_exit;
             }
 
             fun_elem->type = STE_FUNCTION;
@@ -2407,7 +2414,7 @@ bool semantic_analysis(node_AST_t *ast_head)
                 err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
                 SEM_ERR("Main function must not accept any parameters");
                 // TODO err - main with parameters
-                exit(err_code);
+                goto err_exit;
             }
             while (par != NULL)
             {
@@ -2418,7 +2425,7 @@ bool semantic_analysis(node_AST_t *ast_head)
                     SEM_ERR("In function '%s': Unexplicitly typed parameter: '%s'", curr_node->as.fun_decl.name.data,
                             par->as.param.name.data);
                     // TODO unexplicit parameter datatype error
-                    exit(err_code);
+                    goto err_exit;
                 }
 
                 par = par->next;
@@ -2430,8 +2437,7 @@ bool semantic_analysis(node_AST_t *ast_head)
 
             if (!convert_extension(curr_node))
             {
-                // TODO maybe
-                exit(err_code);
+                goto err_exit;
             }
 
             // unlink self
@@ -2461,8 +2467,7 @@ bool semantic_analysis(node_AST_t *ast_head)
             {
                 err_code = SEMANTIC_ERROR_INVALID_REDEFINITION;
                 SEM_ERR("Multiple occurences of class identificator: '%s'", curr_node->as.case_class.name.data);
-                // TODO error - double occurence
-                exit(err_code);
+                goto err_exit;
             }
 
             class_elem->type = STE_CASE_CLASS;
@@ -2483,8 +2488,7 @@ bool semantic_analysis(node_AST_t *ast_head)
                 !vector_init(&class_dt->class_types.class_ids, sizeof(char *), 1))
             {
                 err_code = INTERNAL_ERROR;
-                // TODO internal error
-                exit(err_code);
+                goto err_exit;
             }
 
             // adding the identifier
@@ -2494,8 +2498,7 @@ bool semantic_analysis(node_AST_t *ast_head)
             if (!vector_init(dt_vec, sizeof(datatype_t), 4))
             {
                 err_code = INTERNAL_ERROR;
-                // TODO internal error
-                exit(err_code);
+                goto err_exit;
             }
 
             // iterate through parameters - add that to the datatype
@@ -2508,24 +2511,21 @@ bool semantic_analysis(node_AST_t *ast_head)
                     err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
                     SEM_ERR("In case class '%s': Unexplicitly typed class parameter: '%s'",
                             curr_node->as.case_class.name.data, curr_dt->as.param.name.data);
-                    // TODO error - must be explicit
-                    exit(err_code);
+                    goto err_exit;
                 }
                 if (curr_dt->as.param.data_type->class_types_count > 0)
                 {
                     err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                     SEM_ERR("In case class '%s': Nested case classes are unsupported",
                             curr_node->as.case_class.name.data);
-                    // TODO error - don't support nested classes (please)
-                    exit(err_code);
+                    goto err_exit;
                 }
 
                 // add datatype to vector
                 if (!datatype_vector_add(dt_vec, curr_dt->as.param.data_type->base_type))
                 {
                     err_code = INTERNAL_ERROR;
-                    // TODO internal error
-                    exit(err_code);
+                    goto err_exit;
                 }
 
                 curr_dt = curr_dt->next;
@@ -2556,8 +2556,7 @@ bool semantic_analysis(node_AST_t *ast_head)
                 err_code = SEMANTIC_ERROR_INVALID_REDEFINITION;
                 SEM_ERR("Multiple identifier definitions of type alias: '%s'",
                         curr_node->as.type_alias.alias_name.data);
-                // TODO error - double occurence
-                exit(err_code);
+                goto err_exit;
             }
 
             alias_elem->type = STE_TYPE_ALIAS;
@@ -2568,7 +2567,7 @@ bool semantic_analysis(node_AST_t *ast_head)
             {
                 err_code = SEMANTIC_ERROR_OTHER;
                 SEM_ERR("Nested type aliases and type aliases with classes not supported");
-                exit(err_code);
+                goto err_exit;
             }
 
             break;
@@ -2587,8 +2586,7 @@ bool semantic_analysis(node_AST_t *ast_head)
     {
         err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
         SEM_ERR("No main function found in the entire program");
-        // TODO err - missing main
-        exit(err_code);
+        goto err_exit;
     }
 
     // reset the curr node to the start
@@ -2596,8 +2594,7 @@ bool semantic_analysis(node_AST_t *ast_head)
 
     if (!convert_all_types(ast_head, symtable))
     {
-        // TODO
-        exit(err_code);
+        goto err_exit;
     }
 
     // global functions and variables
@@ -2622,21 +2619,26 @@ bool semantic_analysis(node_AST_t *ast_head)
             assert(fun_elem->fun_res_state != RS_RESOLVING); // should not happen // TODO debug
 
             semantic_datatype_t *tmp_dt = ast_type_create();
+            if (tmp_dt == NULL)
+            {
+                err_code = INTERNAL_ERROR;
+                goto err_exit;
+            }
             tmp_dt->has_been_semantized = true;
             if (!resolve_function(fun_elem, &symtable, &scope_stack, tmp_dt))
             {
-                // TODO maybe
-                exit(err_code);
+                ast_type_free(tmp_dt);
+                goto err_exit;
             }
 
             // if main and return type is not unit, error
             if (curr_node->as.fun_decl.is_main &&
                 (tmp_dt->class_types_count > 0 || !DT_ARE_SAME_DATATYPES(tmp_dt->base_type, DT_UNIT)))
             {
+                ast_type_free(tmp_dt);
                 err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                 SEM_ERR("Main function must return Unit");
-                // TODO non-unit main
-                exit(err_code);
+                goto err_exit;
             }
 
             ast_type_free(tmp_dt);
@@ -2650,7 +2652,14 @@ bool semantic_analysis(node_AST_t *ast_head)
     symtable_free(symtable);
     scope_stack_free(&scope_stack);
     ast_node_free(standard_funcs);
-    return true;
+    return sem_ret_ok;
+
+err_exit:
+    ast_node_free(standard_funcs);
+err_exit_early:
+    scope_stack_free(&scope_stack);
+    symtable_free(symtable);
+    return sem_ret_err;
 }
 
 bool convert_all_types(node_AST_t *ast_head, symtable_t symtab)
