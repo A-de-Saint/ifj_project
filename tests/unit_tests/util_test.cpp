@@ -264,6 +264,36 @@ TEST(adt_vector_test, add)
     vector_free(&v0);
 }
 
+TEST(adt_vector_test, remove_at)
+{
+    vector_t v0;
+    ASSERT_TRUE(vector_init(&v0, sizeof(unsigned long long), 8));
+    for (unsigned long long i = 0; i < 8; i++)
+    {
+        ASSERT_TRUE(vector_add(&v0, (void *)(&i)));
+        EXPECT_EQ(v0.count, i + 1);
+    }
+    EXPECT_EQ(v0.capacity, 8);
+
+    vector_remove_at(&v0, 4);
+
+    for (unsigned long long i = 0; i < 4; i++)
+    {
+        unsigned long long data_at = ((unsigned long long *)(v0.data))[i];
+        EXPECT_EQ(i, data_at);
+    }
+
+    EXPECT_EQ(((unsigned long long *)(v0.data))[4], 7);
+
+    for (unsigned long long i = 5; i < 8; i++)
+    {
+        unsigned long long data_at = ((unsigned long long *)(v0.data))[i];
+        EXPECT_EQ(i, data_at);
+    }
+
+    vector_free(&v0);
+}
+
 
 TEST(adt_vector_test, add_realloc)
 {

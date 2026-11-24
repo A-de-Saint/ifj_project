@@ -57,6 +57,12 @@ foreach(TST ${TESTS})
         # add as static lib
         add_library(lib${ACT_NAME} STATIC ${C_SRC})
 
+        # make static functions of the code generator visible to its unit tests
+        if (ACT_NAME STREQUAL "code_generator")
+            target_compile_definitions(lib${ACT_NAME} PRIVATE UNIT_TEST)
+            target_link_libraries(lib${ACT_NAME} PUBLIC libutil)
+        endif()
+
         # include header and deps
         target_include_directories(lib${ACT_NAME} PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../src")
 
@@ -71,3 +77,25 @@ foreach(TST ${TESTS})
     endif()
 endforeach()
 
+if (TARGET libsyntactic_analysis)
+    target_sources(libsyntactic_analysis PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/ast.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/expression.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/util.c"
+    )
+    target_link_libraries(libsyntactic_analysis PUBLIC libscanner)
+endif()
+
+if (TARGET syntactic_analysis_test)
+    target_link_options(syntactic_analysis_test PRIVATE "-Wl,--wrap=ast_node_free")
+endif()
+
+if (TARGET libsemantic_analysis)
+    target_sources(libsemantic_analysis PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/ast.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/symtable.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/util.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/error.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/scanner.c"
+    )
+endif()
