@@ -58,6 +58,8 @@ bool convert_extension(node_AST_t *ext_node);
 bool convert_all_types(node_AST_t *ast_head, symtable_t symtab);
 bool convert_type_rec(node_AST_t *node, symtable_t symtab);
 bool input_standard_functions(symtable_t *symtab, node_AST_t **fun_nodes);
+bool resolve_case_class(node_AST_t *class_node, symtable_t symtable);
+bool resolve_type_alias(node_AST_t *alias_node, symtable_t symtable);
 
 /// The length of UINT32_MAX if written as a string
 #define UINT_LIMIT_STRLEN 10
@@ -480,13 +482,19 @@ bool semantic_datatype_input_classes(semantic_datatype_t *datatype, symtable_t s
         if (class_st == NULL || (class_st->type != STE_CASE_CLASS && class_st->type != STE_TYPE_ALIAS))
         {
             err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
-            SEM_ERR("Undefined class usage: '%s'", class_id);
+            SEM_ERR("Undefined class or type usage: '%s'", class_id);
             // TODO error - not found - nonexistent class
             return false;
         }
 
         if (class_st->type == STE_CASE_CLASS)
         {
+            if (class_st->fun_res_state != RS_RESOLVED)
+            {
+                if (!resolve_case_class(class_st->fun_node, symtable))
+                    return false;
+            }
+
             // a case class in symtable should have a type that only contains its own datatype vector
             semantic_datatype_t *class_dt = class_st->datatype;
             assert(class_dt->class_types_count == 1); // TODO debug
@@ -504,6 +512,11 @@ bool semantic_datatype_input_classes(semantic_datatype_t *datatype, symtable_t s
         }
         else // type alias
         {
+            if (class_st->fun_res_state != RS_RESOLVED)
+            {
+                //!!TODO resolve datatype
+            }
+
             datatype->base_type |= class_st->datatype->base_type;
 
             // free the string (won't be needed anymore)
@@ -515,6 +528,47 @@ bool semantic_datatype_input_classes(semantic_datatype_t *datatype, symtable_t s
             // the last element in the vector has been swapped and nothing was added, so repeat
             i--;
             datatype->class_types_count--;
+
+            // if there are classes contained in this datatype, inline them into class_ids
+            if (class_st->datatype->class_types_count > 0)
+            {
+                for (size_t i = 0; i < class_st->datatype->class_types_count; i++)
+                {
+                    // copy class name and push back
+                    char *class_id = strdup(class_ids_vector_get_data(&class_st->datatype->class_types.class_ids, i));
+                    if (class_id == NULL || !class_ids_vector_add(&datatype->class_types.class_ids, class_id))
+                    {
+                        err_code = INTERNAL_ERROR;
+                        return false;
+                    }
+                    datatype->class_types_count++;
+                }
+
+                // if class_types_count has been increased, realloc and increase orig_count
+                if (datatype->class_types_count > orig_count)
+                {
+                    semantic_class_type_t *tmp =
+                        realloc(datatype->class_types.class_types, datatype->class_types_count);
+                    if (tmp == NULL)
+                    {
+                        err_code = INTERNAL_ERROR;
+                        return false;
+                    }
+
+                    // also init the new vectors
+                    for (size_t j = datatype->class_types_count; j < orig_count; j++)
+                    {
+                        if (!vector_init(&datatype->class_types.class_types[i].base_types, sizeof(datatype_t), 8))
+                        {
+                            err_code = INTERNAL_ERROR;
+                            return false;
+                        }
+                    }
+
+                    // update orig_count
+                    orig_count = datatype->class_types_count;
+                }
+            }
         }
     }
 
@@ -2319,6 +2373,130 @@ func_res_pass:
     return true;
 }
 
+bool resolve_case_class(node_AST_t *class_node, symtable_t symtable)
+{
+    // find in symtable
+    symtable_element_t *class_el = symtable_find(symtable, class_node->as.case_class.name.data);
+    assert(class_el != NULL && class_el->type == STE_CASE_CLASS); // TODO debug
+
+    if (class_el->fun_res_state == RS_RESOLVING)
+    {
+        err_code = SEMANTIC_ERROR_OTHER;
+        SEM_ERR("Cyclic dependency between class and type");
+        return false;
+    }
+
+    // if resolved, nothing to do
+    if (class_el->fun_res_state == RS_RESOLVED)
+        return true;
+
+    class_el->fun_res_state = RS_RESOLVING;
+
+    // now, try to semantize
+
+    // alloc space and vector inside the class datatype
+    semantic_datatype_t *class_dt     = class_el->datatype;
+    class_dt->class_types.class_types = malloc(sizeof(semantic_class_type_t));
+    if (class_dt->class_types.class_types == NULL ||
+        !vector_init(&class_dt->class_types.class_types[0].base_types, sizeof(datatype_t), 4))
+    {
+        err_code = INTERNAL_ERROR;
+        return false;
+    }
+    node_AST_t *arg              = class_node->as.case_class.first_field;
+    datatype_vector_t *cl_dt_vec = &class_dt->class_types.class_types[0].base_types;
+    while (arg != NULL)
+    {
+        semantic_datatype_t *arg_dt = arg->as.param.data_type;
+
+        // the base type to add to cl_dt_vec
+        datatype_t base_type = arg_dt->base_type;
+
+        if (arg_dt->class_types_count > 0)
+        {
+            // check if all of those are at most the type things
+
+            for (size_t i = 0; i < arg_dt->class_types_count; i++)
+            {
+                symtable_element_t *arg_el = symtable_find(symtable, arg->as.param.name.data);
+                if (arg_el == NULL)
+                {
+                    err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
+                    SEM_ERR("In definition of class '%s': Undefined identifier '%s'",
+                            class_node->as.case_class.name.data, arg->as.param.name.data);
+                    return false;
+                }
+                if (arg_el->type == STE_CASE_CLASS)
+                {
+                gimme_a_break:
+                    err_code = SEMANTIC_ERROR_OTHER;
+                    SEM_ERR("Nested classes are not supported (give me a break...)");
+                    return false;
+                }
+                else if (arg_el->type != STE_TYPE_ALIAS)
+                {
+                    err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
+                    SEM_ERR("In definition of class '%s': '%s' is not a datatype identifier",
+                            class_node->as.case_class.name.data, arg->as.param.name.data);
+                    return false;
+                }
+
+                // now, FINALLY, it is a type alias
+
+                // if unresolved, resolve
+                if (arg_el->fun_res_state != RS_RESOLVED)
+                {
+                    if (!resolve_type_alias(arg_el->fun_node, symtable))
+                        return false;
+                }
+
+                if (arg_el->datatype->class_types_count > 0)
+                    goto gimme_a_break;
+
+                // add the type's arguments to the class
+                arg_dt->base_type |= arg_el->datatype->base_type;
+            }
+        }
+
+        // add to the vector
+        if (!datatype_vector_add(cl_dt_vec, base_type))
+        {
+            err_code = INTERNAL_ERROR;
+            return false;
+        }
+
+        arg = arg->next;
+    }
+
+    // mark as resolved
+    class_el                                = symtable_find(symtable, class_node->as.case_class.name.data);
+    class_el->fun_res_state                 = RS_RESOLVED;
+    class_el->datatype->has_been_semantized = true;
+
+    // now, everything should be done
+    return true;
+}
+
+bool resolve_type_alias(node_AST_t *alias_node, symtable_t symtable)
+{
+    // find in symtable
+    symtable_element_t *alias_el = symtable_find(symtable, alias_node->as.type_alias.alias_name.data);
+    assert(alias_el != NULL && alias_el->type == STE_TYPE_ALIAS); // TODO debug
+
+    if (alias_el->fun_res_state == RS_RESOLVING)
+    {
+        err_code = SEMANTIC_ERROR_OTHER;
+        SEM_ERR("Cyclic dependency between class and type or two types");
+        return false;
+    }
+
+    if (!semantic_datatype_input_classes(alias_el->datatype, symtable))
+        return false;
+
+    alias_el->fun_res_state = RS_RESOLVED;
+    return true;
+}
+
 /// Start capacity of symtable, best when it's prime
 #define SYMTABLE_START_CAPACITY 1021
 
@@ -2475,17 +2653,15 @@ int semantic_analysis(node_AST_t *ast_head)
             // save a reference to self so that all parameters are accessible
             class_elem->fun_node = curr_node;
 
+            class_elem->fun_res_state = RS_UNRESOLVED; // not yet resolved
+
             // create datatype for this (I STILL HATE ALGEBDT)
             semantic_datatype_t *class_dt = ast_type_create();
 
             // add the identifier to it, just to be sure
             char *cl_id = strdup(curr_node->as.case_class.name.data);
 
-            // create vector for datatype array
-            semantic_class_type_t *dt_cl_type = malloc(sizeof(semantic_class_type_t));
-
-            if (cl_id == NULL || dt_cl_type == NULL ||
-                !vector_init(&class_dt->class_types.class_ids, sizeof(char *), 1))
+            if (cl_id == NULL || !vector_init(&class_dt->class_types.class_ids, sizeof(char *), 1))
             {
                 err_code = INTERNAL_ERROR;
                 goto err_exit;
@@ -2494,49 +2670,10 @@ int semantic_analysis(node_AST_t *ast_head)
             // adding the identifier
             class_ids_vector_add(&class_dt->class_types.class_ids, cl_id);
 
-            datatype_vector_t *dt_vec = &dt_cl_type->base_types;
-            if (!vector_init(dt_vec, sizeof(datatype_t), 4))
-            {
-                err_code = INTERNAL_ERROR;
-                goto err_exit;
-            }
-
-            // iterate through parameters - add that to the datatype
-            node_AST_t *curr_dt = curr_node->as.case_class.first_field;
-            assert(curr_dt != NULL); // TODO debug
-            while (curr_dt != NULL)
-            {
-                if (curr_dt->as.param.data_type == NULL)
-                {
-                    err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
-                    SEM_ERR("In case class '%s': Unexplicitly typed class parameter: '%s'",
-                            curr_node->as.case_class.name.data, curr_dt->as.param.name.data);
-                    goto err_exit;
-                }
-                if (curr_dt->as.param.data_type->class_types_count > 0)
-                {
-                    err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
-                    SEM_ERR("In case class '%s': Nested case classes are unsupported",
-                            curr_node->as.case_class.name.data);
-                    goto err_exit;
-                }
-
-                // add datatype to vector
-                if (!datatype_vector_add(dt_vec, curr_dt->as.param.data_type->base_type))
-                {
-                    err_code = INTERNAL_ERROR;
-                    goto err_exit;
-                }
-
-                curr_dt = curr_dt->next;
-            }
-
             // add to semantic_datatype
-            class_dt->class_types_count       = 1;
-            class_dt->class_types.class_types = dt_cl_type;
-            class_dt->has_been_semantized     = true;
+            class_dt->class_types_count = 1;
 
-            // finally, add the damn type to the symtable
+            // add datatype to symtable
             class_elem->datatype = class_dt;
 
             // also add it to the element itself to avoid memory leaks
@@ -2563,11 +2700,17 @@ int semantic_analysis(node_AST_t *ast_head)
 
             alias_elem->datatype = curr_node->as.type_alias.target_type;
 
-            if (alias_elem->datatype->class_types_count > 0)
+            // also add reference to here
+            alias_elem->fun_node = curr_node;
+
+            if (alias_elem->datatype->class_types_count == 0)
             {
-                err_code = SEMANTIC_ERROR_OTHER;
-                SEM_ERR("Nested type aliases and type aliases with classes not supported");
-                goto err_exit;
+                // if no special ids, nothing to be resolved
+                alias_elem->fun_res_state = RS_RESOLVED;
+            }
+            else
+            {
+                alias_elem->fun_res_state = RS_UNRESOLVED;
             }
 
             break;
@@ -2642,6 +2785,16 @@ int semantic_analysis(node_AST_t *ast_head)
             }
 
             ast_type_free(tmp_dt);
+        }
+        else if (curr_node->type == AST_CASE_CLASS)
+        {
+            if (!resolve_case_class(curr_node, symtable))
+                goto err_exit;
+        }
+        else if (curr_node->type == AST_TYPE_ALIAS)
+        {
+            if (!resolve_type_alias(curr_node, symtable))
+                goto err_exit;
         }
 
         // if not a function, resolved // TODO make sure this is true
