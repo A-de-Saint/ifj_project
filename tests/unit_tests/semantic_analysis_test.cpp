@@ -32,6 +32,7 @@ extern "C" {
 #include "tokens.h"
 #include "util.h"
 #include "error.h"
+#include "semantic_util.h"
 }
 
 // ============================================================================

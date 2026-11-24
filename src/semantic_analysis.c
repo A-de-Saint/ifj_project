@@ -8,268 +8,755 @@
 #define _POSIX_C_SOURCE 200809L // for strdup to work on C11
 #include "semantic_analysis.h"
 #include "error.h"
+#include "semantic_util.h"
 #include "symtable.h"
 #include "util.h"
 #include <assert.h>
 #include <string.h>
 
+/* -----------------------GLOBAL DECLARATIONS------------------------ */
+
 // error code global var
-error_code_t err_code = LEXICAL_ERROR;
+error_code_t err_code = INTERNAL_ERROR;
 
 // helper macros for return
-#define sem_ret_err (int)(err_code)
 #define sem_ret_ok  0
+#define sem_ret_err (int)(err_code)
 
 // global pointer to the function that is now being resolved
 node_AST_t *resolving_func = NULL;
 
-// Helper macro for better error reports (includes function that is being resolved (if possible))
-// AI Disclaimer: I used Google Gemini to generate this macro
-#define SEM_ERR(format, ...)                                                               \
-    error_report(err_code, "%s%s%s" format, resolving_func != NULL ? "in function '" : "", \
-                 resolving_func != NULL ? resolving_func->as.fun_decl.name.data : "",      \
-                 resolving_func != NULL ? "': " : "", ##__VA_ARGS__)
+// global scope id number
+unsigned scope_number = 0;
 
-/* -----------------------PSEUDO SCOPE STACK------------------------- */
-
-#define SCOPE_STACK_START_CAPACITY 16
-
-typedef vector_t scope_stack_t;
-
-static inline bool scope_stack_init(scope_stack_t *scope_stack, size_t init_capacity)
-{
-    return vector_init(scope_stack, sizeof(unsigned), init_capacity);
-}
-
-static inline bool scope_stack_push(scope_stack_t *scope_stack, unsigned scope_number)
-{
-    return vector_add(scope_stack, &scope_number);
-}
-
-static inline unsigned scope_stack_pop(scope_stack_t *scope_stack)
-{
-    unsigned ret = *((unsigned *)(vector_get_data(scope_stack, scope_stack->count - 1)));
-    scope_stack->count--;
-    return ret;
-}
-
-static inline void scope_stack_free(scope_stack_t *scope_stack)
-{
-    vector_free(scope_stack);
-}
-
-/* ------------------------------------------------------------------ */
-
-// TODO move this
+// internal functions
+bool resolve_type_alias(node_AST_t *alias_node, symtable_t symtable);
+bool resolve_case_class(node_AST_t *class_node, symtable_t symtable);
+bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *stack, semantic_datatype_t *res_dt);
 bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *stack, semantic_datatype_t *ret_dt);
 bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, scope_stack_t *stack,
                       semantic_datatype_t *ret_val);
-bool convert_extension(node_AST_t *ext_node);
 bool convert_all_types(node_AST_t *ast_head, symtable_t symtab);
 bool convert_type_rec(node_AST_t *node, symtable_t symtab);
+bool convert_extension(node_AST_t *ext_node);
 bool input_standard_functions(symtable_t *symtab, node_AST_t **fun_nodes);
-bool resolve_case_class(node_AST_t *class_node, symtable_t symtable);
-bool resolve_type_alias(node_AST_t *alias_node, symtable_t symtable);
-
-/* -----------------------IDENTIFIER APPENDS------------------------- */
-/* Functions that help append scope number or '*e' to identifiers */
-
-/// The length of UINT32_MAX if written as a string
-#define UINT_LIMIT_STRLEN 10
-
-unsigned scope_number = 0;
-
-/**
- * @brief Appends '&' and scope id (from top of stack) to identifier ("id" -> "id&2" (for scope 2))
- *
- * @param identifier Identifier to append id to
- * @param stack Scope stack
- * @return true Transaction complete
- * @return false Alloc fail
- */
-static inline bool add_scope_id(dynamic_buffer_t *identifier, scope_stack_t *stack)
-{
-    // +2 for '&' and '\0', UINT_LIMIT_STRLEN for 1 uint
-    char scope_id[UINT_LIMIT_STRLEN + 2];
-    snprintf(scope_id, sizeof(scope_id) / sizeof(scope_id[0]), "&%u",
-             *((unsigned *)(vector_get_data(stack, stack->count - 1))));
-    return dynamic_buffer_concat(identifier, scope_id);
-}
-
-/**
- * @brief Changes idntifier's scope id after '&'
- *
- * @param identifier identifier to have its scope changed
- * @param changed_scope new scope number
- *
- * @pre add_scope_id has been used on identifier
- */
-static inline void change_scope_id(dynamic_buffer_t *identifier, unsigned changed_scope)
-{
-    // index that holds the info about where the change should be written
-    size_t change_idx = identifier->size - 1;
-    while (change_idx > 0)
-    {
-        if (identifier->data[change_idx] == '&')
-        {
-            change_idx++; /// write after '&'
-            break;
-        }
-        change_idx--;
-    }
-
-    // cannot overflow if used correctly, that is 'change' -> add_scope_id has been used first
-    int write_len    = snprintf(&identifier->data[change_idx], UINT_LIMIT_STRLEN, "%u", changed_scope);
-    identifier->size = change_idx + write_len; // size update
-}
-
-/**
- * @brief Appends "*e" to the identifier to mark an extension function ("id1" -> "id1*e")
- *
- * @param identifier dynamic buffer of the id
- * @return true Success
- * @return false Alloc fail
- */
-static inline bool add_e_to_id(dynamic_buffer_t *identifier)
-{
-    return (dynamic_buffer_putchar(identifier, '*') && dynamic_buffer_putchar(identifier, 'e'));
-}
 
 /* ------------------------------------------------------------------ */
 
-/* -----------------------DATATYPE HANDLING-------------------------- */
+/// Start capacity of symtable, best when it's prime
+#define SYMTABLE_START_CAPACITY 509
+
+int semantic_analysis(node_AST_t *ast_head)
+{
+    scope_number   = 0;
+    resolving_func = NULL;
+
+    // initialize
+    symtable_t symtable = symtable_init(SYMTABLE_START_CAPACITY);
+    if (symtable == NULL)
+    {
+        err_code = INTERNAL_ERROR;
+        return sem_ret_err;
+    }
+
+    scope_stack_t scope_stack;
+    if (!scope_stack_init(&scope_stack, SCOPE_STACK_START_CAPACITY))
+    {
+        symtable_free(symtable);
+        err_code = INTERNAL_ERROR;
+        goto err_exit_early;
+    }
+
+    // read program head
+    node_AST_t *curr_node;
+    assert(ast_head->type == AST_PROGRAM); // TODO debug
+
+    // start stack with 0 - the global stack id
+    scope_stack_push(&scope_stack, 0);
+    curr_node             = ast_head->as.program.first_decl; // global node
+    node_AST_t *prev_node = NULL;                            // enables unlinking in a singly-linked list
+    bool main_encountered = false; // info on whether main function has been encountered already
+
+    // add standard functions
+    node_AST_t *standard_funcs; // standard_funcs is detached from the AST, since it's not needed there
+    input_standard_functions(&symtable, &standard_funcs);
+
+    /* FIRST ITERATION */
+    // Only a partial iteration (just global)
+    // load all top-level constructs to make resolution possible
+
+    while (curr_node != NULL)
+    {
+        switch (curr_node->type)
+        {
+        case AST_FUN_DECL:
+
+            // check main
+            if (curr_node->as.fun_decl.is_main)
+            {
+                if (!main_encountered)
+                    main_encountered = true;
+                else
+                {
+                    err_code = SEMANTIC_ERROR_INVALID_REDEFINITION;
+                    SEM_ERR("Multiple main functions");
+                    goto err_exit;
+                }
+            }
+
+            // add to symtable
+            symtable_element_t *fun_elem = symtable_lookup_add(&symtable, curr_node->as.fun_decl.name.data);
+            if (fun_elem == NULL)
+            {
+                err_code = INTERNAL_ERROR;
+                goto err_exit;
+            }
+
+            // if not first occurence
+            if (fun_elem->type != STE_UNKNOWN)
+            {
+                err_code = SEMANTIC_ERROR_INVALID_REDEFINITION;
+                SEM_ERR("Multiple declarations of function: '%s'", curr_node->as.fun_decl.name.data);
+                goto err_exit;
+            }
+
+            fun_elem->type = STE_FUNCTION;
+
+            // if explicit return type, set it
+            if (curr_node->as.fun_decl.ret_type != NULL)
+                fun_elem->datatype = curr_node->as.fun_decl.ret_type;
+
+            // not resolved yet
+            fun_elem->fun_res_state = RS_UNRESOLVED;
+
+            // set reference here
+            fun_elem->fun_node = curr_node;
+
+            fun_elem->is_member_function = false;
+
+            // also check that all parameters have an explicit type
+            node_AST_t *par = curr_node->as.fun_decl.first_param;
+            if (curr_node->as.fun_decl.is_main && par != NULL) // main with parameters
+            {
+                err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
+                SEM_ERR("Main function must not accept any parameters");
+                goto err_exit;
+            }
+            while (par != NULL)
+            {
+                assert(par->type == AST_PARAM); // TODO debug
+                if (par->as.param.data_type == NULL)
+                {
+                    err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
+                    SEM_ERR("In function '%s': Unexplicitly typed parameter: '%s'", curr_node->as.fun_decl.name.data,
+                            par->as.param.name.data);
+                    goto err_exit;
+                }
+
+                par = par->next;
+            }
+
+            break;
+
+        case AST_EXTENSION:
+
+            if (!convert_extension(curr_node))
+            {
+                goto err_exit;
+            }
+
+            // unlink self
+            if (prev_node != NULL)
+            {
+                prev_node->next = curr_node->next;
+                free(curr_node);
+                curr_node = prev_node->next;
+                continue;
+            }
+            else // this was the very start
+            {
+                ast_head->as.program.first_decl = curr_node->next;
+                free(curr_node);
+                curr_node = ast_head->as.program.first_decl;
+                continue;
+            }
+
+        case AST_CASE_CLASS:
+
+            // add to symtable
+            symtable_element_t *class_elem = symtable_lookup_add(&symtable, curr_node->as.case_class.name.data);
+            if (class_elem == NULL)
+            {
+                err_code = INTERNAL_ERROR;
+                goto err_exit;
+            }
+
+            // if not first occurence
+            if (class_elem->type != STE_UNKNOWN)
+            {
+                err_code = SEMANTIC_ERROR_INVALID_REDEFINITION;
+                SEM_ERR("Multiple occurences of class identificator: '%s'", curr_node->as.case_class.name.data);
+                goto err_exit;
+            }
+
+            class_elem->type = STE_CASE_CLASS;
+
+            // save a reference to self so that all parameters are accessible
+            class_elem->fun_node = curr_node;
+
+            class_elem->fun_res_state = RS_UNRESOLVED; // not yet resolved
+
+            // create datatype for this (I STILL HATE ALGEBDT)
+            semantic_datatype_t *class_dt = ast_type_create();
+
+            // add the identifier to it, just to be sure
+            char *cl_id = strdup(curr_node->as.case_class.name.data);
+
+            if (cl_id == NULL || !vector_init(&class_dt->class_types.class_ids, sizeof(char *), 1))
+            {
+                err_code = INTERNAL_ERROR;
+                goto err_exit;
+            }
+
+            // adding the identifier
+            class_ids_vector_add(&class_dt->class_types.class_ids, cl_id);
+
+            // add to semantic_datatype
+            class_dt->class_types_count = 1;
+
+            // add datatype to symtable
+            class_elem->datatype = class_dt;
+
+            // also add it to the element itself to avoid memory leaks
+            curr_node->semantic_type = class_dt;
+
+            break;
+
+        case AST_TYPE_ALIAS:
+
+            // add to symtable
+            symtable_element_t *alias_elem = symtable_lookup_add(&symtable, curr_node->as.type_alias.alias_name.data);
+            if (alias_elem == NULL)
+            {
+                err_code = INTERNAL_ERROR;
+                goto err_exit;
+            }
+
+            // if not first occurence
+            if (alias_elem->type != STE_UNKNOWN)
+            {
+                err_code = SEMANTIC_ERROR_INVALID_REDEFINITION;
+                SEM_ERR("Multiple identifier definitions of type alias: '%s'",
+                        curr_node->as.type_alias.alias_name.data);
+                goto err_exit;
+            }
+
+            alias_elem->type = STE_TYPE_ALIAS;
+
+            alias_elem->datatype = curr_node->as.type_alias.target_type;
+
+            // also add reference to here
+            alias_elem->fun_node = curr_node;
+
+            // if no special ids (types, classes...), nothing to be resolved
+            if (alias_elem->datatype->class_types_count == 0)
+                alias_elem->fun_res_state = RS_RESOLVED;
+            else
+                alias_elem->fun_res_state = RS_UNRESOLVED;
+
+            break;
+
+        default:
+            // shouldn't happen
+            break;
+        }
+
+        prev_node = curr_node;
+        curr_node = curr_node->next;
+    }
+
+    // check if any main has been found
+    if (!main_encountered)
+    {
+        err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
+        SEM_ERR("No main function found in the entire program");
+        goto err_exit;
+    }
+
+    // reset the curr node to the start
+    curr_node = ast_head->as.program.first_decl;
+
+    /* END OF FIRST ITERATION */
+
+    /* SECOND ITERATION */
+    // making types readable for code gen
+
+    if (!convert_all_types(ast_head, symtable))
+    {
+        goto err_exit;
+    }
+
+    /* END OF SECOND ITERATION */
+
+    /* THIRD ITERATION */
+    // Resolving just the functions
+
+    while (curr_node != NULL)
+    {
+        if (curr_node->type == AST_FUN_DECL)
+        {
+            // add to symtable
+            symtable_element_t *fun_elem = symtable_lookup_add(&symtable, curr_node->as.fun_decl.name.data);
+            if (fun_elem == NULL)
+            {
+                err_code = INTERNAL_ERROR;
+                goto err_exit;
+            }
+
+            // fun_elem will definitely be found, since it's already been added
+            assert(fun_elem != NULL); // TODO debug
+
+            // if resolved, nothing to add to that
+            if (fun_elem->fun_res_state == RS_RESOLVED)
+            {
+                curr_node = curr_node->next;
+                continue;
+            }
+
+            assert(fun_elem->fun_res_state != RS_RESOLVING); // should not happen // TODO debug
+
+            semantic_datatype_t *tmp_dt = ast_type_create();
+            if (tmp_dt == NULL)
+            {
+                err_code = INTERNAL_ERROR;
+                goto err_exit;
+            }
+            tmp_dt->has_been_semantized = true;
+            if (!resolve_function(fun_elem, &symtable, &scope_stack, tmp_dt))
+            {
+                ast_type_free(tmp_dt);
+                goto err_exit;
+            }
+
+            // if main and return type is not unit, error
+            if (curr_node->as.fun_decl.is_main &&
+                (tmp_dt->class_types_count > 0 || !DT_ARE_SAME_DATATYPES(tmp_dt->base_type, DT_UNIT)))
+            {
+                ast_type_free(tmp_dt);
+                err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
+                SEM_ERR("Main function must return Unit");
+                goto err_exit;
+            }
+
+            ast_type_free(tmp_dt);
+        }
+
+        // if not a function, resolved
+
+        curr_node = curr_node->next;
+    }
+
+    /* END OF THIRD ITERATION */
+
+    symtable_free(symtable);
+    scope_stack_free(&scope_stack);
+    ast_node_free(standard_funcs);
+    return sem_ret_ok;
+
+err_exit:
+    ast_node_free(standard_funcs);
+err_exit_early:
+    scope_stack_free(&scope_stack);
+    symtable_free(symtable);
+    return sem_ret_err;
+}
 
 /**
- * @brief Copies src to dst (dst should be empty)
+ * @brief Loads standard functions, their declarations are equivalent to normal functions' declarations
  *
- * @param dst empty datatype to copy to
- * @param src datatype to copy to dst
+ * @param symtab Symtable
+ * @param fun_nodes [out] Linked list of standard function nodes
  * @return true Success
- * @return false Alloc fail
+ * @return false Allocation failure
+ *
+ * @pre fun_nodes must not be NULL
+ * @post fun_nodes should not be appended to the main AST - they don't behave like normal functions
  */
-bool semantic_datatype_copy(semantic_datatype_t *dst, semantic_datatype_t *src)
+bool input_standard_functions(symtable_t *symtab, node_AST_t **fun_nodes)
 {
-    dst->base_type           = src->base_type;
-    dst->has_been_semantized = src->has_been_semantized;
-    dst->class_types_count   = src->class_types_count;
+    // Valmem standard functions .toString, .toInt and .length will be rerouted to toStr, toInt and strLength
 
-    if (src->class_types_count == 0)
-        return true;
+    const char *standard_functions[] = {"print",        "readLine",        "readInt",     "readDouble", "toStr",
+                                        "toInt",        "strLength",       "subStr",      "ord",        "chr",
+                                        "readIntMaybe", "readDoubleMaybe", "readBoolean", "floor"};
 
-    // copy the class_ids vector and its contents
-    if (!vector_init(&dst->class_types.class_ids, src->class_types.class_ids.member_size,
-                     src->class_types.class_ids.count))
-        goto dt_cpy_fail;
-    for (size_t i = 0; i < src->class_types.class_ids.count; i++)
+    datatype_t ret_types[] = {
+        DT_UNIT,             // print
+        DT_STRING,           // readLine
+        DT_INT,              // readInt
+        DT_DOUBLE,           // readDouble
+        DT_STRING,           // toStr
+        DT_INT,              // toInt
+        DT_INT,              // strLength
+        DT_STRING,           // subStr
+        DT_INT,              // ord
+        DT_STRING,           // chr
+        DT_INT | DT_UNIT,    // readIntMaybe
+        DT_DOUBLE | DT_UNIT, // readDoubleMaybe
+        DT_BOOL,             // readBoolean
+        DT_DOUBLE,           // floor
+    };
+
+    datatype_t parameters[][4] = {
+        {DT_INT | DT_DOUBLE | DT_BOOL | DT_STRING | DT_UNIT, DT_EMPTY}, // print
+        {DT_EMPTY},                                                     // readLine
+        {DT_EMPTY},                                                     // readInt
+        {DT_EMPTY},                                                     // readDouble
+        {DT_INT | DT_DOUBLE | DT_BOOL | DT_STRING | DT_UNIT, DT_EMPTY}, // toStr
+        {DT_DOUBLE, DT_EMPTY},                                          // toInt
+        {DT_STRING, DT_EMPTY},                                          // strLength
+        {DT_STRING, DT_INT, DT_INT, DT_EMPTY},                          // subStr
+        {DT_STRING, DT_INT, DT_EMPTY},                                  // ord
+        {DT_INT, DT_EMPTY},                                             // chr
+        {DT_EMPTY},                                                     // readIntMaybe
+        {DT_EMPTY},                                                     // readDoubleMaybe
+        {DT_EMPTY},                                                     // readBoolean
+        {DT_DOUBLE, DT_EMPTY},                                          // floor
+    };
+
+    node_AST_t *start = NULL;
+
+    for (size_t i = 0; i < sizeof(standard_functions) / sizeof(*standard_functions); i++)
     {
-        // duplicate string and add
-        char *dup = strdup(class_ids_vector_get_data(&src->class_types.class_ids, i));
-        if (dup == NULL)
-            goto fail_class_ids;
-        vector_add(&dst->class_types.class_ids, &dup);
+        // function node
+        node_AST_t *fun_node = ast_node_create(AST_FUN_DECL);
+        if (fun_node == NULL)
+            goto stand_err;
+
+        // return datatype
+        semantic_datatype_t *ret_val = ast_type_create();
+        if (ret_val == NULL)
+        {
+            ast_node_free(fun_node);
+            goto stand_err;
+        }
+        ret_val->has_been_semantized = true;
+        ret_val->base_type           = ret_types[i];
+
+        if (i == 13) // floor has no parentheses
+            fun_node->as.fun_decl.has_param_parens = false;
+
+        // set datatype
+        fun_node->as.fun_decl.ret_type = ret_val;
+
+        // link
+        fun_node->next = start;
+        start          = fun_node;
+
+        // resolve parameters
+        // the way I do this is I create the parameters and link them after the prev one
+        node_AST_t *prev_param = NULL;
+        for (size_t j = 0; j < sizeof(parameters[i]) / sizeof(parameters[i][0]); j++)
+        {
+            if (parameters[i][j] == DT_EMPTY)
+                break;
+
+            node_AST_t *param_node = ast_node_create(AST_PARAM);
+            if (param_node == NULL)
+                goto stand_err;
+            semantic_datatype_t *param_type = ast_type_create();
+            if (param_type == NULL)
+            {
+                ast_node_free(param_node);
+                goto stand_err;
+            }
+            param_type->has_been_semantized = true;
+            param_type->base_type           = parameters[i][j];
+            param_node->as.param.data_type  = param_type;
+
+            // link after prev
+            if (prev_param != NULL)
+                prev_param->next = param_node;
+            else
+                fun_node->as.fun_decl.first_param = param_node;
+
+            prev_param = param_node;
+        }
+
+        // params added, now add to symtable
+        symtable_element_t *fel = symtable_lookup_add(symtab, standard_functions[i]);
+        if (fel == NULL)
+            goto stand_err;
+
+        fel->datatype      = ret_val;
+        fel->type          = STE_FUNCTION;
+        fel->fun_res_state = RS_RESOLVED;
+        fel->fun_node      = fun_node;
+
+        continue;
+
+    stand_err:
+        err_code = INTERNAL_ERROR;
+        ast_node_free(start);
     }
 
-    // if has not been semantized, nothing more to copy
-    if (!src->has_been_semantized)
-        return true;
+    *fun_nodes = start;
+    return true;
+}
 
-    // copy the datatypes vectors also
-    dst->class_types.class_types = malloc(sizeof(semantic_class_type_t) * src->class_types_count);
-    if (dst->class_types.class_types == NULL)
+/**
+ * @brief Converts extension's functions to equivalent normal functions
+ *
+ * @param ext_node AST_EXTENSION node
+ * @return true Success
+ * @return false Fail (sets err_code)
+ */
+bool convert_extension(node_AST_t *ext_node)
+{
+    assert(ext_node->type == AST_EXTENSION); // TODO debug
+
+    // basically, convert all functions like this:
+    // extension (value: Int) def plus(other: Int) -> plus(value: Int, other: Int)
+
+    if (ext_node->as.extension.recv_type == NULL)
     {
-        goto fail_class_ids;
+        err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
+        SEM_ERR("Extension '%s': Datatype for extension not defined", ext_node->as.extension.recv_name.data);
+        return false;
     }
-    size_t i = 0;
-    for (; i < src->class_types_count; i++)
+
+    node_AST_t *fun = ext_node->as.extension.first_method;
+    while (fun != NULL)
     {
-        // init the new vector with the reference vector's size
-        datatype_vector_t *dst_dt_vec = &dst->class_types.class_types[i].base_types; // pointer to current dst vect
-        datatype_vector_t *src_dt_vec = &src->class_types.class_types[i].base_types; // pointer to current src vect
+        assert(fun->type == AST_FUN_DECL); // TODO debug
 
-        if (!vector_init(dst_dt_vec, sizeof(datatype_t), src_dt_vec->count))
-            goto fail_class_types;
+        // add '*e' to function name (so that it is distictive from normal functions)
+        if (!add_e_to_id(&fun->as.fun_decl.name))
+            goto internal_err;
 
-        // copy data and count
-        memcpy(dst_dt_vec->data, src_dt_vec->data, sizeof(datatype_t) * src_dt_vec->count);
-        dst_dt_vec->count = src_dt_vec->count;
+        node_AST_t *param = ast_node_create(AST_PARAM);
+        if (param == NULL)
+            goto internal_err;
+
+        // copy datatype
+        param->as.param.data_type = semantic_datatype_duplicate(ext_node->as.extension.recv_type);
+        if (param->as.param.data_type == NULL)
+            goto param_err;
+
+        // copy identifier
+        param->as.param.name.data     = dynamic_buffer_export(&ext_node->as.extension.recv_name);
+        param->as.param.name.size     = ext_node->as.extension.recv_name.size;
+        param->as.param.name.capacity = ext_node->as.extension.recv_name.size + 1;
+        if (param->as.param.name.data == NULL)
+            goto param_err;
+
+        // link into parameter linklist
+        param->next                  = fun->as.fun_decl.first_param;
+        fun->as.fun_decl.first_param = param;
+
+        // link the function among other functions
+        node_AST_t *tmp = fun->next;
+        fun->next       = ext_node->next;
+        ext_node->next  = fun;
+
+        fun = tmp;
+
+        continue;
+
+    param_err:
+        ast_node_free(param);
+    internal_err:
+        err_code = INTERNAL_ERROR;
+        return false;
+    }
+
+    // free self
+    ast_type_free(ext_node->as.extension.recv_type);
+    dynamic_buffer_free(&ext_node->as.extension.recv_name);
+
+    return true;
+}
+
+/**
+ * @brief Converts all datatypes in AST to be readable for code gen, inlines all type aliases
+ *
+ * @param ast_head AST_PROGRAM node
+ * @param symtab symtable
+ * @return true Success
+ * @return false Fail (sets err_code)
+ */
+bool convert_all_types(node_AST_t *ast_head, symtable_t symtab)
+{
+    node_AST_t *curr_node = ast_head->as.program.first_decl;
+
+    while (curr_node != NULL)
+    {
+        // convert entire function bodies and all parameters
+        if (curr_node->type == AST_FUN_DECL)
+        {
+            if (curr_node->as.fun_decl.ret_type != NULL)
+            {
+                if (!semantic_datatype_input_classes(curr_node->as.fun_decl.ret_type, symtab))
+                    return false;
+            }
+
+            // convert parameters and body
+            node_AST_t *param = curr_node->as.fun_decl.first_param;
+            while (param != NULL)
+            {
+                if (!semantic_datatype_input_classes(param->as.param.data_type, symtab))
+                    return false;
+                param->semantic_type = semantic_datatype_duplicate(param->as.param.data_type);
+                if (param->semantic_type == NULL)
+                {
+                    err_code = INTERNAL_ERROR;
+                    return false;
+                }
+
+                param = param->next;
+            }
+
+            if (!convert_type_rec(curr_node->as.fun_decl.body, symtab))
+                return false;
+        }
+
+        // convert case classes differently
+        else if (curr_node->type == AST_CASE_CLASS)
+        {
+            if (!resolve_case_class(curr_node, symtab))
+                return false;
+        }
+
+        // convert type aliases differently
+        else if (curr_node->type == AST_TYPE_ALIAS)
+        {
+            if (!resolve_type_alias(curr_node, symtab))
+                return false;
+        }
+
+        // else - should not happen
+
+        curr_node = curr_node->next;
     }
 
     return true;
-
-fail_class_types:
-    for (size_t j = 0; j < i; j++)
-    {
-        vector_free(&dst->class_types.class_types[j].base_types);
-    }
-    free(dst->class_types.class_types);
-fail_class_ids:
-    for (size_t j = 0; j < dst->class_types.class_ids.count; j++)
-    {
-        // free duped strings
-        free(class_ids_vector_get_data(&dst->class_types.class_ids, j));
-    }
-    vector_free(&dst->class_types.class_ids);
-dt_cpy_fail:
-    return NULL;
 }
 
 /**
- * @brief Allocates new datatype identical to type
+ * @brief Recursively converts all datatypes of a subtree for code gen
  *
- * @param type semantic_datatype_t to be duplicated
- * @return semantic_datatype_t* type duplicate
+ * @param node ast node of the subtree
+ * @param symtab symtable
+ * @return true Success
+ * @return false Fail (sets err_code)
  */
-semantic_datatype_t *semantic_datatype_duplicate(semantic_datatype_t *type)
+bool convert_type_rec(node_AST_t *node, symtable_t symtab)
 {
-    // alloc new dt
-    semantic_datatype_t *new_dt = malloc(sizeof(semantic_datatype_t));
-    if (new_dt == NULL)
-        return NULL;
+    if (node == NULL)
+        return true;
 
-    // copy
-    if (!semantic_datatype_copy(new_dt, type))
+    switch (node->type)
     {
-        free(new_dt);
-        return NULL;
-    }
-
-    return new_dt;
-}
-
-/**
- * @brief Determines if type_1 and type_2 are the same semantic datatypes
- *
- * @param type_1 semantic datatype 1
- * @param type_2 semantic datatype 2
- * @return true if they are the same
- * @return false if they are not the same
- */
-bool are_same_types(semantic_datatype_t *type_1, semantic_datatype_t *type_2)
-{
-    if (!DT_ARE_SAME_DATATYPES(type_1->base_type, type_2->base_type))
-        return false;
-
-    if (type_1->class_types_count != type_2->class_types_count)
-        return false;
-
-    // gotta do this O(N^2) search, because of random order (I HATE ALGEBDT)
-    for (unsigned i = 0; i < type_1->class_types_count; i++)
-    {
-        char *class_id_1 = class_ids_vector_get_data(&type_1->class_types.class_ids, i);
-        bool found       = false;
-
-        for (unsigned j = 0; j < type_2->class_types_count; j++)
+    case AST_PARAM:
+        if (node->as.param.data_type != NULL)
         {
-            char *class_id_2 = class_ids_vector_get_data(&type_2->class_types.class_ids, j);
-
-            if (strcmp(class_id_1, class_id_2) == 0)
-            {
-                found = true;
-                break;
-            }
+            if (!semantic_datatype_input_classes(node->as.param.data_type, symtab))
+                return false;
         }
+        break;
+    case AST_BLOCK:
+        if (!convert_type_rec(node->as.block.first_stmt, symtab))
+            return false;
+        break;
+    case AST_VAR_DECL:
+        if (node->as.var_decl.declared_type != NULL)
+        {
+            if (!semantic_datatype_input_classes(node->as.var_decl.declared_type, symtab))
+                return false;
+        }
+        assert(node->as.var_decl.init_expr != NULL); // TODO debug
+        if (!convert_type_rec(node->as.var_decl.init_expr, symtab))
+            return false;
+        break;
+    case AST_ASSIGN:
+        if (!convert_type_rec(node->as.assign.expr, symtab))
+            return false;
+        break;
+    case AST_IF:
+        if (!convert_type_rec(node->as.if_stmt.cond, symtab) || !convert_type_rec(node->as.if_stmt.then_body, symtab) ||
+            !convert_type_rec(node->as.if_stmt.else_body, symtab))
+            return false;
+        break;
+    case AST_WHILE:
+        if (!convert_type_rec(node->as.while_stmt.cond, symtab) || !convert_type_rec(node->as.while_stmt.body, symtab))
+            return false;
+        break;
+    case AST_FOR:
+        if (!convert_type_rec(node->as.for_stmt.start_expr, symtab) ||
+            !convert_type_rec(node->as.for_stmt.end_expr, symtab) ||
+            !convert_type_rec(node->as.for_stmt.step_expr, symtab) ||
+            !convert_type_rec(node->as.for_stmt.first_guard, symtab) ||
+            !convert_type_rec(node->as.for_stmt.body, symtab))
+        {
+            return false;
+        }
+        break;
+    case AST_MATCH:
+        if (!convert_type_rec(node->as.match_stmt.tested_expr, symtab) ||
+            !convert_type_rec(node->as.match_stmt.first_case, symtab))
+        {
+            return false;
+        }
+        break;
+    case AST_CASE_BRANCH:
+        if (node->as.case_branch.pat_kind == CASE_PAT_TYPED_VAR && node->as.case_branch.pat_type != NULL)
+        {
+            if (!semantic_datatype_input_classes(node->as.case_branch.pat_type, symtab))
+                return false;
+        }
+        if (!convert_type_rec(node->as.case_branch.pat_node, symtab) ||
+            !convert_type_rec(node->as.case_branch.first_destruct_id, symtab) ||
+            !convert_type_rec(node->as.case_branch.first_guard, symtab) ||
+            !convert_type_rec(node->as.case_branch.body_expr, symtab))
+        {
+            return false;
+        }
+        break;
+    case AST_BIN_OP:
+        if (!convert_type_rec(node->as.bin_op.left, symtab) || !convert_type_rec(node->as.bin_op.right, symtab))
+            return false;
+        break;
+    case AST_UNARY_OP:
+        if (!convert_type_rec(node->as.unary_op.operand, symtab))
+            return false;
+        break;
+    case AST_FUNC_CALL:
+        if (!convert_type_rec(node->as.func_call.first_arg, symtab))
+            return false;
+        break;
+    case AST_MEMBER_ACCESS:
+        if (!convert_type_rec(node->as.member_access.first_arg, symtab) ||
+            !convert_type_rec(node->as.member_access.target, symtab))
+        {
+            return false;
+        }
+        break;
+    case AST_IPS_STRING:
+        if (!convert_type_rec(node->as.ips_string.first_part, symtab))
+            return false;
+        break;
+    case AST_RETURN:
+        if (!convert_type_rec(node->as._return.expression, symtab))
+            return false;
+    default:
+        // anything else just breaks (shouldn't happen)
+        break;
+    }
 
-        if (!found)
+    // check for nexts
+    if (node->next != NULL)
+    {
+        if (!convert_type_rec(node->next, symtab))
             return false;
     }
 
@@ -277,491 +764,678 @@ bool are_same_types(semantic_datatype_t *type_1, semantic_datatype_t *type_2)
 }
 
 /**
- * @brief Determines if subset is a subset of set's semantical types
+ * @brief Resolves case class's datatype
  *
- * @param set Semantic datatype suspected to contain set
- * @param subset Semantic datatype suspected to be in set
- * @return true if subset is set's subset
- * @return false if subset is not set's subset
+ * @param class_node AST_CASE_CLASS node
+ * @param symtable symtable
+ * @return true Success
+ * @return false Fail (sets err_code)
  */
-bool datatype_is_subset(semantic_datatype_t *set, semantic_datatype_t *subset)
+bool resolve_case_class(node_AST_t *class_node, symtable_t symtable)
 {
-    // masking with set should return subset (set:1110 & subset:0100 = 0100)
-    if (((set->base_type) & (subset->base_type)) != subset->base_type)
-        return false;
+    // find in symtable
+    symtable_element_t *class_el = symtable_find(symtable, class_node->as.case_class.name.data);
+    assert(class_el != NULL && class_el->type == STE_CASE_CLASS); // TODO debug
 
-    // check all classes
-    if (subset->class_types_count > set->class_types_count)
-        return false;
+    if (class_el->fun_res_state == RS_RESOLVED)
+        return true; // already done
 
-    // set must contain all classes of subset
-    for (unsigned i = 0; i < subset->class_types_count; i++)
+    if (class_el->fun_res_state == RS_RESOLVING)
     {
-        char *class_id_1 = class_ids_vector_get_data(&subset->class_types.class_ids, i);
-        bool found       = false;
+        err_code = SEMANTIC_ERROR_OTHER;
+        SEM_ERR("Cyclic dependency between class and type");
+        return false;
+    }
 
-        for (unsigned j = 0; j < set->class_types_count; j++)
+    class_el->fun_res_state = RS_RESOLVING;
+
+    // now, try to semantize
+
+    // alloc space and vector inside the class datatype
+    semantic_datatype_t *class_dt     = class_el->datatype;
+    class_dt->class_types.class_types = malloc(sizeof(semantic_class_type_t));
+    if (class_dt->class_types.class_types == NULL ||
+        !vector_init(&class_dt->class_types.class_types[0].base_types, sizeof(datatype_t), 4))
+    {
+        err_code = INTERNAL_ERROR;
+        return false;
+    }
+    node_AST_t *arg              = class_node->as.case_class.first_field;
+    datatype_vector_t *cl_dt_vec = &class_dt->class_types.class_types[0].base_types;
+    while (arg != NULL)
+    {
+        semantic_datatype_t *arg_dt = arg->as.param.data_type;
+
+        // the base type to add to cl_dt_vec
+        datatype_t base_type = arg_dt->base_type;
+
+        if (arg_dt->class_types_count > 0)
         {
-            char *class_id_2 = class_ids_vector_get_data(&set->class_types.class_ids, j);
-            if (strcmp(class_id_1, class_id_2) == 0)
+            // check if all of those are at most the type things
+
+            for (size_t i = 0; i < arg_dt->class_types_count; i++)
             {
-                found = true;
-                break;
+                symtable_element_t *arg_el = symtable_find(symtable, arg->as.param.name.data);
+                if (arg_el == NULL)
+                {
+                    err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
+                    SEM_ERR("In definition of class '%s': Undefined identifier '%s'",
+                            class_node->as.case_class.name.data, arg->as.param.name.data);
+                    return false;
+                }
+                if (arg_el->type == STE_CASE_CLASS)
+                {
+                gimme_a_break:
+                    err_code = SEMANTIC_ERROR_OTHER;
+                    SEM_ERR("Nested classes are not supported (give me a break...)");
+                    return false;
+                }
+                else if (arg_el->type != STE_TYPE_ALIAS)
+                {
+                    err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
+                    SEM_ERR("In definition of class '%s': '%s' is not a datatype identifier",
+                            class_node->as.case_class.name.data, arg->as.param.name.data);
+                    return false;
+                }
+
+                // now, FINALLY, it is definitely a type alias
+
+                // if unresolved, resolve
+                if (arg_el->fun_res_state != RS_RESOLVED)
+                {
+                    if (!resolve_type_alias(arg_el->fun_node, symtable))
+                        return false;
+                }
+
+                if (arg_el->datatype->class_types_count > 0)
+                    goto gimme_a_break;
+
+                // add the type's arguments to the class
+                arg_dt->base_type |= arg_el->datatype->base_type;
             }
         }
 
-        if (!found)
+        // add to the vector
+        if (!datatype_vector_add(cl_dt_vec, base_type))
+        {
+            err_code = INTERNAL_ERROR;
             return false;
+        }
+
+        arg = arg->next;
     }
 
+    // mark as resolved
+    class_el                                = symtable_find(symtable, class_node->as.case_class.name.data);
+    class_el->fun_res_state                 = RS_RESOLVED;
+    class_el->datatype->has_been_semantized = true;
+
+    // now, everything should be done
     return true;
 }
 
 /**
- * @brief Combines src and dst, result is in dst
+ * @brief Resolves type alias' datatype
  *
- * @param dst Datatype into which to combine
- * @param src Datatype which to combine with dst
- * @return true All went well
- * @return false Allocation failuer
+ * @param alias_node AST_TYPE_ALIAS node
+ * @param symtable symtable
+ * @return true Success
+ * @return false Fail (sets err_code)
  */
-bool datatypes_combine(semantic_datatype_t *dst, semantic_datatype_t *src)
+bool resolve_type_alias(node_AST_t *alias_node, symtable_t symtable)
 {
-    // macro bitwise OR magic
-    dst->base_type |= src->base_type;
+    // find in symtable
+    symtable_element_t *alias_el = symtable_find(symtable, alias_node->as.type_alias.alias_name.data);
+    assert(alias_el != NULL && alias_el->type == STE_TYPE_ALIAS); // TODO debug
 
-    // no classes to copy
-    if (src->class_types_count == 0)
-        return true;
+    if (alias_el->fun_res_state == RS_RESOLVED)
+        return true; // already done
 
-    // if no classes, alloc the class_ids vector
-    if (dst->class_types_count == 0)
+    if (alias_el->fun_res_state == RS_RESOLVING)
     {
-        if (!vector_init(&dst->class_types.class_ids, src->class_types.class_ids.member_size, src->class_types_count))
+        err_code = SEMANTIC_ERROR_OTHER;
+        SEM_ERR("Cyclic dependency between class and type or two types");
+        return false;
+    }
+
+    if (!semantic_datatype_input_classes(alias_el->datatype, symtable))
+        return false;
+
+    alias_el->fun_res_state = RS_RESOLVED;
+    return true;
+}
+
+/**
+ * @brief Resolves a function and saves its return value to ret_val
+ *
+ * @param ste_function function's symtable entry
+ * @param symtable symtable pointer
+ * @param stack scope stack
+ * @param ret_val [out] return value of function
+ * @return true Success
+ * @return false Fail (sets err_code)
+ *
+ * @pre ret_val must not be NULL and must be allocated
+ */
+bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, scope_stack_t *stack,
+                      semantic_datatype_t *ret_val)
+{
+    assert(ste_function->fun_res_state != RS_RESOLVED); // TODO debug
+
+    if (ste_function->fun_res_state == RS_RESOLVING)
+    {
+        err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
+        SEM_ERR("Cyclic dependency (recursive calls) of unexplicitly typed functions");
+        return false;
+    }
+
+    // since the symtable could be reallocated, it's better to hold onto the key rathen than the element
+    symtable_key_t ste_func_backup = ste_function->key;
+
+    // set status to resolving (this avoids cyclic dependency)
+    ste_function->fun_res_state = RS_RESOLVING;
+
+    scope_number++;
+    scope_stack_push(stack, scope_number);
+
+    node_AST_t *fun_node = ste_function->fun_node;
+
+    // backup the previously resolving func pointer
+    node_AST_t *resolving_func_backup = resolving_func;
+    resolving_func                    = fun_node;
+
+    // resolve parameters - add them to symtable as local vals
+    node_AST_t *param = fun_node->as.fun_decl.first_param;
+    while (param != false)
+    {
+        if (!add_scope_id(&param->as.param.name, stack))
+        {
+            err_code = INTERNAL_ERROR;
+            return false;
+        }
+        symtable_element_t *elem = symtable_lookup_add(symtable, param->as.param.name.data);
+        if (elem == NULL)
+        {
+            err_code = INTERNAL_ERROR;
+            return false;
+        }
+
+        if (elem->type != STE_UNKNOWN) // if already added
+        {
+            err_code = SEMANTIC_ERROR_INVALID_REDEFINITION;
+            SEM_ERR("Multiple function parameters of the same name: '%s'", param->as.param.name.data);
+            return false;
+        }
+        elem->datatype = param->as.param.data_type;
+        elem->type     = STE_VAL; // parameters are read-only
+
+        param = param->next;
+    }
+
+    // resolve function body
+    node_AST_t *body_command = fun_node->as.fun_decl.body;
+
+    if (!resolve_block(body_command, symtable, stack, ret_val))
+        return false;
+
+    // all possible reallocs of symtable are now done, retreive
+    ste_function = symtable_find(*symtable, ste_func_backup);
+
+    // now, the body eval datatype is in ret_val
+
+    // if expected return datatype exists, compare
+    if (ste_function->datatype != NULL)
+    {
+        if (ste_function->datatype->class_types_count == 0 && ste_function->datatype->base_type == DT_UNIT)
+        {
+            // don't care, discard result
+            // rewrite the ret_val
+            semantic_datatype_clear(ret_val);
+            ret_val->base_type = DT_UNIT;
+            goto func_res_pass;
+        }
+
+        bool needs_cast = false;
+        if (!datatypes_are_compatible(ste_function->datatype, ret_val, &needs_cast))
+        {
+            err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
+            SEM_ERR("Function's declared return datatype does not match the actual return datatype");
+            return false;
+        }
+
+        // if cast on the last statement is needed, do it
+        if (needs_cast)
+        {
+            if (!body_insert_cast(fun_node->as.fun_decl.body))
+                return false;
+        }
+
+        // the return value is still the whole declared thing
+        if (!datatypes_combine(ret_val, ste_function->datatype))
         {
             err_code = INTERNAL_ERROR;
             return false;
         }
     }
-
-    for (unsigned i = 0; i < src->class_types_count; i++)
+    else // inferred return datatype
     {
-        char *class_id_1 = class_ids_vector_get_data(&src->class_types.class_ids, i);
-        bool found       = false;
-
-        for (unsigned j = 0; j < dst->class_types_count; j++)
+        // copy return value and store it
+        fun_node->as.fun_decl.ret_type = semantic_datatype_duplicate(ret_val);
+        if (fun_node->as.fun_decl.ret_type == NULL)
         {
-            char *class_id_2 = class_ids_vector_get_data(&dst->class_types.class_ids, j);
-            if (strcmp(class_id_1, class_id_2) == 0)
-            {
-                found = true;
-                break;
-            }
+            err_code = INTERNAL_ERROR;
+            return false;
         }
 
-        // add only if not already contained
-        if (!found)
-        {
-            char *dup = strdup(class_id_1);
-            semantic_class_type_t *sct =
-                realloc(dst->class_types.class_types, (dst->class_types_count + 1) * sizeof(semantic_class_type_t));
-
-            if (dup == NULL)
-                return false;
-            if (sct == NULL)
-            {
-                free(dup);
-                return false;
-            }
-            dst->class_types.class_types = sct;
-            if (!class_ids_vector_add(&dst->class_types.class_ids, dup))
-            {
-                free(dup);
-                return false;
-            }
-            if (!vector_init(&dst->class_types.class_types[dst->class_types_count].base_types, sizeof(datatype_t),
-                             src->class_types.class_types[i].base_types.count))
-            {
-                return false;
-            }
-
-            // copy the vector
-            memcpy(dst->class_types.class_types[dst->class_types_count].base_types.data,
-                   src->class_types.class_types[i].base_types.data,
-                   src->class_types.class_types[i].base_types.count * sizeof(datatype_t));
-
-            dst->class_types.class_types[dst->class_types_count].base_types.count =
-                src->class_types.class_types[i].base_types.count;
-
-            dst->class_types_count++;
-        }
+        // reference in symtable
+        ste_function->datatype = fun_node->as.fun_decl.ret_type;
     }
+
+func_res_pass:
+    // FINALLY, function resolved
+    ste_function->fun_res_state = RS_RESOLVED;
+
+    // restore function that was previously being resolved
+    resolving_func = resolving_func_backup;
+
+    scope_stack_pop(stack);
 
     return true;
 }
 
 /**
- * @brief Checks if src is a subset of target or if casting int2float solves the issue
+ * @brief Resolves a block and saves its value into ret_dt
  *
- * @param target the transaction accepter
- * @param src the one that must be compatible with target
- * @param needs_cast reference bool into which information about casting is saved
- * @return true src is a subset of target with or without cast
- * @return false src is uncompatible with target
- */
-bool datatypes_are_compatible(semantic_datatype_t *target, semantic_datatype_t *src, bool *needs_cast)
-{
-    if (needs_cast != NULL)
-        *needs_cast = false;
-
-    // check subset
-    bool res = datatype_is_subset(target, src);
-
-    if (res)
-        return true;
-
-    // if not subset, src must be Int and target must include Double
-    if (src->class_types_count == 0 && DT_ARE_SAME_DATATYPES(src->base_type, DT_INT) &&
-        DT_CONTAINS_DATATYPE(target->base_type, DT_DOUBLE))
-    {
-        if (needs_cast != NULL)
-            *needs_cast = true;
-
-        return true;
-    }
-
-    return false;
-}
-
-/**
- * @brief Clears the datatype, frees allocated memory and sets base_type to DT_EMPTY (0)
+ * @param block_p AST_BLOCK node
+ * @param symtable symtable pointer
+ * @param stack scope stack
+ * @param ret_dt [out] eval of the body's datatype
+ * @return true Success
+ * @return false Fail (sets err_code)
  *
- * @param datatype semantic_datatype_t to be cleared
+ * @pre block_p must be AST_BLOCK, ret_dt mustn't be NULL and must be allocated
+ * @pre This function does NOT push or pop scope number - it should be done before calling her
  */
-static inline void semantic_datatype_clear(semantic_datatype_t *datatype)
+bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *stack, semantic_datatype_t *ret_dt)
 {
-    datatype->base_type = DT_EMPTY;
-    if (datatype->class_types_count > 0)
-    {
-        // free the class ids
-        for (size_t i = 0; i < datatype->class_types.class_ids.count; i++)
-        {
-            free(class_ids_vector_get_data(&datatype->class_types.class_ids, i));
-        }
-        vector_free(&datatype->class_types.class_ids);
+    assert(block_p->type == AST_BLOCK); // TODO debug
+    node_AST_t *curr_node = block_p->as.block.first_stmt;
+    assert(curr_node != NULL); // TODO remove - debug
+    assert(ret_dt != NULL);    // TODO remove - debug
 
-        // free the datatypes
-        if (datatype->class_types.class_types != NULL)
+    while (curr_node != NULL)
+    {
+        // always reset return type - return value is the result of the last command on that block
+        semantic_datatype_clear(ret_dt);
+
+        switch (curr_node->type)
         {
-            for (size_t i = 0; i < datatype->class_types_count; i++)
+        // var/val declaration and assignment
+        case AST_VAR_DECL:
+
+            // resolve the expression first, then resolve the LHS
+
+            // eval expression
+            if (!resolve_expression(curr_node->as.var_decl.init_expr, symtable, stack, ret_dt))
+                return false;
+
+            // add to symtable
+            if (!add_scope_id(&curr_node->as.var_decl.name, stack))
             {
-                vector_free(&datatype->class_types.class_types[i].base_types);
+                err_code = INTERNAL_ERROR;
+                return false;
             }
-            free(datatype->class_types.class_types);
-        }
-        datatype->class_types_count       = 0;
-        datatype->class_types.class_types = NULL;
-    }
-}
+            symtable_element_t *var_elem = symtable_lookup_add(symtable, curr_node->as.var_decl.name.data);
 
-/**
- * @brief Inputs classes' own datatypes into the datatype
- *
- * @param datatype datatype upon which this action takes place
- * @param symtable symtable with which to work
- * @return true if input work, otherwise false
- */
-bool semantic_datatype_input_classes(semantic_datatype_t *datatype, symtable_t symtable)
-{
-    // shouldnt happen
-    assert(!datatype->has_been_semantized); // TODO debug
-
-    // if no classes present, no need to do anything
-    if (datatype->class_types_count == 0)
-    {
-        datatype->has_been_semantized = true;
-        return true;
-    }
-
-    if (!ast_type_alloc_class_types(datatype))
-    {
-        err_code = INTERNAL_ERROR;
-        return false;
-    }
-
-    // ATP, class types alloc'd, so this needs to be true for ast_type_free to work on failure
-    datatype->has_been_semantized = true;
-
-    // measure how many of those were actually classes
-    size_t measured_count = 0;
-    size_t orig_count     = datatype->class_types_count;
-
-    for (size_t i = 0; i < datatype->class_types_count; i++) // foreach class_id
-    {
-        // gets class id (string of name)
-        char *class_id = class_ids_vector_get_data(&datatype->class_types.class_ids, i);
-
-        // find in symtable
-        symtable_element_t *class_st = symtable_find(symtable, class_id);
-        if (class_st == NULL || (class_st->type != STE_CASE_CLASS && class_st->type != STE_TYPE_ALIAS))
-        {
-            err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
-            SEM_ERR("Undefined class or type usage: '%s'", class_id);
-            return false;
-        }
-
-        if (class_st->type == STE_CASE_CLASS)
-        {
-            if (class_st->fun_res_state != RS_RESOLVED)
+            // if previously declared...
+            if (var_elem->type != STE_UNKNOWN)
             {
-                if (!resolve_case_class(class_st->fun_node, symtable))
+                err_code = SEMANTIC_ERROR_INVALID_REDEFINITION;
+                SEM_ERR("Invalid redefinition of variable '%s'", curr_node->as.var_decl.name.data);
+                return false;
+            }
+
+            // determine type (val/var)
+            if (curr_node->as.var_decl.kind == VAR_KIND_VAL)
+                var_elem->type = STE_VAL;
+            else
+                var_elem->type = STE_VAR;
+
+            // now, if datatype declared, check if it matches (only needs to be a subset)
+            // if datatype not declared, assign it
+
+            // declared
+            if (curr_node->as.var_decl.declared_type != NULL)
+            {
+                // evaluated datatype must be a subset of declared datatype
+                bool cast_needed = false;
+                if (!datatypes_are_compatible(curr_node->as.var_decl.declared_type, ret_dt, &cast_needed))
+                {
+                    err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
+                    SEM_ERR("Variable type does not match declared type: '%s'", curr_node->as.var_decl.name.data);
                     return false;
+                }
+
+                if (cast_needed)
+                {
+                    node_AST_t *new_node = ast_node_create(AST_CAST_INT2FLOAT);
+                    if (new_node == NULL)
+                    {
+                        err_code = INTERNAL_ERROR;
+                        return false;
+                    }
+                    new_node->as.cast.operand        = curr_node->as.var_decl.init_expr;
+                    curr_node->as.var_decl.init_expr = new_node;
+                }
+
+                // still, the type MUST be the declared type
+                var_elem->datatype = curr_node->as.var_decl.declared_type;
+            }
+            // undeclared
+            else // set to the determined datatype
+            {
+                semantic_datatype_t *new_dt = semantic_datatype_duplicate(ret_dt);
+                if (new_dt == NULL)
+                {
+                    err_code = INTERNAL_ERROR;
+                    return false;
+                }
+
+                curr_node->as.var_decl.declared_type = new_dt;
+                var_elem->datatype                   = new_dt;
+            }
+            // set datatype for generator
+            curr_node->semantic_type = semantic_datatype_duplicate(var_elem->datatype);
+
+            // result is unit
+            semantic_datatype_clear(ret_dt);
+            ret_dt->base_type = DT_UNIT;
+
+            break;
+
+        // assignment
+        case AST_ASSIGN:
+
+            // find in symtable, taking into account all previous scopes
+            symtable_element_t *var = find_id_in_symtable(&curr_node->as.assign.target_name, *symtable, stack);
+            if (var == NULL)
+            {
+                err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
+                SEM_ERR("Assignment to undefined variable: '%s'", curr_node->as.assign.target_name.data);
+                return false;
             }
 
-            // a case class in symtable should have a type that only contains its own datatype vector
-            semantic_datatype_t *class_dt = class_st->datatype;
-            assert(class_dt->class_types_count == 1); // TODO debug
-            datatype_vector_t *dt_vec = &class_dt->class_types.class_types[0].base_types;
+            // backup - since symtable can realloc in resolve_expression, it is safe to find it again later
+            symtable_key_t var_bckp = var->key;
 
-            // this essentially copies the vector
-            if (!ast_type_add_class_type(datatype, dt_vec, i))
+            if (var->type != STE_VAR)
+            {
+                if (var->type == STE_VAL)
+                {
+                    err_code = SEMANTIC_ERROR_INVALID_WRITE;
+                    SEM_ERR("Attempt to write to val variable: '%s'", curr_node->as.assign.target_name.data);
+                }
+                else
+                {
+                    err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
+                    SEM_ERR("Assignment LHS is not a variable: '%s'", curr_node->as.assign.target_name.data);
+                }
+                return false;
+            }
+
+            // eval the expression
+            if (!resolve_expression(curr_node->as.assign.expr, symtable, stack, ret_dt))
+                return false;
+
+            // since symtable realloc is possible, it's safer to just get it again
+            var = symtable_find(*symtable, var_bckp);
+
+            // check if types match
+            bool cast_need = false;
+            if (!datatypes_are_compatible(var->datatype, ret_dt, &cast_need))
+            {
+                err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
+                SEM_ERR("LHS and RHS datatypes don't match for given variable: '%s'",
+                        curr_node->as.assign.target_name.data);
+                return false;
+            }
+
+            if (cast_need)
+            {
+                node_AST_t *new_node = ast_node_create(AST_CAST_INT2FLOAT);
+                if (new_node == NULL)
+                {
+                    err_code = INTERNAL_ERROR;
+                    return false;
+                }
+                new_node->as.cast.operand = curr_node->as.assign.expr;
+                curr_node->as.assign.expr = new_node;
+            }
+
+            curr_node->semantic_type = semantic_datatype_duplicate(ret_dt);
+            if (curr_node->semantic_type == NULL)
             {
                 err_code = INTERNAL_ERROR;
                 return false;
             }
 
-            measured_count++;
-        }
-        else // type alias
-        {
-            if (class_st->fun_res_state != RS_RESOLVED)
+            // result is unit
+            semantic_datatype_clear(ret_dt);
+            ret_dt->base_type = DT_UNIT;
+
+            break;
+
+        // while
+        case AST_WHILE:
+
+            if (!resolve_expression(curr_node->as.while_stmt.cond, symtable, stack, ret_dt))
+                return false;
+
+            // the condition datatype must be strictly bool
+            if (ret_dt->class_types_count > 0 || !DT_ARE_SAME_DATATYPES(ret_dt->base_type, DT_BOOL))
             {
-                if (!resolve_type_alias(class_st->fun_node, symtable))
+                err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
+                SEM_ERR("While condition must be of boolean datatype");
+                return false;
+            }
+            semantic_datatype_clear(ret_dt); // clear for next checks
+
+            scope_number++;
+            scope_stack_push(stack, scope_number);
+            if (!resolve_block(curr_node->as.while_stmt.body, symtable, stack, ret_dt))
+                return false;
+            semantic_datatype_clear(ret_dt); // clear, since I dont't care (again)
+            scope_stack_pop(stack);
+
+            // value of while loop is unit
+            ret_dt->base_type = DT_UNIT;
+            break;
+
+        case AST_FOR:
+
+            // expressions before and after by/until must lead to the same datatype
+
+            // start expression eval
+            if (!resolve_expression(curr_node->as.for_stmt.start_expr, symtable, stack, ret_dt))
+                return false;
+            if (ret_dt->class_types_count > 0 || !DT_ARE_SAME_DATATYPES(ret_dt->base_type, DT_INT))
+            {
+                err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
+                SEM_ERR("'for' construct iterator start datatype must be of integer type");
+                return false;
+            }
+            semantic_datatype_clear(ret_dt);
+
+            // end expression eval
+            if (!resolve_expression(curr_node->as.for_stmt.end_expr, symtable, stack, ret_dt))
+                return false;
+            if (ret_dt->class_types_count > 0 || !DT_ARE_SAME_DATATYPES(ret_dt->base_type, DT_INT))
+            {
+                err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
+                SEM_ERR("'for' construct iterator end datatype must be of integer type");
+                return false;
+            }
+            semantic_datatype_clear(ret_dt); // clear for future checks
+
+            // possible by expression eval
+            if (curr_node->as.for_stmt.step_expr != NULL)
+            {
+                if (!resolve_expression(curr_node->as.for_stmt.step_expr, symtable, stack, ret_dt))
                     return false;
+                if (ret_dt->class_types_count > 0 || !DT_ARE_SAME_DATATYPES(ret_dt->base_type, DT_INT))
+                {
+                    err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
+                    SEM_ERR("'for' construct iterator step datatype must be of integer type");
+                    return false;
+                }
+
+                // check if step size is not literal 0
+                if (curr_node->as.for_stmt.step_expr->type == AST_LITERAL)
+                {
+                    if (curr_node->as.for_stmt.step_expr->as.literal.lit.integer_val == 0)
+                    {
+                        err_code = SEMANTIC_ERROR_OTHER;
+                        SEM_ERR("'for' construct iterator step cannot be literal 0");
+                        return false;
+                    }
+                }
+
+                semantic_datatype_clear(ret_dt); // clear for future checks
             }
 
-            datatype->base_type |= class_st->datatype->base_type;
+            // push scope and the integer var
+            scope_number++;
+            scope_stack_push(stack, scope_number);
 
-            // free the string (won't be needed anymore)
-            free(((char **)(datatype->class_types.class_ids.data))[i]);
-
-            // remove the free string from the vector
-            vector_remove_at(&datatype->class_types.class_ids, i);
-
-            // the last element in the vector has been swapped and nothing was added, so repeat
-            i--;
-            datatype->class_types_count--;
-
-            // if there are classes contained in this datatype, inline them into class_ids
-            if (class_st->datatype->class_types_count > 0)
+            // push iterator after resolving the expression
+            // pushing iterator
+            if (!add_scope_id(&curr_node->as.for_stmt.iter_name, stack))
             {
-                for (size_t i = 0; i < class_st->datatype->class_types_count; i++)
-                {
-                    // copy class name and push back
-                    char *class_id = strdup(class_ids_vector_get_data(&class_st->datatype->class_types.class_ids, i));
-                    if (class_id == NULL || !class_ids_vector_add(&datatype->class_types.class_ids, class_id))
-                    {
-                        err_code = INTERNAL_ERROR;
-                        return false;
-                    }
-                    datatype->class_types_count++;
-                }
-
-                // if class_types_count has been increased, realloc and increase orig_count
-                if (datatype->class_types_count > orig_count)
-                {
-                    semantic_class_type_t *tmp =
-                        realloc(datatype->class_types.class_types, datatype->class_types_count);
-                    if (tmp == NULL)
-                    {
-                        err_code = INTERNAL_ERROR;
-                        return false;
-                    }
-
-                    // also init the new vectors
-                    for (size_t j = datatype->class_types_count; j < orig_count; j++)
-                    {
-                        if (!vector_init(&datatype->class_types.class_types[i].base_types, sizeof(datatype_t), 8))
-                        {
-                            err_code = INTERNAL_ERROR;
-                            return false;
-                        }
-                    }
-
-                    // update orig_count
-                    orig_count = datatype->class_types_count;
-                }
+                err_code = INTERNAL_ERROR;
+                return false;
             }
+            symtable_element_t *it_el = symtable_lookup_add(symtable, curr_node->as.for_stmt.iter_name.data);
+            if (it_el == NULL)
+            {
+                err_code = INTERNAL_ERROR;
+                return false;
+            }
+            semantic_datatype_t *it_dt = ast_type_create();
+            if (it_dt == NULL)
+            {
+                err_code = INTERNAL_ERROR;
+                return false;
+            }
+            it_dt->has_been_semantized = true;
+            it_dt->base_type           = DT_INT;
+            it_el->datatype            = it_dt;
+            it_el->type                = STE_VAL;
+            curr_node->semantic_type   = it_dt; // save into the node - memory safe
+
+            // now, check if all if guards' expressions return strictly Bool
+            node_AST_t *guard = curr_node->as.for_stmt.first_guard;
+            while (guard != NULL)
+            {
+                if (!resolve_expression(guard, symtable, stack, ret_dt))
+                    return false;
+                // the condition datatype must be strictly bool
+                if (ret_dt->class_types_count > 0 || !DT_ARE_SAME_DATATYPES(ret_dt->base_type, DT_BOOL))
+                {
+                    err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
+                    SEM_ERR("'for' construct guard expression must be of boolean datatype");
+                    return false;
+                }
+                semantic_datatype_clear(ret_dt); // clear for next checks
+
+                guard = guard->next;
+            }
+
+            // now, resolve the body
+            if (!resolve_block(curr_node->as.for_stmt.body, symtable, stack, ret_dt))
+                return false;
+            semantic_datatype_clear(ret_dt); // clear for unit
+            scope_stack_pop(stack);
+
+            // datatype of for is unit
+            ret_dt->base_type = DT_UNIT;
+
+            break;
+
+        case AST_RETURN:
+            // all returns must be a subset of the function's return type
+
+            assert(resolving_func != NULL); // shouldn't happen after syntax //TODO debug
+
+            // any return is invalid for an unexplicitly typed function
+            if (resolving_func->as.fun_decl.ret_type == NULL)
+            {
+                err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
+                SEM_ERR("'return' cannot occur in an unexplicitly typed function");
+                return false;
+            }
+
+            // if just return, the type is unit
+            // but it must be explicitly said
+            if (curr_node->as._return.expression == NULL)
+            {
+                if (resolving_func->as.fun_decl.ret_type->class_types_count > 0 ||
+                    !DT_ARE_SAME_DATATYPES(resolving_func->as.fun_decl.ret_type->base_type, DT_UNIT))
+                {
+                    err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
+                    SEM_ERR("'return' without an expression is only valid in an explicitly Unit function");
+                    return false;
+                }
+                ret_dt->base_type = DT_UNIT;
+            }
+            else if (!resolve_expression(curr_node->as._return.expression, symtable, stack, ret_dt))
+                return false;
+
+            // if Unit function, throw away and return Unit
+            if (resolving_func->as.fun_decl.ret_type->class_types_count == 0 &&
+                DT_ARE_SAME_DATATYPES(resolving_func->as.fun_decl.ret_type->base_type, DT_UNIT))
+            {
+                semantic_datatype_clear(ret_dt);
+                ret_dt->base_type = DT_UNIT;
+                break;
+            }
+
+            // return value must be a subset of the declared return
+            bool cast_needed = false;
+            if (!datatypes_are_compatible(resolving_func->as.fun_decl.ret_type, ret_dt, &cast_needed))
+            {
+                err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
+                SEM_ERR("Value of 'return' expression does not match the function's declared type");
+                return false;
+            }
+
+            // cast to double if needed
+            if (cast_needed)
+            {
+                node_AST_t *new_node = ast_node_create(AST_CAST_INT2FLOAT);
+                if (new_node == NULL)
+                {
+                    err_code = INTERNAL_ERROR;
+                    return false;
+                }
+                new_node->as.cast.operand        = curr_node->as._return.expression;
+                curr_node->as._return.expression = new_node;
+                ret_dt->base_type                = DT_DOUBLE; // update after cast
+            }
+
+            break;
+
+        // something else - must be an expression
+        default:
+            if (!resolve_expression(curr_node, symtable, stack, ret_dt))
+                return false;
         }
+
+        curr_node = curr_node->next;
     }
 
-    // now, free all the vectors that were saved for classes that just didn't come
-    for (size_t j = measured_count; j < orig_count; j++)
-    {
-        vector_free(&datatype->class_types.class_types[j].base_types);
-    }
-
-    datatype->class_types_count = measured_count;
-
+    // FINALLY, all passed
     return true;
 }
-
-/* ------------------------------------------------------------------ */
-
-/* -----------------------OTHER HELPER FUNCTIONS--------------------- */
-
-/**
- * @brief Finds identifier in symtable, taking into account scope and shadowing
- *
- * @param identifier Identifier's dynamic buffer
- * @param symtable symtable
- * @param stack scope stack
- * @return symtable_element_t* Found element or NULL (not found)
- *
- * @pre identifier must be unchanged since semantic_analysis
- * @post identifier now has appended scope number "id" -> "id&12"
- */
-symtable_element_t *find_id_in_symtable(dynamic_buffer_t *identifier, symtable_t symtable, scope_stack_t *stack)
-{
-    size_t orig_stack_count = stack->count;
-    unsigned curr_scope_id;
-
-    // need to add something first so that the change_scope_id function works
-    if (!add_scope_id(identifier, stack))
-    {
-        err_code = INTERNAL_ERROR;
-        return NULL;
-    }
-
-    // pop from stack until the id is found
-    do
-    {
-        curr_scope_id = scope_stack_pop(stack);
-
-        // change scope id to the current stack top
-        change_scope_id(identifier, curr_scope_id);
-
-        // try to find the value in symtable
-        symtable_element_t *elem = symtable_find(symtable, identifier->data);
-
-        // found
-        if (elem != NULL)
-        {
-            // restore the stack size
-            stack->count = orig_stack_count;
-            return elem;
-        }
-    }
-    while (curr_scope_id != 0);
-
-    // restore and return not found
-    stack->count = orig_stack_count;
-    return NULL;
-}
-
-/**
- * @brief Tries to find a member function element in symtable, taking into account standard functions
- *
- * @param memb_id identifier of the member function
- * @param symtable symtable
- * @return symtable_element_t* found element of NULL if not found
- */
-symtable_element_t *find_member_func_in_symtable(dynamic_buffer_t *memb_id, symtable_t symtable)
-{
-    // check if it's not a standard function
-    if (dynamic_buffer_strcmp(memb_id, "toInt") == 0)
-    {
-        // nothing to change here
-        goto standard_func_pass;
-    }
-    else if (dynamic_buffer_strcmp(memb_id, "toString") == 0)
-    {
-        // convert the memb_id string to toStr - just remove the 'ing'
-        memb_id->size -= 3;
-        memb_id->data[memb_id->size] = '\0';
-        assert(strcmp(memb_id->data, "toStr") == 0); // TODO debug
-    }
-    else if (dynamic_buffer_strcmp(memb_id, "length") == 0)
-    {
-        // rewrite to strLength
-        dynamic_buffer_reset(memb_id);
-        if (!dynamic_buffer_concat(memb_id, "strLength"))
-        {
-            err_code = INTERNAL_ERROR;
-            return NULL;
-        }
-    }
-    else if (dynamic_buffer_strcmp(memb_id, "floor") == 0)
-    {
-        // nothing to change here
-        goto standard_func_pass;
-    }
-    else
-    {
-        // if not a standard function, append '*e' and try to find
-        if (!add_e_to_id(memb_id))
-            return NULL;
-    }
-
-standard_func_pass:
-
-    // now, try to find it in symtable
-    symtable_element_t *memb_el = symtable_find(symtable, memb_id->data);
-    if (memb_el == NULL)
-    {
-        err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
-        SEM_ERR("Call to undefined member function: '%s'", memb_id->data);
-    }
-    return memb_el;
-}
-
-/**
- * @brief Attempts to insert CAST_INT2FLOAT to the block's last expression (which holds the body eval)
- *
- * @param body_node AST_BLOCK node
- * @return true Success
- * @return false Fail
- *
- * @pre body_node MUST be AST_BLOCK, otherwise UB
- */
-bool body_insert_cast(node_AST_t *body_node)
-{
-    // keep track of the two last statements
-    node_AST_t *prev = NULL;
-    node_AST_t *curr = body_node->as.block.first_stmt;
-
-    if (curr == NULL)
-        return false;
-
-    while (curr->next != NULL)
-    {
-        prev = curr;
-        curr = curr->next;
-    }
-
-    // now, curr is last and prev is pre-last
-    node_AST_t *cast = ast_node_create(AST_CAST_INT2FLOAT);
-    if (cast == NULL)
-    {
-        err_code = INTERNAL_ERROR;
-        return false;
-    }
-
-    cast->as.cast.operand = curr;
-    cast->next            = NULL;
-    if (prev != NULL)
-    {
-        prev->next = cast;
-    }
-    else
-    {
-        body_node->as.block.first_stmt = cast;
-    }
-
-    return true;
-}
-
-/* ------------------------------------------------------------------ */
 
 /**
  * @brief Resolves an expression, saves result into res_dt
@@ -1811,1399 +2485,5 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         return false;
     }
 
-    return true;
-}
-
-/**
- * @brief Resolves a block and saves its value into ret_dt
- *
- * @param block_p AST_BLOCK node
- * @param symtable symtable pointer
- * @param stack scope stack
- * @param ret_dt [out] eval of the body's datatype
- * @return true Success
- * @return false Fail (sets err_code)
- *
- * @pre block_p must be AST_BLOCK, ret_dt mustn't be NULL and must be allocated
- * @pre This function does NOT push or pop scope number - it should be done before calling her
- */
-bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *stack, semantic_datatype_t *ret_dt)
-{
-    assert(block_p->type == AST_BLOCK); // TODO debug
-    node_AST_t *curr_node = block_p->as.block.first_stmt;
-    assert(curr_node != NULL); // TODO remove - debug
-    assert(ret_dt != NULL);    // TODO remove - debug
-
-    while (curr_node != NULL)
-    {
-        // always reset return type - return value is the result of the last command on that block
-        semantic_datatype_clear(ret_dt);
-
-        switch (curr_node->type)
-        {
-        // var/val declaration and assignment
-        case AST_VAR_DECL:
-
-            // resolve the expression first, then resolve the LHS
-
-            // eval expression
-            if (!resolve_expression(curr_node->as.var_decl.init_expr, symtable, stack, ret_dt))
-                return false;
-
-            // add to symtable
-            if (!add_scope_id(&curr_node->as.var_decl.name, stack))
-            {
-                err_code = INTERNAL_ERROR;
-                return false;
-            }
-            symtable_element_t *var_elem = symtable_lookup_add(symtable, curr_node->as.var_decl.name.data);
-
-            // if previously declared...
-            if (var_elem->type != STE_UNKNOWN)
-            {
-                err_code = SEMANTIC_ERROR_INVALID_REDEFINITION;
-                SEM_ERR("Invalid redefinition of variable '%s'", curr_node->as.var_decl.name.data);
-                return false;
-            }
-
-            // determine type (val/var)
-            if (curr_node->as.var_decl.kind == VAR_KIND_VAL)
-                var_elem->type = STE_VAL;
-            else
-                var_elem->type = STE_VAR;
-
-            // now, if datatype declared, check if it matches (only needs to be a subset)
-            // if datatype not declared, assign it
-
-            // declared
-            if (curr_node->as.var_decl.declared_type != NULL)
-            {
-                // evaluated datatype must be a subset of declared datatype
-                bool cast_needed = false;
-                if (!datatypes_are_compatible(curr_node->as.var_decl.declared_type, ret_dt, &cast_needed))
-                {
-                    err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
-                    SEM_ERR("Variable type does not match declared type: '%s'", curr_node->as.var_decl.name.data);
-                    return false;
-                }
-
-                if (cast_needed)
-                {
-                    node_AST_t *new_node = ast_node_create(AST_CAST_INT2FLOAT);
-                    if (new_node == NULL)
-                    {
-                        err_code = INTERNAL_ERROR;
-                        return false;
-                    }
-                    new_node->as.cast.operand        = curr_node->as.var_decl.init_expr;
-                    curr_node->as.var_decl.init_expr = new_node;
-                }
-
-                // still, the type MUST be the declared type
-                var_elem->datatype = curr_node->as.var_decl.declared_type;
-            }
-            // undeclared
-            else // set to the determined datatype
-            {
-                semantic_datatype_t *new_dt = semantic_datatype_duplicate(ret_dt);
-                if (new_dt == NULL)
-                {
-                    err_code = INTERNAL_ERROR;
-                    return false;
-                }
-
-                curr_node->as.var_decl.declared_type = new_dt;
-                var_elem->datatype                   = new_dt;
-            }
-            // set datatype for generator
-            curr_node->semantic_type = semantic_datatype_duplicate(var_elem->datatype);
-
-            // result is unit
-            semantic_datatype_clear(ret_dt);
-            ret_dt->base_type = DT_UNIT;
-
-            break;
-
-        // assignment
-        case AST_ASSIGN:
-
-            // find in symtable, taking into account all previous scopes
-            symtable_element_t *var = find_id_in_symtable(&curr_node->as.assign.target_name, *symtable, stack);
-            if (var == NULL)
-            {
-                err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
-                SEM_ERR("Assignment to undefined variable: '%s'", curr_node->as.assign.target_name.data);
-                return false;
-            }
-
-            // backup - since symtable can realloc in resolve_expression, it is safe to find it again later
-            symtable_key_t var_bckp = var->key;
-
-            if (var->type != STE_VAR)
-            {
-                if (var->type == STE_VAL)
-                {
-                    err_code = SEMANTIC_ERROR_INVALID_WRITE;
-                    SEM_ERR("Attempt to write to val variable: '%s'", curr_node->as.assign.target_name.data);
-                }
-                else
-                {
-                    err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
-                    SEM_ERR("Assignment LHS is not a variable: '%s'", curr_node->as.assign.target_name.data);
-                }
-                return false;
-            }
-
-            // eval the expression
-            if (!resolve_expression(curr_node->as.assign.expr, symtable, stack, ret_dt))
-                return false;
-
-            // since symtable realloc is possible, it's safer to just get it again
-            var = symtable_find(*symtable, var_bckp);
-
-            // check if types match
-            bool cast_need = false;
-            if (!datatypes_are_compatible(var->datatype, ret_dt, &cast_need))
-            {
-                err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
-                SEM_ERR("LHS and RHS datatypes don't match for given variable: '%s'",
-                        curr_node->as.assign.target_name.data);
-                return false;
-            }
-
-            if (cast_need)
-            {
-                node_AST_t *new_node = ast_node_create(AST_CAST_INT2FLOAT);
-                if (new_node == NULL)
-                {
-                    err_code = INTERNAL_ERROR;
-                    return false;
-                }
-                new_node->as.cast.operand = curr_node->as.assign.expr;
-                curr_node->as.assign.expr = new_node;
-            }
-
-            curr_node->semantic_type = semantic_datatype_duplicate(ret_dt);
-            if (curr_node->semantic_type == NULL)
-            {
-                err_code = INTERNAL_ERROR;
-                return false;
-            }
-
-            // result is unit
-            semantic_datatype_clear(ret_dt);
-            ret_dt->base_type = DT_UNIT;
-
-            break;
-
-        // while
-        case AST_WHILE:
-
-            if (!resolve_expression(curr_node->as.while_stmt.cond, symtable, stack, ret_dt))
-                return false;
-
-            // the condition datatype must be strictly bool
-            if (ret_dt->class_types_count > 0 || !DT_ARE_SAME_DATATYPES(ret_dt->base_type, DT_BOOL))
-            {
-                err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
-                SEM_ERR("While condition must be of boolean datatype");
-                return false;
-            }
-            semantic_datatype_clear(ret_dt); // clear for next checks
-
-            scope_number++;
-            scope_stack_push(stack, scope_number);
-            if (!resolve_block(curr_node->as.while_stmt.body, symtable, stack, ret_dt))
-                return false;
-            semantic_datatype_clear(ret_dt); // clear, since I dont't care (again)
-            scope_stack_pop(stack);
-
-            // value of while loop is unit
-            ret_dt->base_type = DT_UNIT;
-            break;
-
-        case AST_FOR:
-
-            // expressions before and after by/until must lead to the same datatype
-
-            // start expression eval
-            if (!resolve_expression(curr_node->as.for_stmt.start_expr, symtable, stack, ret_dt))
-                return false;
-            if (ret_dt->class_types_count > 0 || !DT_ARE_SAME_DATATYPES(ret_dt->base_type, DT_INT))
-            {
-                err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
-                SEM_ERR("'for' construct iterator start datatype must be of integer type");
-                return false;
-            }
-            semantic_datatype_clear(ret_dt);
-
-            // end expression eval
-            if (!resolve_expression(curr_node->as.for_stmt.end_expr, symtable, stack, ret_dt))
-                return false;
-            if (ret_dt->class_types_count > 0 || !DT_ARE_SAME_DATATYPES(ret_dt->base_type, DT_INT))
-            {
-                err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
-                SEM_ERR("'for' construct iterator end datatype must be of integer type");
-                return false;
-            }
-            semantic_datatype_clear(ret_dt); // clear for future checks
-
-            // possible by expression eval
-            if (curr_node->as.for_stmt.step_expr != NULL)
-            {
-                if (!resolve_expression(curr_node->as.for_stmt.step_expr, symtable, stack, ret_dt))
-                    return false;
-                if (ret_dt->class_types_count > 0 || !DT_ARE_SAME_DATATYPES(ret_dt->base_type, DT_INT))
-                {
-                    err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
-                    SEM_ERR("'for' construct iterator step datatype must be of integer type");
-                    return false;
-                }
-
-                // check if step size is not literal 0
-                if (curr_node->as.for_stmt.step_expr->type == AST_LITERAL)
-                {
-                    if (curr_node->as.for_stmt.step_expr->as.literal.lit.integer_val == 0)
-                    {
-                        err_code = SEMANTIC_ERROR_OTHER;
-                        SEM_ERR("'for' construct iterator step cannot be literal 0");
-                        return false;
-                    }
-                }
-
-                semantic_datatype_clear(ret_dt); // clear for future checks
-            }
-
-            // push scope and the integer var
-            scope_number++;
-            scope_stack_push(stack, scope_number);
-
-            // push iterator after resolving the expression
-            // pushing iterator
-            if (!add_scope_id(&curr_node->as.for_stmt.iter_name, stack))
-            {
-                err_code = INTERNAL_ERROR;
-                return false;
-            }
-            symtable_element_t *it_el = symtable_lookup_add(symtable, curr_node->as.for_stmt.iter_name.data);
-            if (it_el == NULL)
-            {
-                err_code = INTERNAL_ERROR;
-                return false;
-            }
-            semantic_datatype_t *it_dt = ast_type_create();
-            if (it_dt == NULL)
-            {
-                err_code = INTERNAL_ERROR;
-                return false;
-            }
-            it_dt->has_been_semantized = true;
-            it_dt->base_type           = DT_INT;
-            it_el->datatype            = it_dt;
-            it_el->type                = STE_VAL;
-            curr_node->semantic_type   = it_dt; // save into the node - memory safe
-
-            // now, check if all if guards' expressions return strictly Bool
-            node_AST_t *guard = curr_node->as.for_stmt.first_guard;
-            while (guard != NULL)
-            {
-                if (!resolve_expression(guard, symtable, stack, ret_dt))
-                    return false;
-                // the condition datatype must be strictly bool
-                if (ret_dt->class_types_count > 0 || !DT_ARE_SAME_DATATYPES(ret_dt->base_type, DT_BOOL))
-                {
-                    err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
-                    SEM_ERR("'for' construct guard expression must be of boolean datatype");
-                    return false;
-                }
-                semantic_datatype_clear(ret_dt); // clear for next checks
-
-                guard = guard->next;
-            }
-
-            // now, resolve the body
-            if (!resolve_block(curr_node->as.for_stmt.body, symtable, stack, ret_dt))
-                return false;
-            semantic_datatype_clear(ret_dt); // clear for unit
-            scope_stack_pop(stack);
-
-            // datatype of for is unit
-            ret_dt->base_type = DT_UNIT;
-
-            break;
-
-        case AST_RETURN:
-            // all returns must be a subset of the function's return type
-
-            assert(resolving_func != NULL); // shouldn't happen after syntax //TODO debug
-
-            // any return is invalid for an unexplicitly typed function
-            if (resolving_func->as.fun_decl.ret_type == NULL)
-            {
-                err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
-                SEM_ERR("'return' cannot occur in an unexplicitly typed function");
-                return false;
-            }
-
-            // if just return, the type is unit
-            // but it must be explicitly said
-            if (curr_node->as._return.expression == NULL)
-            {
-                if (resolving_func->as.fun_decl.ret_type->class_types_count > 0 ||
-                    !DT_ARE_SAME_DATATYPES(resolving_func->as.fun_decl.ret_type->base_type, DT_UNIT))
-                {
-                    err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
-                    SEM_ERR("'return' without an expression is only valid in an explicitly Unit function");
-                    return false;
-                }
-                ret_dt->base_type = DT_UNIT;
-            }
-            else if (!resolve_expression(curr_node->as._return.expression, symtable, stack, ret_dt))
-                return false;
-
-            // if Unit function, throw away and return Unit
-            if (resolving_func->as.fun_decl.ret_type->class_types_count == 0 &&
-                DT_ARE_SAME_DATATYPES(resolving_func->as.fun_decl.ret_type->base_type, DT_UNIT))
-            {
-                semantic_datatype_clear(ret_dt);
-                ret_dt->base_type = DT_UNIT;
-                break;
-            }
-
-            // return value must be a subset of the declared return
-            bool cast_needed = false;
-            if (!datatypes_are_compatible(resolving_func->as.fun_decl.ret_type, ret_dt, &cast_needed))
-            {
-                err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
-                SEM_ERR("Value of 'return' expression does not match the function's declared type");
-                return false;
-            }
-
-            // cast to double if needed
-            if (cast_needed)
-            {
-                node_AST_t *new_node = ast_node_create(AST_CAST_INT2FLOAT);
-                if (new_node == NULL)
-                {
-                    err_code = INTERNAL_ERROR;
-                    return false;
-                }
-                new_node->as.cast.operand        = curr_node->as._return.expression;
-                curr_node->as._return.expression = new_node;
-                ret_dt->base_type                = DT_DOUBLE; // update after cast
-            }
-
-            break;
-
-        // something else - must be an expression
-        default:
-            if (!resolve_expression(curr_node, symtable, stack, ret_dt))
-                return false;
-        }
-
-        curr_node = curr_node->next;
-    }
-
-    // FINALLY, all passed
-    return true;
-}
-
-/**
- * @brief Resolves a function and saves its return value to ret_val
- *
- * @param ste_function function's symtable entry
- * @param symtable symtable pointer
- * @param stack scope stack
- * @param ret_val [out] return value of function
- * @return true Success
- * @return false Fail (sets err_code)
- *
- * @pre ret_val must not be NULL and must be allocated
- */
-bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, scope_stack_t *stack,
-                      semantic_datatype_t *ret_val)
-{
-    assert(ste_function->fun_res_state != RS_RESOLVED); // TODO debug
-
-    if (ste_function->fun_res_state == RS_RESOLVING)
-    {
-        err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
-        SEM_ERR("Cyclic dependency (recursive calls) of unexplicitly typed functions");
-        return false;
-    }
-
-    // since the symtable could be reallocated, it's better to hold onto the key rathen than the element
-    symtable_key_t ste_func_backup = ste_function->key;
-
-    // set status to resolving (this avoids cyclic dependency)
-    ste_function->fun_res_state = RS_RESOLVING;
-
-    scope_number++;
-    scope_stack_push(stack, scope_number);
-
-    node_AST_t *fun_node = ste_function->fun_node;
-
-    // backup the previously resolving func pointer
-    node_AST_t *resolving_func_backup = resolving_func;
-    resolving_func                    = fun_node;
-
-    // resolve parameters - add them to symtable as local vals
-    node_AST_t *param = fun_node->as.fun_decl.first_param;
-    while (param != false)
-    {
-        if (!add_scope_id(&param->as.param.name, stack))
-        {
-            err_code = INTERNAL_ERROR;
-            return false;
-        }
-        symtable_element_t *elem = symtable_lookup_add(symtable, param->as.param.name.data);
-        if (elem == NULL)
-        {
-            err_code = INTERNAL_ERROR;
-            return false;
-        }
-
-        if (elem->type != STE_UNKNOWN) // if already added
-        {
-            err_code = SEMANTIC_ERROR_INVALID_REDEFINITION;
-            SEM_ERR("Multiple function parameters of the same name: '%s'", param->as.param.name.data);
-            return false;
-        }
-        elem->datatype = param->as.param.data_type;
-        elem->type     = STE_VAL; // parameters are read-only
-
-        param = param->next;
-    }
-
-    // resolve function body
-    node_AST_t *body_command = fun_node->as.fun_decl.body;
-
-    if (!resolve_block(body_command, symtable, stack, ret_val))
-        return false;
-
-    // all possible reallocs of symtable are now done, retreive
-    ste_function = symtable_find(*symtable, ste_func_backup);
-
-    // now, the body eval datatype is in ret_val
-
-    // if expected return datatype exists, compare
-    if (ste_function->datatype != NULL)
-    {
-        if (ste_function->datatype->class_types_count == 0 && ste_function->datatype->base_type == DT_UNIT)
-        {
-            // don't care, discard result
-            // rewrite the ret_val
-            semantic_datatype_clear(ret_val);
-            ret_val->base_type = DT_UNIT;
-            goto func_res_pass;
-        }
-
-        bool needs_cast = false;
-        if (!datatypes_are_compatible(ste_function->datatype, ret_val, &needs_cast))
-        {
-            err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
-            SEM_ERR("Function's declared return datatype does not match the actual return datatype");
-            return false;
-        }
-
-        // if cast on the last statement is needed, do it
-        if (needs_cast)
-        {
-            if (!body_insert_cast(fun_node->as.fun_decl.body))
-                return false;
-        }
-
-        // the return value is still the whole declared thing
-        if (!datatypes_combine(ret_val, ste_function->datatype))
-        {
-            err_code = INTERNAL_ERROR;
-            return false;
-        }
-    }
-    else // inferred return datatype
-    {
-        // copy return value and store it
-        fun_node->as.fun_decl.ret_type = semantic_datatype_duplicate(ret_val);
-        if (fun_node->as.fun_decl.ret_type == NULL)
-        {
-            err_code = INTERNAL_ERROR;
-            return false;
-        }
-
-        // reference in symtable
-        ste_function->datatype = fun_node->as.fun_decl.ret_type;
-    }
-
-func_res_pass:
-    // FINALLY, function resolved
-    ste_function->fun_res_state = RS_RESOLVED;
-
-    // restore function that was previously being resolved
-    resolving_func = resolving_func_backup;
-
-    scope_stack_pop(stack);
-
-    return true;
-}
-
-/**
- * @brief Resolves case class's datatype
- *
- * @param class_node AST_CASE_CLASS node
- * @param symtable symtable
- * @return true Success
- * @return false Fail (sets err_code)
- */
-bool resolve_case_class(node_AST_t *class_node, symtable_t symtable)
-{
-    // find in symtable
-    symtable_element_t *class_el = symtable_find(symtable, class_node->as.case_class.name.data);
-    assert(class_el != NULL && class_el->type == STE_CASE_CLASS); // TODO debug
-
-    if (class_el->fun_res_state == RS_RESOLVED)
-        return true; // already done
-
-    if (class_el->fun_res_state == RS_RESOLVING)
-    {
-        err_code = SEMANTIC_ERROR_OTHER;
-        SEM_ERR("Cyclic dependency between class and type");
-        return false;
-    }
-
-    class_el->fun_res_state = RS_RESOLVING;
-
-    // now, try to semantize
-
-    // alloc space and vector inside the class datatype
-    semantic_datatype_t *class_dt     = class_el->datatype;
-    class_dt->class_types.class_types = malloc(sizeof(semantic_class_type_t));
-    if (class_dt->class_types.class_types == NULL ||
-        !vector_init(&class_dt->class_types.class_types[0].base_types, sizeof(datatype_t), 4))
-    {
-        err_code = INTERNAL_ERROR;
-        return false;
-    }
-    node_AST_t *arg              = class_node->as.case_class.first_field;
-    datatype_vector_t *cl_dt_vec = &class_dt->class_types.class_types[0].base_types;
-    while (arg != NULL)
-    {
-        semantic_datatype_t *arg_dt = arg->as.param.data_type;
-
-        // the base type to add to cl_dt_vec
-        datatype_t base_type = arg_dt->base_type;
-
-        if (arg_dt->class_types_count > 0)
-        {
-            // check if all of those are at most the type things
-
-            for (size_t i = 0; i < arg_dt->class_types_count; i++)
-            {
-                symtable_element_t *arg_el = symtable_find(symtable, arg->as.param.name.data);
-                if (arg_el == NULL)
-                {
-                    err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
-                    SEM_ERR("In definition of class '%s': Undefined identifier '%s'",
-                            class_node->as.case_class.name.data, arg->as.param.name.data);
-                    return false;
-                }
-                if (arg_el->type == STE_CASE_CLASS)
-                {
-                gimme_a_break:
-                    err_code = SEMANTIC_ERROR_OTHER;
-                    SEM_ERR("Nested classes are not supported (give me a break...)");
-                    return false;
-                }
-                else if (arg_el->type != STE_TYPE_ALIAS)
-                {
-                    err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
-                    SEM_ERR("In definition of class '%s': '%s' is not a datatype identifier",
-                            class_node->as.case_class.name.data, arg->as.param.name.data);
-                    return false;
-                }
-
-                // now, FINALLY, it is definitely a type alias
-
-                // if unresolved, resolve
-                if (arg_el->fun_res_state != RS_RESOLVED)
-                {
-                    if (!resolve_type_alias(arg_el->fun_node, symtable))
-                        return false;
-                }
-
-                if (arg_el->datatype->class_types_count > 0)
-                    goto gimme_a_break;
-
-                // add the type's arguments to the class
-                arg_dt->base_type |= arg_el->datatype->base_type;
-            }
-        }
-
-        // add to the vector
-        if (!datatype_vector_add(cl_dt_vec, base_type))
-        {
-            err_code = INTERNAL_ERROR;
-            return false;
-        }
-
-        arg = arg->next;
-    }
-
-    // mark as resolved
-    class_el                                = symtable_find(symtable, class_node->as.case_class.name.data);
-    class_el->fun_res_state                 = RS_RESOLVED;
-    class_el->datatype->has_been_semantized = true;
-
-    // now, everything should be done
-    return true;
-}
-
-/**
- * @brief Resolves type alias' datatype
- *
- * @param alias_node AST_TYPE_ALIAS node
- * @param symtable symtable
- * @return true Success
- * @return false Fail (sets err_code)
- */
-bool resolve_type_alias(node_AST_t *alias_node, symtable_t symtable)
-{
-    // find in symtable
-    symtable_element_t *alias_el = symtable_find(symtable, alias_node->as.type_alias.alias_name.data);
-    assert(alias_el != NULL && alias_el->type == STE_TYPE_ALIAS); // TODO debug
-
-    if (alias_el->fun_res_state == RS_RESOLVED)
-        return true; // already done
-
-    if (alias_el->fun_res_state == RS_RESOLVING)
-    {
-        err_code = SEMANTIC_ERROR_OTHER;
-        SEM_ERR("Cyclic dependency between class and type or two types");
-        return false;
-    }
-
-    if (!semantic_datatype_input_classes(alias_el->datatype, symtable))
-        return false;
-
-    alias_el->fun_res_state = RS_RESOLVED;
-    return true;
-}
-
-/// Start capacity of symtable, best when it's prime
-#define SYMTABLE_START_CAPACITY 509
-
-int semantic_analysis(node_AST_t *ast_head)
-{
-    scope_number   = 0;
-    resolving_func = NULL;
-
-    // initialize
-    symtable_t symtable = symtable_init(SYMTABLE_START_CAPACITY);
-    if (symtable == NULL)
-    {
-        err_code = INTERNAL_ERROR;
-        return sem_ret_err;
-    }
-
-    scope_stack_t scope_stack;
-    if (!scope_stack_init(&scope_stack, SCOPE_STACK_START_CAPACITY))
-    {
-        symtable_free(symtable);
-        err_code = INTERNAL_ERROR;
-        goto err_exit_early;
-    }
-
-    // read program head
-    node_AST_t *curr_node;
-    assert(ast_head->type == AST_PROGRAM); // TODO debug
-
-    // start stack with 0 - the global stack id
-    scope_stack_push(&scope_stack, 0);
-    curr_node             = ast_head->as.program.first_decl; // global node
-    node_AST_t *prev_node = NULL;                            // enables unlinking in a singly-linked list
-    bool main_encountered = false; // info on whether main function has been encountered already
-
-    // add standard functions
-    node_AST_t *standard_funcs; // standard_funcs is detached from the AST, since it's not needed there
-    input_standard_functions(&symtable, &standard_funcs);
-
-    /* FIRST ITERATION */
-    // Only a partial iteration (just global)
-    // load all top-level constructs to make resolution possible
-
-    while (curr_node != NULL)
-    {
-        switch (curr_node->type)
-        {
-        case AST_FUN_DECL:
-
-            // check main
-            if (curr_node->as.fun_decl.is_main)
-            {
-                if (!main_encountered)
-                    main_encountered = true;
-                else
-                {
-                    err_code = SEMANTIC_ERROR_INVALID_REDEFINITION;
-                    SEM_ERR("Multiple main functions");
-                    goto err_exit;
-                }
-            }
-
-            // add to symtable
-            symtable_element_t *fun_elem = symtable_lookup_add(&symtable, curr_node->as.fun_decl.name.data);
-            if (fun_elem == NULL)
-            {
-                err_code = INTERNAL_ERROR;
-                goto err_exit;
-            }
-
-            // if not first occurence
-            if (fun_elem->type != STE_UNKNOWN)
-            {
-                err_code = SEMANTIC_ERROR_INVALID_REDEFINITION;
-                SEM_ERR("Multiple declarations of function: '%s'", curr_node->as.fun_decl.name.data);
-                goto err_exit;
-            }
-
-            fun_elem->type = STE_FUNCTION;
-
-            // if explicit return type, set it
-            if (curr_node->as.fun_decl.ret_type != NULL)
-                fun_elem->datatype = curr_node->as.fun_decl.ret_type;
-
-            // not resolved yet
-            fun_elem->fun_res_state = RS_UNRESOLVED;
-
-            // set reference here
-            fun_elem->fun_node = curr_node;
-
-            fun_elem->is_member_function = false;
-
-            // also check that all parameters have an explicit type
-            node_AST_t *par = curr_node->as.fun_decl.first_param;
-            if (curr_node->as.fun_decl.is_main && par != NULL) // main with parameters
-            {
-                err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
-                SEM_ERR("Main function must not accept any parameters");
-                goto err_exit;
-            }
-            while (par != NULL)
-            {
-                assert(par->type == AST_PARAM); // TODO debug
-                if (par->as.param.data_type == NULL)
-                {
-                    err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
-                    SEM_ERR("In function '%s': Unexplicitly typed parameter: '%s'", curr_node->as.fun_decl.name.data,
-                            par->as.param.name.data);
-                    goto err_exit;
-                }
-
-                par = par->next;
-            }
-
-            break;
-
-        case AST_EXTENSION:
-
-            if (!convert_extension(curr_node))
-            {
-                goto err_exit;
-            }
-
-            // unlink self
-            if (prev_node != NULL)
-            {
-                prev_node->next = curr_node->next;
-                free(curr_node);
-                curr_node = prev_node->next;
-                continue;
-            }
-            else // this was the very start
-            {
-                ast_head->as.program.first_decl = curr_node->next;
-                free(curr_node);
-                curr_node = ast_head->as.program.first_decl;
-                continue;
-            }
-
-        case AST_CASE_CLASS:
-
-            // add to symtable
-            symtable_element_t *class_elem = symtable_lookup_add(&symtable, curr_node->as.case_class.name.data);
-            if (class_elem == NULL)
-            {
-                err_code = INTERNAL_ERROR;
-                goto err_exit;
-            }
-
-            // if not first occurence
-            if (class_elem->type != STE_UNKNOWN)
-            {
-                err_code = SEMANTIC_ERROR_INVALID_REDEFINITION;
-                SEM_ERR("Multiple occurences of class identificator: '%s'", curr_node->as.case_class.name.data);
-                goto err_exit;
-            }
-
-            class_elem->type = STE_CASE_CLASS;
-
-            // save a reference to self so that all parameters are accessible
-            class_elem->fun_node = curr_node;
-
-            class_elem->fun_res_state = RS_UNRESOLVED; // not yet resolved
-
-            // create datatype for this (I STILL HATE ALGEBDT)
-            semantic_datatype_t *class_dt = ast_type_create();
-
-            // add the identifier to it, just to be sure
-            char *cl_id = strdup(curr_node->as.case_class.name.data);
-
-            if (cl_id == NULL || !vector_init(&class_dt->class_types.class_ids, sizeof(char *), 1))
-            {
-                err_code = INTERNAL_ERROR;
-                goto err_exit;
-            }
-
-            // adding the identifier
-            class_ids_vector_add(&class_dt->class_types.class_ids, cl_id);
-
-            // add to semantic_datatype
-            class_dt->class_types_count = 1;
-
-            // add datatype to symtable
-            class_elem->datatype = class_dt;
-
-            // also add it to the element itself to avoid memory leaks
-            curr_node->semantic_type = class_dt;
-
-            break;
-
-        case AST_TYPE_ALIAS:
-
-            // add to symtable
-            symtable_element_t *alias_elem = symtable_lookup_add(&symtable, curr_node->as.type_alias.alias_name.data);
-            if (alias_elem == NULL)
-            {
-                err_code = INTERNAL_ERROR;
-                goto err_exit;
-            }
-
-            // if not first occurence
-            if (alias_elem->type != STE_UNKNOWN)
-            {
-                err_code = SEMANTIC_ERROR_INVALID_REDEFINITION;
-                SEM_ERR("Multiple identifier definitions of type alias: '%s'",
-                        curr_node->as.type_alias.alias_name.data);
-                goto err_exit;
-            }
-
-            alias_elem->type = STE_TYPE_ALIAS;
-
-            alias_elem->datatype = curr_node->as.type_alias.target_type;
-
-            // also add reference to here
-            alias_elem->fun_node = curr_node;
-
-            // if no special ids (types, classes...), nothing to be resolved
-            if (alias_elem->datatype->class_types_count == 0)
-                alias_elem->fun_res_state = RS_RESOLVED;
-            else
-                alias_elem->fun_res_state = RS_UNRESOLVED;
-
-            break;
-
-        default:
-            // shouldn't happen
-            break;
-        }
-
-        prev_node = curr_node;
-        curr_node = curr_node->next;
-    }
-
-    // check if any main has been found
-    if (!main_encountered)
-    {
-        err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
-        SEM_ERR("No main function found in the entire program");
-        goto err_exit;
-    }
-
-    // reset the curr node to the start
-    curr_node = ast_head->as.program.first_decl;
-
-    /* END OF FIRST ITERATION */
-
-    /* SECOND ITERATION */
-    // making types readable for code gen
-
-    if (!convert_all_types(ast_head, symtable))
-    {
-        goto err_exit;
-    }
-
-    /* END OF SECOND ITERATION */
-
-    /* THIRD ITERATION */
-    // Resolving just the functions
-
-    while (curr_node != NULL)
-    {
-        if (curr_node->type == AST_FUN_DECL)
-        {
-            // add to symtable
-            symtable_element_t *fun_elem = symtable_lookup_add(&symtable, curr_node->as.fun_decl.name.data);
-            if (fun_elem == NULL)
-            {
-                err_code = INTERNAL_ERROR;
-                goto err_exit;
-            }
-
-            // fun_elem will definitely be found, since it's already been added
-            assert(fun_elem != NULL); // TODO debug
-
-            // if resolved, nothing to add to that
-            if (fun_elem->fun_res_state == RS_RESOLVED)
-            {
-                curr_node = curr_node->next;
-                continue;
-            }
-
-            assert(fun_elem->fun_res_state != RS_RESOLVING); // should not happen // TODO debug
-
-            semantic_datatype_t *tmp_dt = ast_type_create();
-            if (tmp_dt == NULL)
-            {
-                err_code = INTERNAL_ERROR;
-                goto err_exit;
-            }
-            tmp_dt->has_been_semantized = true;
-            if (!resolve_function(fun_elem, &symtable, &scope_stack, tmp_dt))
-            {
-                ast_type_free(tmp_dt);
-                goto err_exit;
-            }
-
-            // if main and return type is not unit, error
-            if (curr_node->as.fun_decl.is_main &&
-                (tmp_dt->class_types_count > 0 || !DT_ARE_SAME_DATATYPES(tmp_dt->base_type, DT_UNIT)))
-            {
-                ast_type_free(tmp_dt);
-                err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
-                SEM_ERR("Main function must return Unit");
-                goto err_exit;
-            }
-
-            ast_type_free(tmp_dt);
-        }
-
-        // if not a function, resolved
-
-        curr_node = curr_node->next;
-    }
-
-    /* END OF THIRD ITERATION */
-
-    symtable_free(symtable);
-    scope_stack_free(&scope_stack);
-    ast_node_free(standard_funcs);
-    return sem_ret_ok;
-
-err_exit:
-    ast_node_free(standard_funcs);
-err_exit_early:
-    scope_stack_free(&scope_stack);
-    symtable_free(symtable);
-    return sem_ret_err;
-}
-
-/**
- * @brief Converts all datatypes in AST to be readable for code gen, inlines all type aliases
- *
- * @param ast_head AST_PROGRAM node
- * @param symtab symtable
- * @return true Success
- * @return false Fail (sets err_code)
- */
-bool convert_all_types(node_AST_t *ast_head, symtable_t symtab)
-{
-    node_AST_t *curr_node = ast_head->as.program.first_decl;
-
-    while (curr_node != NULL)
-    {
-        // convert entire function bodies and all parameters
-        if (curr_node->type == AST_FUN_DECL)
-        {
-            if (curr_node->as.fun_decl.ret_type != NULL)
-            {
-                if (!semantic_datatype_input_classes(curr_node->as.fun_decl.ret_type, symtab))
-                    return false;
-            }
-
-            // convert parameters and body
-            node_AST_t *param = curr_node->as.fun_decl.first_param;
-            while (param != NULL)
-            {
-                if (!semantic_datatype_input_classes(param->as.param.data_type, symtab))
-                    return false;
-                param->semantic_type = semantic_datatype_duplicate(param->as.param.data_type);
-                if (param->semantic_type == NULL)
-                {
-                    err_code = INTERNAL_ERROR;
-                    return false;
-                }
-
-                param = param->next;
-            }
-
-            if (!convert_type_rec(curr_node->as.fun_decl.body, symtab))
-                return false;
-        }
-
-        // convert case classes differently
-        else if (curr_node->type == AST_CASE_CLASS)
-        {
-            if (!resolve_case_class(curr_node, symtab))
-                return false;
-        }
-
-        // convert type aliases differently
-        else if (curr_node->type == AST_TYPE_ALIAS)
-        {
-            if (!resolve_type_alias(curr_node, symtab))
-                return false;
-        }
-
-        // else - should not happen
-
-        curr_node = curr_node->next;
-    }
-
-    return true;
-}
-
-/**
- * @brief Recursively converts all datatypes of a subtree for code gen
- *
- * @param node ast node of the subtree
- * @param symtab symtable
- * @return true Success
- * @return false Fail (sets err_code)
- */
-bool convert_type_rec(node_AST_t *node, symtable_t symtab)
-{
-    if (node == NULL)
-        return true;
-
-    switch (node->type)
-    {
-    case AST_PARAM:
-        if (node->as.param.data_type != NULL)
-        {
-            if (!semantic_datatype_input_classes(node->as.param.data_type, symtab))
-                return false;
-        }
-        break;
-    case AST_BLOCK:
-        if (!convert_type_rec(node->as.block.first_stmt, symtab))
-            return false;
-        break;
-    case AST_VAR_DECL:
-        if (node->as.var_decl.declared_type != NULL)
-        {
-            if (!semantic_datatype_input_classes(node->as.var_decl.declared_type, symtab))
-                return false;
-        }
-        assert(node->as.var_decl.init_expr != NULL); // TODO debug
-        if (!convert_type_rec(node->as.var_decl.init_expr, symtab))
-            return false;
-        break;
-    case AST_ASSIGN:
-        if (!convert_type_rec(node->as.assign.expr, symtab))
-            return false;
-        break;
-    case AST_IF:
-        if (!convert_type_rec(node->as.if_stmt.cond, symtab) || !convert_type_rec(node->as.if_stmt.then_body, symtab) ||
-            !convert_type_rec(node->as.if_stmt.else_body, symtab))
-            return false;
-        break;
-    case AST_WHILE:
-        if (!convert_type_rec(node->as.while_stmt.cond, symtab) || !convert_type_rec(node->as.while_stmt.body, symtab))
-            return false;
-        break;
-    case AST_FOR:
-        if (!convert_type_rec(node->as.for_stmt.start_expr, symtab) ||
-            !convert_type_rec(node->as.for_stmt.end_expr, symtab) ||
-            !convert_type_rec(node->as.for_stmt.step_expr, symtab) ||
-            !convert_type_rec(node->as.for_stmt.first_guard, symtab) ||
-            !convert_type_rec(node->as.for_stmt.body, symtab))
-        {
-            return false;
-        }
-        break;
-    case AST_MATCH:
-        if (!convert_type_rec(node->as.match_stmt.tested_expr, symtab) ||
-            !convert_type_rec(node->as.match_stmt.first_case, symtab))
-        {
-            return false;
-        }
-        break;
-    case AST_CASE_BRANCH:
-        if (node->as.case_branch.pat_kind == CASE_PAT_TYPED_VAR && node->as.case_branch.pat_type != NULL)
-        {
-            if (!semantic_datatype_input_classes(node->as.case_branch.pat_type, symtab))
-                return false;
-        }
-        if (!convert_type_rec(node->as.case_branch.pat_node, symtab) ||
-            !convert_type_rec(node->as.case_branch.first_destruct_id, symtab) ||
-            !convert_type_rec(node->as.case_branch.first_guard, symtab) ||
-            !convert_type_rec(node->as.case_branch.body_expr, symtab))
-        {
-            return false;
-        }
-        break;
-    case AST_BIN_OP:
-        if (!convert_type_rec(node->as.bin_op.left, symtab) || !convert_type_rec(node->as.bin_op.right, symtab))
-            return false;
-        break;
-    case AST_UNARY_OP:
-        if (!convert_type_rec(node->as.unary_op.operand, symtab))
-            return false;
-        break;
-    case AST_FUNC_CALL:
-        if (!convert_type_rec(node->as.func_call.first_arg, symtab))
-            return false;
-        break;
-    case AST_MEMBER_ACCESS:
-        if (!convert_type_rec(node->as.member_access.first_arg, symtab) ||
-            !convert_type_rec(node->as.member_access.target, symtab))
-        {
-            return false;
-        }
-        break;
-    case AST_IPS_STRING:
-        if (!convert_type_rec(node->as.ips_string.first_part, symtab))
-            return false;
-        break;
-    case AST_RETURN:
-        if (!convert_type_rec(node->as._return.expression, symtab))
-            return false;
-    default:
-        // anything else just breaks (shouldn't happen)
-        break;
-    }
-
-    // check for nexts
-    if (node->next != NULL)
-    {
-        if (!convert_type_rec(node->next, symtab))
-            return false;
-    }
-
-    return true;
-}
-
-/**
- * @brief Converts extension's functions to equivalent normal functions
- *
- * @param ext_node AST_EXTENSION node
- * @return true Success
- * @return false Fail (sets err_code)
- */
-bool convert_extension(node_AST_t *ext_node)
-{
-    assert(ext_node->type == AST_EXTENSION); // TODO debug
-
-    // basically, convert all functions like this:
-    // extension (value: Int) def plus(other: Int) -> plus(value: Int, other: Int)
-
-    if (ext_node->as.extension.recv_type == NULL)
-    {
-        err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
-        SEM_ERR("Extension '%s': Datatype for extension not defined", ext_node->as.extension.recv_name.data);
-        return false;
-    }
-
-    node_AST_t *fun = ext_node->as.extension.first_method;
-    while (fun != NULL)
-    {
-        assert(fun->type == AST_FUN_DECL); // TODO debug
-
-        // add '*e' to function name (so that it is distictive from normal functions)
-        if (!add_e_to_id(&fun->as.fun_decl.name))
-            goto internal_err;
-
-        node_AST_t *param = ast_node_create(AST_PARAM);
-        if (param == NULL)
-            goto internal_err;
-
-        // copy datatype
-        param->as.param.data_type = semantic_datatype_duplicate(ext_node->as.extension.recv_type);
-        if (param->as.param.data_type == NULL)
-            goto param_err;
-
-        // copy identifier
-        param->as.param.name.data     = dynamic_buffer_export(&ext_node->as.extension.recv_name);
-        param->as.param.name.size     = ext_node->as.extension.recv_name.size;
-        param->as.param.name.capacity = ext_node->as.extension.recv_name.size + 1;
-        if (param->as.param.name.data == NULL)
-            goto param_err;
-
-        // link into parameter linklist
-        param->next                  = fun->as.fun_decl.first_param;
-        fun->as.fun_decl.first_param = param;
-
-        // link the function among other functions
-        node_AST_t *tmp = fun->next;
-        fun->next       = ext_node->next;
-        ext_node->next  = fun;
-
-        fun = tmp;
-
-        continue;
-
-    param_err:
-        ast_node_free(param);
-    internal_err:
-        err_code = INTERNAL_ERROR;
-        return false;
-    }
-
-    // free self
-    ast_type_free(ext_node->as.extension.recv_type);
-    dynamic_buffer_free(&ext_node->as.extension.recv_name);
-
-    return true;
-}
-
-/**
- * @brief Loads standard functions, their declarations are equivalent to normal functions' declarations
- *
- * @param symtab Symtable
- * @param fun_nodes [out] Linked list of standard function nodes
- * @return true Success
- * @return false Allocation failure
- *
- * @pre fun_nodes must not be NULL
- * @post fun_nodes should not be appended to the main AST - they don't behave like normal functions
- */
-bool input_standard_functions(symtable_t *symtab, node_AST_t **fun_nodes)
-{
-    // Valmem standard functions .toString, .toInt and .length will be rerouted to toStr, toInt and strLength
-
-    const char *standard_functions[] = {"print",        "readLine",        "readInt",     "readDouble", "toStr",
-                                        "toInt",        "strLength",       "subStr",      "ord",        "chr",
-                                        "readIntMaybe", "readDoubleMaybe", "readBoolean", "floor"};
-
-    datatype_t ret_types[] = {
-        DT_UNIT,             // print
-        DT_STRING,           // readLine
-        DT_INT,              // readInt
-        DT_DOUBLE,           // readDouble
-        DT_STRING,           // toStr
-        DT_INT,              // toInt
-        DT_INT,              // strLength
-        DT_STRING,           // subStr
-        DT_INT,              // ord
-        DT_STRING,           // chr
-        DT_INT | DT_UNIT,    // readIntMaybe
-        DT_DOUBLE | DT_UNIT, // readDoubleMaybe
-        DT_BOOL,             // readBoolean
-        DT_DOUBLE,           // floor
-    };
-
-    datatype_t parameters[][4] = {
-        {DT_INT | DT_DOUBLE | DT_BOOL | DT_STRING | DT_UNIT, DT_EMPTY}, // print
-        {DT_EMPTY},                                                     // readLine
-        {DT_EMPTY},                                                     // readInt
-        {DT_EMPTY},                                                     // readDouble
-        {DT_INT | DT_DOUBLE | DT_BOOL | DT_STRING | DT_UNIT, DT_EMPTY}, // toStr
-        {DT_DOUBLE, DT_EMPTY},                                          // toInt
-        {DT_STRING, DT_EMPTY},                                          // strLength
-        {DT_STRING, DT_INT, DT_INT, DT_EMPTY},                          // subStr
-        {DT_STRING, DT_INT, DT_EMPTY},                                  // ord
-        {DT_INT, DT_EMPTY},                                             // chr
-        {DT_EMPTY},                                                     // readIntMaybe
-        {DT_EMPTY},                                                     // readDoubleMaybe
-        {DT_EMPTY},                                                     // readBoolean
-        {DT_DOUBLE, DT_EMPTY},                                          // floor
-    };
-
-    node_AST_t *start = NULL;
-
-    for (size_t i = 0; i < sizeof(standard_functions) / sizeof(*standard_functions); i++)
-    {
-        // function node
-        node_AST_t *fun_node = ast_node_create(AST_FUN_DECL);
-        if (fun_node == NULL)
-            goto stand_err;
-
-        // return datatype
-        semantic_datatype_t *ret_val = ast_type_create();
-        if (ret_val == NULL)
-        {
-            ast_node_free(fun_node);
-            goto stand_err;
-        }
-        ret_val->has_been_semantized = true;
-        ret_val->base_type           = ret_types[i];
-
-        if (i == 13) // floor has no parentheses
-            fun_node->as.fun_decl.has_param_parens = false;
-
-        // set datatype
-        fun_node->as.fun_decl.ret_type = ret_val;
-
-        // link
-        fun_node->next = start;
-        start          = fun_node;
-
-        // resolve parameters
-        // the way I do this is I create the parameters and link them after the prev one
-        node_AST_t *prev_param = NULL;
-        for (size_t j = 0; j < sizeof(parameters[i]) / sizeof(parameters[i][0]); j++)
-        {
-            if (parameters[i][j] == DT_EMPTY)
-                break;
-
-            node_AST_t *param_node = ast_node_create(AST_PARAM);
-            if (param_node == NULL)
-                goto stand_err;
-            semantic_datatype_t *param_type = ast_type_create();
-            if (param_type == NULL)
-            {
-                ast_node_free(param_node);
-                goto stand_err;
-            }
-            param_type->has_been_semantized = true;
-            param_type->base_type           = parameters[i][j];
-            param_node->as.param.data_type  = param_type;
-
-            // link after prev
-            if (prev_param != NULL)
-                prev_param->next = param_node;
-            else
-                fun_node->as.fun_decl.first_param = param_node;
-
-            prev_param = param_node;
-        }
-
-        // params added, now add to symtable
-        symtable_element_t *fel = symtable_lookup_add(symtab, standard_functions[i]);
-        if (fel == NULL)
-            goto stand_err;
-
-        fel->datatype      = ret_val;
-        fel->type          = STE_FUNCTION;
-        fel->fun_res_state = RS_RESOLVED;
-        fel->fun_node      = fun_node;
-
-        continue;
-
-    stand_err:
-        err_code = INTERNAL_ERROR;
-        ast_node_free(start);
-    }
-
-    *fun_nodes = start;
     return true;
 }
