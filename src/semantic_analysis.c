@@ -2,7 +2,7 @@
  * @file semantic_analysis.c
  * @author Antonín Hrnčíř [xhrncia00]
  * @brief File with definitions of functions for semantic analysis
- * @date 2026-10-07
+ * @date 2026-11-24
  */
 
 #define _POSIX_C_SOURCE 200809L // for strdup to work on C11
@@ -13,11 +13,22 @@
 #include <assert.h>
 #include <string.h>
 
+// error code global var
+error_code_t err_code = LEXICAL_ERROR;
+
+// helper macros for return
 #define sem_ret_err (int)(err_code)
 #define sem_ret_ok  0
 
-// error code global var
-error_code_t err_code = LEXICAL_ERROR;
+// global pointer to the function that is now being resolved
+node_AST_t *resolving_func = NULL;
+
+// Helper macro for better error reports (includes function that is being resolved (if possible))
+// AI Disclaimer: I used Google Gemini to generate this macro
+#define SEM_ERR(format, ...)                                                               \
+    error_report(err_code, "%s%s%s" format, resolving_func != NULL ? "in function '" : "", \
+                 resolving_func != NULL ? resolving_func->as.fun_decl.name.data : "",      \
+                 resolving_func != NULL ? "': " : "", ##__VA_ARGS__)
 
 /* -----------------------PSEUDO SCOPE STACK------------------------- */
 
@@ -49,6 +60,7 @@ static inline void scope_stack_free(scope_stack_t *scope_stack)
 
 /* ------------------------------------------------------------------ */
 
+// TODO move this
 bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *stack, semantic_datatype_t *ret_dt);
 bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, scope_stack_t *stack,
                       semantic_datatype_t *ret_val);
@@ -59,19 +71,13 @@ bool input_standard_functions(symtable_t *symtab, node_AST_t **fun_nodes);
 bool resolve_case_class(node_AST_t *class_node, symtable_t symtable);
 bool resolve_type_alias(node_AST_t *alias_node, symtable_t symtable);
 
+/* -----------------------IDENTIFIER APPENDS------------------------- */
+/* Functions that help append scope number or '*e' to identifiers */
+
 /// The length of UINT32_MAX if written as a string
 #define UINT_LIMIT_STRLEN 10
 
 unsigned scope_number = 0;
-
-// global pointer to the function that is now being resolved
-node_AST_t *resolving_func = NULL;
-
-// AI Disclaimer: I used Google Gemini to generate this macro
-#define SEM_ERR(format, ...)                                                               \
-    error_report(err_code, "%s%s%s" format, resolving_func != NULL ? "in function '" : "", \
-                 resolving_func != NULL ? resolving_func->as.fun_decl.name.data : "",      \
-                 resolving_func != NULL ? "': " : "", ##__VA_ARGS__)
 
 /**
  * @brief Appends '&' and scope id (from top of stack) to identifier ("id" -> "id&2" (for scope 2))
@@ -128,6 +134,8 @@ static inline bool add_e_to_id(dynamic_buffer_t *identifier)
 {
     return (dynamic_buffer_putchar(identifier, '*') && dynamic_buffer_putchar(identifier, 'e'));
 }
+
+/* ------------------------------------------------------------------ */
 
 /* -----------------------DATATYPE HANDLING-------------------------- */
 
@@ -600,6 +608,19 @@ bool semantic_datatype_input_classes(semantic_datatype_t *datatype, symtable_t s
 
 /* ------------------------------------------------------------------ */
 
+/* -----------------------OTHER HELPER FUNCTIONS--------------------- */
+
+/**
+ * @brief Finds identifier in symtable, taking into account scope and shadowing
+ *
+ * @param identifier Identifier's dynamic buffer
+ * @param symtable symtable
+ * @param stack scope stack
+ * @return symtable_element_t* Found element or NULL (not found)
+ *
+ * @pre identifier must be unchanged since semantic_analysis
+ * @post identifier now has appended scope number "id" -> "id&12"
+ */
 symtable_element_t *find_id_in_symtable(dynamic_buffer_t *identifier, symtable_t symtable, scope_stack_t *stack)
 {
     size_t orig_stack_count = stack->count;
@@ -694,6 +715,15 @@ standard_func_pass:
     return memb_el;
 }
 
+/**
+ * @brief Attempts to insert CAST_INT2FLOAT to the block's last expression (which holds the body eval)
+ *
+ * @param body_node AST_BLOCK node
+ * @return true Success
+ * @return false Fail
+ *
+ * @pre body_node MUST be AST_BLOCK, otherwise UB
+ */
 bool body_insert_cast(node_AST_t *body_node)
 {
     // keep track of the two last statements
@@ -731,6 +761,20 @@ bool body_insert_cast(node_AST_t *body_node)
     return true;
 }
 
+/* ------------------------------------------------------------------ */
+
+/**
+ * @brief Resolves an expression, saves result into res_dt
+ *
+ * @param expr expression node
+ * @param symtable pointer to symtable_t
+ * @param stack scope stack
+ * @param res_dt [out] datatype of the result of the expression
+ * @return true Success
+ * @return false Fail (sets err_code)
+ *
+ * @pre res_dt must not be NULL and must be allocated and initialized
+ */
 bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *stack, semantic_datatype_t *res_dt)
 {
     // information if the function should skip the first parameter (already has been resolved in member access)
@@ -739,7 +783,8 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
     // To resolve an expression, all datatypes included must be the same (I think (hope))
     switch (expr->type)
     {
-    // binary operator
+
+    /* BINARY OPERATOR */
     case AST_BIN_OP:
 
         // both sides must be the same datatype
@@ -938,8 +983,9 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
 
         // here, it got through all checks, so valid
         break;
+    /* END OF BINARY OPERATOR */
 
-    // fun call
+    /* FUNCTION CALL */
     case AST_FUNC_CALL:
 
     func_call_resol:
@@ -1170,7 +1216,9 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         }
 
         break;
+    /* END OF FUNCTION CALL */
 
+    /* LITERAL */
     case AST_LITERAL:
 
         // just reroute the literal type into the macro
@@ -1194,7 +1242,9 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         }
 
         break;
+    /* END OF LITERAL */
 
+    /* INTERPOLATED STRING */
     case AST_IPS_STRING:
 
         // in this case, it is needed to check if all parts of the IPS are resolvable, only then return true with string
@@ -1254,8 +1304,9 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         }
 
         break;
+    /* END OF INTERPOLATED STRING */
 
-    // if (expression or not)
+    /* IF STATEMENT */
     case AST_IF:
 
         // eval expression with cond, must be of type Bool
@@ -1327,8 +1378,9 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             res_dt->base_type |= DT_UNIT;
 
         break;
+    /* END OF IF STATEMENT */
 
-    // case class match (I HATE ALGEBDT (unfathomably much))
+    /* MATCH STATEMENT */ // (I HATE this one)
     case AST_MATCH:
 
         // resolve tested expression
@@ -1603,7 +1655,9 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         ast_type_free(tested_dt);
 
         return false;
+    /* END OF MATCH STATEMENT */
 
+    /* MEMBER FUNCTION CALL OR CASE CLASS ACCESS */
     case AST_MEMBER_ACCESS:
 
         // member access means smth.smth or smth.smth(smth, ...)
@@ -1743,6 +1797,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
 
         // jump back to resolve function call
         goto func_call_resol;
+        /* END OF MEMBER FUNCTION CALL OR CASE CLASS ACCESS */
 
     default:
         // shouldn't happen
@@ -1759,7 +1814,19 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
     return true;
 }
 
-// PRE - THIS FUNCTION DOES NOT INCREASE SCOPE_NUMBER (need to do it beforehand)
+/**
+ * @brief Resolves a block and saves its value into ret_dt
+ *
+ * @param block_p AST_BLOCK node
+ * @param symtable symtable pointer
+ * @param stack scope stack
+ * @param ret_dt [out] eval of the body's datatype
+ * @return true Success
+ * @return false Fail (sets err_code)
+ *
+ * @pre block_p must be AST_BLOCK, ret_dt mustn't be NULL and must be allocated
+ * @pre This function does NOT push or pop scope number - it should be done before calling her
+ */
 bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *stack, semantic_datatype_t *ret_dt)
 {
     assert(block_p->type == AST_BLOCK); // TODO debug
@@ -2141,6 +2208,18 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
     return true;
 }
 
+/**
+ * @brief Resolves a function and saves its return value to ret_val
+ *
+ * @param ste_function function's symtable entry
+ * @param symtable symtable pointer
+ * @param stack scope stack
+ * @param ret_val [out] return value of function
+ * @return true Success
+ * @return false Fail (sets err_code)
+ *
+ * @pre ret_val must not be NULL and must be allocated
+ */
 bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, scope_stack_t *stack,
                       semantic_datatype_t *ret_val)
 {
@@ -2267,6 +2346,14 @@ func_res_pass:
     return true;
 }
 
+/**
+ * @brief Resolves case class's datatype
+ *
+ * @param class_node AST_CASE_CLASS node
+ * @param symtable symtable
+ * @return true Success
+ * @return false Fail (sets err_code)
+ */
 bool resolve_case_class(node_AST_t *class_node, symtable_t symtable)
 {
     // find in symtable
@@ -2370,6 +2457,14 @@ bool resolve_case_class(node_AST_t *class_node, symtable_t symtable)
     return true;
 }
 
+/**
+ * @brief Resolves type alias' datatype
+ *
+ * @param alias_node AST_TYPE_ALIAS node
+ * @param symtable symtable
+ * @return true Success
+ * @return false Fail (sets err_code)
+ */
 bool resolve_type_alias(node_AST_t *alias_node, symtable_t symtable)
 {
     // find in symtable
@@ -2428,12 +2523,13 @@ int semantic_analysis(node_AST_t *ast_head)
     bool main_encountered = false; // info on whether main function has been encountered already
 
     // add standard functions
-    node_AST_t *standard_funcs;
+    node_AST_t *standard_funcs; // standard_funcs is detached from the AST, since it's not needed there
     input_standard_functions(&symtable, &standard_funcs);
 
-    // load all top-level constructs
-    // basically, I'm loading them all to minimise unresolved issues
-    // and then to make resolution possible
+    /* FIRST ITERATION */
+    // Only a partial iteration (just global)
+    // load all top-level constructs to make resolution possible
+
     while (curr_node != NULL)
     {
         switch (curr_node->type)
@@ -2635,12 +2731,21 @@ int semantic_analysis(node_AST_t *ast_head)
     // reset the curr node to the start
     curr_node = ast_head->as.program.first_decl;
 
+    /* END OF FIRST ITERATION */
+
+    /* SECOND ITERATION */
+    // making types readable for code gen
+
     if (!convert_all_types(ast_head, symtable))
     {
         goto err_exit;
     }
 
-    // global functions and variables
+    /* END OF SECOND ITERATION */
+
+    /* THIRD ITERATION */
+    // Resolving just the functions
+
     while (curr_node != NULL)
     {
         if (curr_node->type == AST_FUN_DECL)
@@ -2696,6 +2801,8 @@ int semantic_analysis(node_AST_t *ast_head)
         curr_node = curr_node->next;
     }
 
+    /* END OF THIRD ITERATION */
+
     symtable_free(symtable);
     scope_stack_free(&scope_stack);
     ast_node_free(standard_funcs);
@@ -2709,6 +2816,14 @@ err_exit_early:
     return sem_ret_err;
 }
 
+/**
+ * @brief Converts all datatypes in AST to be readable for code gen, inlines all type aliases
+ *
+ * @param ast_head AST_PROGRAM node
+ * @param symtab symtable
+ * @return true Success
+ * @return false Fail (sets err_code)
+ */
 bool convert_all_types(node_AST_t *ast_head, symtable_t symtab)
 {
     node_AST_t *curr_node = ast_head->as.program.first_decl;
@@ -2766,6 +2881,14 @@ bool convert_all_types(node_AST_t *ast_head, symtable_t symtab)
     return true;
 }
 
+/**
+ * @brief Recursively converts all datatypes of a subtree for code gen
+ *
+ * @param node ast node of the subtree
+ * @param symtab symtable
+ * @return true Success
+ * @return false Fail (sets err_code)
+ */
 bool convert_type_rec(node_AST_t *node, symtable_t symtab)
 {
     if (node == NULL)
@@ -2879,6 +3002,13 @@ bool convert_type_rec(node_AST_t *node, symtable_t symtab)
     return true;
 }
 
+/**
+ * @brief Converts extension's functions to equivalent normal functions
+ *
+ * @param ext_node AST_EXTENSION node
+ * @return true Success
+ * @return false Fail (sets err_code)
+ */
 bool convert_extension(node_AST_t *ext_node)
 {
     assert(ext_node->type == AST_EXTENSION); // TODO debug
@@ -2945,6 +3075,17 @@ bool convert_extension(node_AST_t *ext_node)
     return true;
 }
 
+/**
+ * @brief Loads standard functions, their declarations are equivalent to normal functions' declarations
+ *
+ * @param symtab Symtable
+ * @param fun_nodes [out] Linked list of standard function nodes
+ * @return true Success
+ * @return false Allocation failure
+ *
+ * @pre fun_nodes must not be NULL
+ * @post fun_nodes should not be appended to the main AST - they don't behave like normal functions
+ */
 bool input_standard_functions(symtable_t *symtab, node_AST_t **fun_nodes)
 {
     // Valmem standard functions .toString, .toInt and .length will be rerouted to toStr, toInt and strLength
