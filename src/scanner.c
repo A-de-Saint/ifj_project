@@ -966,10 +966,11 @@ static int skip_comments(void)
  * - If spaces_count == current_indent: no tokens generates.
  *
  * @param spaces_count Number of spaces (indentation) at the start of current not empty line
+ * @param report Pointer to the scan report to update with error flags
  * @return true Indentation updated successfully
  * @return false Inconsistent indentation or memory error
  */
-static bool update_indentation(const unsigned spaces_count)
+static bool update_indentation(const unsigned spaces_count, scan_report_t *report)
 {
     const int bracket_counter = mode_stack_get_bracket_counter(&mode_stack);
 
@@ -979,7 +980,8 @@ static bool update_indentation(const unsigned spaces_count)
         const unsigned last_logical_line_indent = indent_stack_top(&indent_stack);
         if (spaces_count <= last_logical_line_indent)
         {
-            error_report(LEXICAL_ERROR, "New line inside parentheses must be indented more than the last logical line");
+            error_report(SYNTAX_ERROR, "New line inside parentheses must be indented more than the last logical line");
+            // Syntax error: do NOT set REPORT_LEXICAL_ERROR in report
             return false;
         }
 
@@ -995,12 +997,20 @@ static bool update_indentation(const unsigned spaces_count)
         if (!token_queue_push(&token_queue, &indent_token))
         {
             error_report(INTERNAL_ERROR, "Memory allocation failed when queuing indent token");
+            if (report != NULL)
+            {
+                *report |= REPORT_ALLOC_FAIL;
+            }
             return false;
         }
 
         if (!indent_stack_push(&indent_stack, spaces_count))
         {
             error_report(INTERNAL_ERROR, "Memory allocation failed when pushing to indent stack");
+            if (report != NULL)
+            {
+                *report |= REPORT_ALLOC_FAIL;
+            }
             return false;
         }
 
@@ -1016,6 +1026,10 @@ static bool update_indentation(const unsigned spaces_count)
             if (!token_queue_push(&token_queue, &dedent_token))
             {
                 error_report(INTERNAL_ERROR, "Memory allocation failed when queuing dedent token");
+                if (report != NULL)
+                {
+                    *report |= REPORT_ALLOC_FAIL;
+                }
                 return false;
             }
 
@@ -1026,6 +1040,10 @@ static bool update_indentation(const unsigned spaces_count)
         if (spaces_count != indent_stack_top(&indent_stack))
         {
             error_report(LEXICAL_ERROR, "Inconsistent indentation level, does not match any outer block");
+            if (report != NULL)
+            {
+                *report |= REPORT_LEXICAL_ERROR;
+            }
             return false;
         }
 
@@ -1043,14 +1061,15 @@ static bool update_indentation(const unsigned spaces_count)
  * Line only with whitespace/comments is empty and tabs are allowed (LF is consumed).
  * If the line isn't empty:
  * - Checks for tabs in indentation (lexical error)
- * - Calls update_indentation(spaces_counter) to generate INDENT/DEDENT tokens
+ * - Calls update_indentation(spaces_counter, report) to generate INDENT/DEDENT tokens
  * - Does not consume any non-whitespace/comment characters
  *
+ * @param report Pointer to the scan report to update with error flags
  * @retval 1  The line is empty (LF consumed)
  * @retval 0  The line is not empty (indentation updated, first code character in peek(0))
- * @retval -1 Lexical or indentation error occurred
+ * @retval -1 Lexical, syntax, or indentation error occurred
  */
-static int is_line_empty(void)
+static int is_line_empty(scan_report_t *report)
 {
     unsigned spaces_counter = 0;
     bool tab_in_indentation = false;
@@ -1095,6 +1114,10 @@ static int is_line_empty(void)
             const int comment_status = skip_comments();
             if (comment_status == -1)
             {
+                if (report != NULL)
+                {
+                    *report |= REPORT_LEXICAL_ERROR;
+                }
                 return -1;
             }
 
@@ -1119,10 +1142,14 @@ static int is_line_empty(void)
             if (tab_in_indentation)
             {
                 error_report(LEXICAL_ERROR, "Tabulator character used for indentation on a non-empty line");
+                if (report != NULL)
+                {
+                    *report |= REPORT_LEXICAL_ERROR;
+                }
                 return -1;
             }
 
-            if (!update_indentation(spaces_counter))
+            if (!update_indentation(spaces_counter, report))
             {
                 return -1;
             }
@@ -1192,10 +1219,9 @@ static bool handle_newline(const scan_options_t options, scan_report_t *report, 
 
     while (true)
     {
-        const int line_status = is_line_empty();
+        const int line_status = is_line_empty(report);
         if (line_status == -1)
         {
-            *report |= REPORT_LEXICAL_ERROR;
             return false;
         }
 
