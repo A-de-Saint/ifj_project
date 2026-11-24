@@ -1048,7 +1048,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             {
                 // this works as a copy without pointer failures
                 semantic_datatype_clear(res_dt);
-                if (!datatypes_combine(res_dt, func_st->datatype))
+                if (!semantic_datatype_copy(res_dt, func_st->datatype))
                 {
                     err_code = INTERNAL_ERROR;
                     return false;
@@ -1154,7 +1154,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             }
 
             // set res_dt to the result
-            if (!datatypes_combine(res_dt, func_st->datatype))
+            if (!semantic_datatype_copy(res_dt, func_st->datatype))
             {
                 err_code = INTERNAL_ERROR;
                 return false;
@@ -1244,9 +1244,9 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
 
         assert(id_elem->datatype != NULL); // TODO debug
 
-        // acts as datatype_copy
+        // datatype_copy to res_dt
         semantic_datatype_clear(res_dt);
-        bool cpy_res = datatypes_combine(res_dt, id_elem->datatype);
+        bool cpy_res = semantic_datatype_copy(res_dt, id_elem->datatype);
         if (!cpy_res)
         {
             err_code = INTERNAL_ERROR;
