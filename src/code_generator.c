@@ -704,7 +704,6 @@ STATIC bool gen_function(node_AST_t *fn, FILE *out)
 }
 
 // builtins with a fixed label; arguments come on the stack, the result is pushed back
-//#ifdef I_HATE_ALGEBDT__
 static const char BUILTINS_CODE[] = "LABEL fn$readInt\n"
                                     "READ GF@%tmp1 int\n"
                                     "TYPE GF@%tmp2 GF@%tmp1\n"
@@ -783,7 +782,6 @@ static const char BUILTINS_CODE[] = "LABEL fn$readInt\n"
                                     "RETURN\n"
                                     "LABEL fn$subStr$err\n"
                                     "EXIT int@40\n";
-//#endif
 
 bool generate_code(node_AST_t *program, FILE *out)
 {
