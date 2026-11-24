@@ -1054,6 +1054,7 @@ static int is_line_empty(void)
 {
     unsigned spaces_counter = 0;
     bool tab_in_indentation = false;
+    bool only_spaces_yet = true;
 
     while (true)
     {
@@ -1061,11 +1062,15 @@ static int is_line_empty(void)
 
         if (character == ' ')
         {
-            spaces_counter++;
+            if (only_spaces_yet)
+            {
+                spaces_counter++;
+            }
             consume();
         }
         else if (character == '\t')
         {
+            only_spaces_yet = false;
             tab_in_indentation = true;
             consume();
         }
@@ -1106,6 +1111,7 @@ static int is_line_empty(void)
 
             // comment_status == 1: single line block comment on this line
             // Continue scanning the remainder of the line
+            only_spaces_yet = false;
         }
         else
         {
