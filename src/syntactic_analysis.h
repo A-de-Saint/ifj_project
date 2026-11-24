@@ -83,6 +83,11 @@ node_AST_t *match(scan_report_t *report, token_t *Token, node_AST_t *tested_expr
 node_AST_t *atom(scan_report_t *report, token_t *Token);
 
 /**
+ * @brief Functions thats frees all resources and quits the analysis completely.
+ */
+void die(error_code_t A);
+
+/**
  * @brief Get token with flag SEMICOLON_FORBIDDEN
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
@@ -102,10 +107,5 @@ void all_allowed(scan_report_t *report, token_t *Token);
  * @param Token A variable to store current token
  */
 void nothing_allowed(scan_report_t *report, token_t *Token);
-
-/**
- * @brief Functions thats frees all resources and quits the analysis completely.
- */
-void die(error_code_t A);
 
 #endif

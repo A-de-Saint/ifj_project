@@ -353,11 +353,11 @@ void no_semicolon(scan_report_t *report, token_t *token)
             die(INTERNAL_ERROR);
         }
         else if (REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
-            DIE(SYNTAX_ERROR);
+            die(SYNTAX_ERROR);
         else if (REPORT_CONTAINS_FLAG(*report, REPORT_LEXICAL_ERROR))
-            DIE(LEXICAL_ERROR);
+            die(LEXICAL_ERROR);
         else
-            DIE(SYNTAX_ERROR);
+            die(SYNTAX_ERROR);
     }
 
     hanging_token = false;
@@ -382,9 +382,9 @@ void all_allowed(scan_report_t *report, token_t *token)
             die(INTERNAL_ERROR);
         }
         else if (REPORT_CONTAINS_FLAG(*report, REPORT_LEXICAL_ERROR))
-            DIE(LEXICAL_ERROR);
+            die(LEXICAL_ERROR);
         else
-            DIE(SYNTAX_ERROR);
+            die(SYNTAX_ERROR);
     }
 
     hanging_token = false;
@@ -416,9 +416,9 @@ void nothing_allowed(scan_report_t *report, token_t *token)
             die(SYNTAX_ERROR);
         }
         else if (REPORT_CONTAINS_FLAG(*report, REPORT_LEXICAL_ERROR))
-            DIE(LEXICAL_ERROR);
+            die(LEXICAL_ERROR);
         else
-            DIE(SYNTAX_ERROR);
+            die(SYNTAX_ERROR);
     }
 
     if (REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
@@ -1231,9 +1231,9 @@ node_AST_t *body_on_line(scan_report_t *report, token_t *token)
         can_be_anything                        = ast_node_create(AST_RETURN);
         can_be_anything->as._return.expression = NULL;
         all_allowed(report, token);
-        if ((token->type == TT_KEYWORD && token->value.keyword == K_IF) ||
+        if ((token->type == TT_KEYWORD && token->value.keyword == K_IF) || (
             is_standard_expression(token) && !(REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ) ||
-                                               REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ)))
+                                               REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))))
         {
             hanging_token                          = true;
             can_be_anything->as._return.expression = expression(report, token);
