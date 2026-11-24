@@ -839,7 +839,11 @@ TEST(ComplexAstExtensionsTest, AlgebDtNestedMatchAndAllPatternForms)
         node_AST_t *b2 = nth_node(outer_m->as.match_stmt.first_case, 2);
         EXPECT_EQ(b2->as.case_branch.pat_kind, CASE_PAT_CONSTRUCT);
         ASSERT_EQ(count_nodes(b2->as.case_branch.first_destruct_id), 2u);
-        node_AST_t *inner_m = b2->as.case_branch.body_expr;
+
+        node_AST_t *inner_block = b2->as.case_branch.body_expr;
+        ASSERT_EQ(inner_block->type, AST_BLOCK);
+
+        node_AST_t *inner_m = inner_block->as.block.first_stmt;
         ASSERT_EQ(inner_m->type, AST_MATCH);
         expect_ident(inner_m->as.match_stmt.tested_expr, "tag");
         ASSERT_EQ(count_nodes(inner_m->as.match_stmt.first_case), 2u);
@@ -948,7 +952,7 @@ TEST(ErrorAndFalsePositiveTest, LexicalErrorsIndentationTabsAndComments)
     EXPECT_LEXICAL_ERR(
         "import ifj26.*\n@main def main(): Unit =\n    if true then\n        val x = 1\n      val y = 2\n");
 
-    EXPECT_LEXICAL_ERR("import ifj26.*\n@main def main(): Unit =\n    val x = (1 +\n    2)\n");
+    EXPECT_SYNTAX_ERR("import ifj26.*\n@main def main(): Unit =\n    val x = (1 +\n    2)\n");
 
     EXPECT_LEXICAL_ERR("import ifj26.*\n@main def main(): Unit =\n    /* multi\n       line */ val x = 1\n");
 

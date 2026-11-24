@@ -86,6 +86,7 @@ if (TARGET libsyntactic_analysis)
     target_link_libraries(libsyntactic_analysis PUBLIC libscanner)
 endif()
 
+
 if (TARGET libsemantic_analysis)
     target_sources(libsemantic_analysis PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/../src/ast.c"

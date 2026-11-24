@@ -353,9 +353,11 @@ void no_semicolon(scan_report_t *report, token_t *token)
             die(INTERNAL_ERROR);
         }
         else if (REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
-            die(SYNTAX_ERROR);
+            DIE(SYNTAX_ERROR);
+        else if (REPORT_CONTAINS_FLAG(*report, REPORT_LEXICAL_ERROR))
+            DIE(LEXICAL_ERROR);
         else
-            die(LEXICAL_ERROR);
+            DIE(SYNTAX_ERROR);
     }
 
     hanging_token = false;
@@ -379,9 +381,12 @@ void all_allowed(scan_report_t *report, token_t *token)
         {
             die(INTERNAL_ERROR);
         }
+        else if (REPORT_CONTAINS_FLAG(*report, REPORT_LEXICAL_ERROR))
+            DIE(LEXICAL_ERROR);
         else
-            die(LEXICAL_ERROR);
+            DIE(SYNTAX_ERROR);
     }
+
     hanging_token = false;
 }
 
@@ -410,9 +415,12 @@ void nothing_allowed(scan_report_t *report, token_t *token)
         {
             die(SYNTAX_ERROR);
         }
+        else if (REPORT_CONTAINS_FLAG(*report, REPORT_LEXICAL_ERROR))
+            DIE(LEXICAL_ERROR);
         else
-            die(LEXICAL_ERROR);
+            DIE(SYNTAX_ERROR);
     }
+
     if (REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
     {
         die(SYNTAX_ERROR);
