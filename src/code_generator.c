@@ -27,6 +27,13 @@ typedef struct var_entry {
     struct var_entry *prev; // previous variable
 } var_entry_t;
 
+typedef struct {
+    const char *iter;
+    const char *end;
+    const char *step;
+    unsigned id;
+} for_context_t;
+
 STATIC dynamic_buffer_t defvars;
 STATIC dynamic_buffer_t body;
 STATIC unsigned label_counter = 0;
@@ -472,6 +479,177 @@ static bool gen_ips_string(node_AST_t *n)
     return true;
 }
 
+static bool gen_for_guards(node_AST_t *n, const for_context_t *ctx)
+{
+    node_AST_t *guard = n->as.for_stmt.first_guard;
+
+    while (guard != NULL)
+    {
+        if (!gen_expr(guard))
+        {
+            return false;
+        }
+
+        if (!emit("PUSHS bool@false")
+            || !emit_fmt("JUMPIFEQS for$%u$update", ctx->id))
+        {
+            return false;
+        }
+
+        guard = guard->next;
+    }
+
+    return true;
+}
+
+static bool gen_for_condition(node_AST_t *n, const for_context_t *ctx)
+{
+    // to or until
+    bool inclusive = n->as.for_stmt.range_kind == FOR_RANGE_TO;
+
+    if (!emit_op1("PUSHS", ctx->step)
+        || !emit("PUSHS int@0")
+        || !emit("LTS")
+        || !emit("PUSHS bool@true")
+        || !emit_fmt("JUMPIFEQS for$%u$negative", ctx->id))
+    {
+        return false;
+    }
+
+    // positive step
+    if (!emit_op1("PUSHS", ctx->iter)
+        || !emit_op1("PUSHS", ctx->end))
+    {
+        return false;
+    }
+
+    if (inclusive)
+    {
+        // iter <= end
+        if (!emit("GTS") || !emit("NOTS"))
+            return false;
+    }
+    else
+    {
+        // iter < end
+        if (!emit("LTS"))
+            return false;
+    }
+
+    if (!emit("PUSHS bool@false")
+        || !emit_fmt("JUMPIFEQS for$%u$end", ctx->id)
+        || !emit_fmt("JUMP for$%u$body", ctx->id))
+    {
+        return false;
+    }
+
+    // negative step
+    if (!emit_fmt("LABEL for$%u$negative", ctx->id)
+        || !emit_op1("PUSHS", ctx->iter)
+        || !emit_op1("PUSHS", ctx->end))
+    {
+        return false;
+    }
+
+    if (inclusive)
+    {
+        // iter >= end
+        if (!emit("LTS") || !emit("NOTS"))
+            return false;
+    }
+    else
+    {
+        // iter > end
+        if (!emit("GTS"))
+            return false;
+    }
+
+    if (!emit("PUSHS bool@false")
+        || !emit_fmt("JUMPIFEQS for$%u$end", ctx->id))
+    {
+        return false;
+    }
+
+    return emit_fmt("LABEL for$%u$body", ctx->id);
+}
+
+static bool gen_for_init(node_AST_t *n, for_context_t *ctx)
+{
+    ctx->end = declare_var("%for_end");
+    ctx->step = declare_var("%for_step");
+
+    if (ctx->end == NULL || ctx->step == NULL)
+    {
+        return false;
+    }
+
+    if (!gen_expr(n->as.for_stmt.start_expr))
+    {
+        return false;
+    }
+        
+    if (!gen_expr(n->as.for_stmt.end_expr))
+    {
+        return false;
+    }
+
+    if (!emit_op1("POPS", ctx->end))
+    {
+        return false;
+    }
+
+    if (n->as.for_stmt.step_expr == NULL)
+    {
+        if (!emit("PUSHS int@1"))
+        {
+            return false;
+        }
+    }
+    else
+    {
+        if (!gen_expr(n->as.for_stmt.step_expr))
+        {
+            return false;
+        }
+    }
+
+    if (!emit_op1("POPS", ctx->step))
+    {
+        return false;
+    }
+    
+    ctx->iter = declare_var(n->as.for_stmt.iter_name.data);
+
+    if (ctx->iter == NULL)
+    {
+        return false;
+    }
+
+    return emit_op1("POPS", ctx->iter);
+}
+
+static bool gen_for(node_AST_t *n)
+{
+    var_entry_t *saved_scope = vars_top;
+
+    for_context_t ctx = {0};
+    ctx.id = ++label_counter;
+
+    bool ok = gen_for_init(n, &ctx)
+        && emit_fmt("LABEL for$%u$start", ctx.id)
+        && gen_for_condition(n, &ctx)
+        && gen_for_guards(n, &ctx)
+        && gen_body(n->as.for_stmt.body, false)
+        && emit_fmt("LABEL for$%u$update", ctx.id)
+        && emit_fmt("ADD %s %s %s", ctx.iter, ctx.iter, ctx.step)
+        && emit_fmt("JUMP for$%u$start", ctx.id)
+        && emit_fmt("LABEL for$%u$end", ctx.id);
+
+    scope_restore(saved_scope);
+
+    return ok;
+}
+
 static bool gen_call(node_AST_t *call)
 {
     const char *name = call->as.func_call.func_name.data;
@@ -620,6 +798,12 @@ STATIC bool gen_stmt(node_AST_t *n, bool keep_value)
                 return false;
             break;
         }
+        case AST_FOR: {
+            if (!gen_for(n))
+                return false;
+            break;
+        }
+
         default:
             // anything else is an expression used a command
             if (!gen_expr(n))
@@ -804,7 +988,9 @@ bool generate_code(node_AST_t *program, FILE *out)
     for (node_AST_t *d = program->as.program.first_decl; d != NULL; d = d->next)
     {
         if (d->type == AST_FUN_DECL && d->as.fun_decl.is_main)
+        {
             main_name = d->as.fun_decl.name.data;
+        }
     }
 
     bool ok = main_name != NULL
@@ -822,7 +1008,9 @@ bool generate_code(node_AST_t *program, FILE *out)
     for (node_AST_t *d = program->as.program.first_decl; ok && d != NULL; d = d->next)
     {
         if (d->type == AST_FUN_DECL)
+        {
             ok = gen_function(d, out);
+        }
         // TODO: AST_EXTENSION, AST_CASE_CLASS, AST_TYPE_ALIAS
     }
 
