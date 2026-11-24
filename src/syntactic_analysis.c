@@ -1442,10 +1442,10 @@ node_AST_t *identif_tail(scan_report_t *report, token_t *token, dynamic_buffer_t
         if (token->type == TT_BRACKET_OPEN)
         {
             parens_found = true;
-            /// So arguments can be empty
             how_deep_in_brackets++;
             in_brackets = true;
 
+            /// So arguments can be empty
             ARGUMENTS(args);
 
             // i left arguments so i am one less deep in brackets
@@ -1475,7 +1475,7 @@ node_AST_t *identif_tail(scan_report_t *report, token_t *token, dynamic_buffer_t
         }
         else
         {
-            // . was present its a member acces
+            // . was present -> its a member acces
             curr                               = ast_node_create(AST_MEMBER_ACCESS);
             curr->as.member_access.target      = node;
             curr->as.member_access.member_name = name;
