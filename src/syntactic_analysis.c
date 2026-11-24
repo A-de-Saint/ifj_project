@@ -1554,7 +1554,7 @@ node_AST_t *case_loop(scan_report_t *report, token_t *Token)
             DIE(SYNTAX_ERROR);
         }
 
-        vratak->as.case_branch.body_expr = expression(report, Token);
+        vratak->as.case_branch.body_expr = body(report, Token);
     }
     else
     {
@@ -1685,7 +1685,7 @@ node_AST_t *case_loop(scan_report_t *report, token_t *Token)
             DIE(SYNTAX_ERROR);
         }
 
-        vratak->as.case_branch.body_expr = expression(report, Token);
+        vratak->as.case_branch.body_expr = body(report, Token);
 
         NoSemicolon(report, Token);
         if (Token->type == TT_DEDENT)

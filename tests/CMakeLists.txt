@@ -97,6 +97,7 @@ if (TARGET libsemantic_analysis)
         "${CMAKE_CURRENT_SOURCE_DIR}/../src/util.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/../src/error.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/../src/scanner.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/semantic_util.c"
     )
 endif()
 
