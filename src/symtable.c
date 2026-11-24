@@ -255,7 +255,10 @@ bool symtable_remove_key(symtable_t symtable, symtable_key_t key)
             if (strcmp(slot->data.key, key) == 0)
             {
                 free((void *)slot->data.key); // void * retype needed for discarding const
-                slot->data.key = NULL;
+
+                // reset everything to zeros
+                memset(&slot->data, 0, sizeof(struct symtable_element));
+
                 symtable->count--;
                 return true;
             }

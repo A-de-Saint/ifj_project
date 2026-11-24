@@ -89,3 +89,32 @@ endif()
 if (TARGET syntactic_analysis_test)
     target_link_options(syntactic_analysis_test PRIVATE "-Wl,--wrap=ast_node_free")
 endif()
+
+if (TARGET libsemantic_analysis)
+    target_sources(libsemantic_analysis PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/ast.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/symtable.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/util.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/error.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/scanner.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/semantic_util.c"
+    )
+endif()
+
+# Black-box tests (ifj26_compiler + ic26int)
+find_package(Python3 COMPONENTS Interpreter)
+if (Python3_FOUND)
+    file(GLOB_RECURSE BLACK_BOX_TESTS "${CMAKE_CURRENT_SOURCE_DIR}/black_box/*.scala")
+    foreach(BB_TEST ${BLACK_BOX_TESTS})
+        file(RELATIVE_PATH BB_REL "${CMAKE_CURRENT_SOURCE_DIR}/black_box" "${BB_TEST}")
+        string(REGEX REPLACE "\\.scala$" "" BB_NAME "${BB_REL}")
+        add_test(
+            NAME "black_box/${BB_NAME}"
+            COMMAND ${Python3_EXECUTABLE}
+                "${CMAKE_CURRENT_SOURCE_DIR}/black_box_test.py"
+                --no-color
+                "${BB_TEST}"
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.."
+        )
+    endforeach()
+endif()

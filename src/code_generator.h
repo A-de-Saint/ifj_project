@@ -1,6 +1,7 @@
 /**
  * @file code_generator.h
  * @author Michal Česal [xcesalm00]
+ * @author Michal Česal [xcesalm00]
  * @brief Header for the final compiled code generator
  * @date 2026-10-07
  */

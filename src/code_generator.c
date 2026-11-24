@@ -1,6 +1,7 @@
 /**
  * @file code_generator.c
  * @author Michal Česal [xcesalm00]
+ * @author Michal Česal [xcesalm00]
  * @brief File with definitions of functions that generate the final compiled code
  * @date 2026-10-07
  */
