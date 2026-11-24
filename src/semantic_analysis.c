@@ -731,6 +731,11 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
 
         // both sides must be the same datatype
         semantic_datatype_t *left_res_dt = ast_type_create();
+        if (left_res_dt == NULL)
+        {
+            err_code = INTERNAL_ERROR;
+            return false;
+        }
         left_res_dt->has_been_semantized = true;
         if (!resolve_expression(expr->as.bin_op.left, symtable, stack, left_res_dt))
             goto ast_bin_err;
@@ -742,7 +747,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         {
             err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
             SEM_ERR("Cannot perform a binary operation on a case class datatype");
-            // TODO err report
             goto ast_bin_err;
         }
 
@@ -771,7 +775,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             {
                 err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                 SEM_ERR("Cannot perform '||' or '&&' on a non-boolean dataype");
-                // TODO err report
                 goto ast_bin_err;
             }
         }
@@ -825,7 +828,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                     if (cast_node == NULL)
                     {
                         err_code = INTERNAL_ERROR;
-                        // TODO internal error
                         goto ast_bin_err;
                     }
 
@@ -844,7 +846,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                     if (cast_node == NULL)
                     {
                         err_code = INTERNAL_ERROR;
-                        // TODO internal error
                         goto ast_bin_err;
                     }
 
@@ -859,7 +860,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
 
                 err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                 SEM_ERR("Cannot perform a binary operation on different datatypes");
-                // TODO possibly error report (should not get here)
                 goto ast_bin_err;
             }
         }
@@ -1063,14 +1063,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
 
                 scope_stack_pop(stack);
             }
-
-            expr->semantic_type = semantic_datatype_duplicate(res_dt);
-            if (expr->semantic_type == NULL)
-            {
-                err_code = INTERNAL_ERROR;
-                // TODO internal error
-                return false;
-            }
         }
 
         // it's not a function, it's a class constructor
@@ -1178,13 +1170,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                 // TODO internal error
                 return false;
             }
-            expr->semantic_type = semantic_datatype_duplicate(func_st->datatype);
-            if (expr->semantic_type == NULL)
-            {
-                err_code = INTERNAL_ERROR;
-                // TODO internal error
-                return false;
-            }
         }
 
         // not a class nor a function
@@ -1192,7 +1177,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         {
             err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
             SEM_ERR("Undefined function or class call: %s", expr->as.func_call.func_name.data);
-            // TODO error - not a function or class
             return false;
         }
 
@@ -1278,12 +1262,10 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
 
         // acts as datatype_copy
         semantic_datatype_clear(res_dt);
-        bool cpy_res        = datatypes_combine(res_dt, id_elem->datatype);
-        expr->semantic_type = semantic_datatype_duplicate(id_elem->datatype);
-        if (!cpy_res || expr->semantic_type == NULL)
+        bool cpy_res = datatypes_combine(res_dt, id_elem->datatype);
+        if (!cpy_res)
         {
             err_code = INTERNAL_ERROR;
-            // TODO internal error
             return false;
         }
 
@@ -1736,12 +1718,11 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             expr->as.class_access.expr       = targ;
             expr->as.class_access.data_index = idx;
 
-            // set the return datatype and current expression's datatype to the parameter's datatype
-            expr->semantic_type = semantic_datatype_duplicate(param->as.param.data_type);
+            // set the return datatype to the parameter's datatype
             semantic_datatype_clear(res_dt);
 
             // works as datatype copy
-            if (!semantic_datatype_copy(res_dt, param->as.param.data_type) || expr->semantic_type == NULL)
+            if (!semantic_datatype_copy(res_dt, param->as.param.data_type))
             {
                 err_code = INTERNAL_ERROR;
                 // TODO internal error
@@ -1822,6 +1803,13 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         // shouldn't happen
 
         break;
+    }
+
+    // copy the resulting datatype to the current expression node's type (for code gen)
+    if ((expr->semantic_type = semantic_datatype_duplicate(res_dt)) == NULL)
+    {
+        err_code = INTERNAL_ERROR;
+        return false;
     }
 
     return true;
