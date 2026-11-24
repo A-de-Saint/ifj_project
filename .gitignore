@@ -12,9 +12,13 @@ doc
 # final binary
 ifj26_compiler
 
+# interpreter
+ic26int
+
 # archives
 *.zip
 
 # cmake junk inside of tests
 tests/build/*
 !tests/build/HOWTO.md
+tests/black_box_artifacts

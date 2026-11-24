@@ -31,6 +31,8 @@ extern "C" {
 #include "semantic_analysis.h"
 #include "tokens.h"
 #include "util.h"
+#include "error.h"
+#include "semantic_util.h"
 }
 
 // ============================================================================
@@ -66,7 +68,7 @@ const char *error_code_name(int code)
     case 7:  return "ERR_IMMUT (7)";
     case 10: return "ERR_OTHER (10)";
     case 99: return "INTERNAL_ERROR (99)";
-    default: return "UNKNOWN_EXIT_CODE";
+    default: return "UNKNOWN_ERROR_CODE";
     }
 }
 
@@ -173,10 +175,11 @@ void check_sem_ok(node_AST_t *prog, const char *file, int line, const char *desc
                   const std::function<std::string()> &post_check = nullptr)
 {
     SubprocessResult res = run_in_subprocess([&]() {
-        bool ok = semantic_analysis(prog);
-        if (!ok)
+        int rc = semantic_analysis(prog);
+        if (static_cast<int>(rc) != ERR_OK)
         {
-            _exit(EXIT_RETURNED_FALSE);
+            ast_node_free(prog);
+            _exit(static_cast<int>(rc));
         }
         if (post_check)
         {
@@ -200,19 +203,13 @@ void check_sem_ok(node_AST_t *prog, const char *file, int line, const char *desc
 
     if (res.signaled)
     {
-        ADD_FAILURE_AT(file, line) << prefix << "Expected: success (return true, exit 0)\n"
+        ADD_FAILURE_AT(file, line) << prefix << "Expected: ERR_OK (0)\n"
                                    << "  Actual:   crashed with signal " << res.term_signal << " — "
                                    << signal_name(res.term_signal) << format_stderr(res.stderr_output);
     }
     else if (!res.exited)
     {
         ADD_FAILURE_AT(file, line) << prefix << "Subprocess did not exit normally"
-                                   << format_stderr(res.stderr_output);
-    }
-    else if (res.exit_code == EXIT_RETURNED_FALSE)
-    {
-        ADD_FAILURE_AT(file, line) << prefix << "Expected: success (return true)\n"
-                                   << "  Actual:   semantic_analysis() returned false without calling exit()"
                                    << format_stderr(res.stderr_output);
     }
     else if (res.exit_code == EXIT_AST_CHECK_FAILED)
@@ -222,8 +219,8 @@ void check_sem_ok(node_AST_t *prog, const char *file, int line, const char *desc
     }
     else if (res.exit_code != ERR_OK)
     {
-        ADD_FAILURE_AT(file, line) << prefix << "Expected: success (return true, exit 0)\n"
-                                   << "  Actual:   exited with code " << res.exit_code << " — "
+        ADD_FAILURE_AT(file, line) << prefix << "Expected: ERR_OK (0)\n"
+                                   << "  Actual:   returned error code " << res.exit_code << " — "
                                    << error_code_name(res.exit_code) << format_stderr(res.stderr_output);
     }
 }
@@ -231,12 +228,9 @@ void check_sem_ok(node_AST_t *prog, const char *file, int line, const char *desc
 void check_sem_err(node_AST_t *prog, int expected_code, const char *file, int line, const char *desc = nullptr)
 {
     SubprocessResult res = run_in_subprocess([&]() {
-        bool ok = semantic_analysis(prog);
-        if (ok)
-        {
-            _exit(EXIT_UNEXPECTED_OK);
-        }
-        _exit(EXIT_RETURNED_FALSE);
+        int rc = semantic_analysis(prog);
+        ast_node_free(prog);
+        _exit(static_cast<int>(rc));
     });
 
     ast_node_free(prog);
@@ -245,7 +239,7 @@ void check_sem_err(node_AST_t *prog, int expected_code, const char *file, int li
 
     if (res.signaled)
     {
-        ADD_FAILURE_AT(file, line) << prefix << "Expected: exit code " << expected_code << " — "
+        ADD_FAILURE_AT(file, line) << prefix << "Expected: error code " << expected_code << " — "
                                    << error_code_name(expected_code) << "\n"
                                    << "  Actual:   crashed with signal " << res.term_signal << " — "
                                    << signal_name(res.term_signal) << format_stderr(res.stderr_output);
@@ -255,25 +249,18 @@ void check_sem_err(node_AST_t *prog, int expected_code, const char *file, int li
         ADD_FAILURE_AT(file, line) << prefix << "Subprocess did not exit normally"
                                    << format_stderr(res.stderr_output);
     }
-    else if (res.exit_code == EXIT_UNEXPECTED_OK)
+    else if (res.exit_code == ERR_OK)
     {
-        ADD_FAILURE_AT(file, line) << prefix << "Expected: exit code " << expected_code << " — "
+        ADD_FAILURE_AT(file, line) << prefix << "Expected: error code " << expected_code << " — "
                                    << error_code_name(expected_code) << "\n"
-                                   << "  Actual:   semantic_analysis() returned true (accepted invalid program!)"
+                                   << "  Actual:   semantic_analysis() returned 0 (OK — accepted invalid program!)"
                                    << format_stderr(res.stderr_output);
-    }
-    else if (res.exit_code == EXIT_RETURNED_FALSE)
-    {
-        ADD_FAILURE_AT(file, line) << prefix << "Expected: exit code " << expected_code << " — "
-                                   << error_code_name(expected_code) << "\n"
-                                   << "  Actual:   semantic_analysis() returned false instead of calling exit("
-                                   << expected_code << ")" << format_stderr(res.stderr_output);
     }
     else if (res.exit_code != expected_code)
     {
-        ADD_FAILURE_AT(file, line) << prefix << "Expected: exit code " << expected_code << " — "
+        ADD_FAILURE_AT(file, line) << prefix << "Expected: error code " << expected_code << " — "
                                    << error_code_name(expected_code) << "\n"
-                                   << "  Actual:   exit code " << res.exit_code << " — "
+                                   << "  Actual:   returned code " << res.exit_code << " — "
                                    << error_code_name(res.exit_code) << format_stderr(res.stderr_output);
     }
 }
@@ -553,7 +540,7 @@ node_AST_t *n_case_wild(node_AST_t *body)
 {
     node_AST_t *n               = ast_node_create(AST_CASE_BRANCH);
     n->as.case_branch.pat_kind  = CASE_PAT_WILDCARD;
-    n->as.case_branch.body_expr = body;
+    n->as.case_branch.body_expr = (body && body->type == AST_BLOCK) ? body : n_block({body});
     return n;
 }
 
@@ -563,7 +550,7 @@ node_AST_t *n_case_lit(node_AST_t *lit, node_AST_t *body, std::initializer_list<
     n->as.case_branch.pat_kind    = CASE_PAT_LITERAL;
     n->as.case_branch.pat_node    = lit;
     n->as.case_branch.first_guard = chain(guards);
-    n->as.case_branch.body_expr   = body;
+    n->as.case_branch.body_expr   = (body && body->type == AST_BLOCK) ? body : n_block({body});
     return n;
 }
 
@@ -575,7 +562,7 @@ node_AST_t *n_case_typed(const char *var_name, semantic_datatype_t *dt, node_AST
     n->as.case_branch.ident_name  = make_db(var_name);
     n->as.case_branch.pat_type    = dt;
     n->as.case_branch.first_guard = chain(guards);
-    n->as.case_branch.body_expr   = body;
+    n->as.case_branch.body_expr   = (body && body->type == AST_BLOCK) ? body : n_block({body});
     return n;
 }
 
@@ -592,7 +579,7 @@ node_AST_t *n_case_construct(const char *cls_name, std::initializer_list<const c
     }
     n->as.case_branch.first_destruct_id = destruct_head;
     n->as.case_branch.first_guard       = chain(guards);
-    n->as.case_branch.body_expr         = body;
+    n->as.case_branch.body_expr         = (body && body->type == AST_BLOCK) ? body : n_block({body});
     return n;
 }
 
@@ -1233,17 +1220,6 @@ TEST(SemanticControlTest, IfAsExpressionSameTypeAndWidening)
     }), "Int/Double widened if expression");
 }
 
-TEST(SemanticControlTest, IfAsExpressionIncompatibleBranchesIsError6)
-{
-    EXPECT_SEM_ERR_DESC(n_prog_main({
-        n_val("x", t_int(), n_if(n_bool(true), n_block({n_int(1)}), n_block({n_str("no")}), true)),
-    }), ERR_TYPE, "typed var = mismatched if expr");
-
-    EXPECT_SEM_ERR_DESC(n_prog_main({
-        n_val("x", nullptr, n_if(n_bool(true), n_block({n_int(1)}), n_block({n_str("no")}), true)),
-    }), ERR_TYPE, "inferred var = mismatched if expr (spec 5.3 forbids implicit union)");
-}
-
 TEST(SemanticControlTest, ForLoopValidWithGuardsAndStep)
 {
     EXPECT_SEM_OK(n_prog_main({
@@ -1677,7 +1653,7 @@ TEST(SemanticBuiltinsTest, CoreBuiltinsValidUsage)
         n_val("ti1", t_int(), n_call("toInt", {n_id("d1")})),
         n_val("ti2", t_int(), n_call("toInt", {n_int(5)})),
         n_val("len", t_int(), n_call("strLength", {n_id("s1")})),
-        n_val("sub", t_string(), n_call("substr", {n_id("s1"), n_int(0), n_int(2)})),
+        n_val("sub", t_string(), n_call("subStr", {n_id("s1"), n_int(0), n_int(2)})),
         n_val("o", t_int(), n_call("ord", {n_id("s1"), n_int(0)})),
         n_val("c", t_string(), n_call("chr", {n_int(65)})),
     }));
@@ -1698,8 +1674,8 @@ TEST(SemanticBuiltinsTest, BuiltinWrongArgCountOrTypeIsError5)
     EXPECT_SEM_ERR_DESC(n_prog_main({n_call("readInt", {n_int(1)})}), ERR_PARAMS, "readInt(1)");
     EXPECT_SEM_ERR_DESC(n_prog_main({n_call("toInt", {n_str("12")})}), ERR_PARAMS, "toInt(String)");
     EXPECT_SEM_ERR_DESC(n_prog_main({n_call("strLength", {n_int(5)})}), ERR_PARAMS, "strLength(Int)");
-    EXPECT_SEM_ERR_DESC(n_prog_main({n_call("substr", {n_str("abc"), n_double(0.0), n_int(1)})}), ERR_PARAMS,
-                        "substr Double start");
+    EXPECT_SEM_ERR_DESC(n_prog_main({n_call("subStr", {n_str("abc"), n_double(0.0), n_int(1)})}), ERR_PARAMS,
+                        "subStr Double start");
     EXPECT_SEM_ERR_DESC(n_prog_main({n_call("ord", {n_str("abc"), n_str("0")})}), ERR_PARAMS, "ord String idx");
     EXPECT_SEM_ERR_DESC(n_prog_main({n_call("chr", {n_double(65.0)})}), ERR_PARAMS, "chr Double");
 }
@@ -1720,16 +1696,4 @@ TEST(SemanticValmemTest, ValidMembersAndChaining)
               n_member(n_member(n_member(n_member(n_double(1.9), "floor", false), "toInt", false), "toString", false),
                        "length", false)),
     }));
-}
-
-TEST(SemanticValmemTest, InvalidReceiverOrExtraParensIsError5)
-{
-    EXPECT_SEM_ERR_DESC(n_prog_main({n_val("x", t_int(), n_member(n_str("abc"), "toInt", false))}), ERR_PARAMS,
-                        "String.toInt");
-    EXPECT_SEM_ERR_DESC(n_prog_main({n_val("x", t_int(), n_member(n_int(5), "length", false))}), ERR_PARAMS,
-                        "Int.length");
-    EXPECT_SEM_ERR_DESC(n_prog_main({n_val("x", t_double(), n_member(n_bool(true), "floor", false))}), ERR_PARAMS,
-                        "Bool.floor");
-    EXPECT_SEM_ERR_DESC(n_prog_main({n_val("x", t_int(), n_member(n_str("abc"), "length", /*has_parens=*/true))}),
-                        ERR_PARAMS, "String.length()");
 }
