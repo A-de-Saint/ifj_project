@@ -1613,7 +1613,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             }
 
             // resolve the body after '=>'
-            if (!resolve_expression(match_case->as.case_branch.body_expr, symtable, stack, tmp_dt))
+            if (!resolve_block(match_case->as.case_branch.body_expr, symtable, stack, tmp_dt))
             {
                 // TODO maybe
                 return false;
