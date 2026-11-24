@@ -11,7 +11,6 @@
 #include "tokens.h"
 #include <stdbool.h>
 #include <stdio.h>
-#include <stdio.h>
 
 /* -----------------------SCAN_REPORT MACROS------------------------- */
 
@@ -20,12 +19,12 @@
  */
 typedef unsigned char scan_report_t;
 
-#define REPORT_EMPTY          ((scan_options_t)0)  /// scan_options_t with no flags    (00000000) [is NOT OK]
-#define REPORT_OK             ((scan_report_t)0x1) /// flag that scanning was OK       (00000001)
-#define REPORT_NEWLINE_READ   ((scan_report_t)0x2) /// flag that newline was read      (00000010)
-#define REPORT_SEMICOLON_READ ((scan_report_t)0x4) /// flag that semicolon was read    (00000100)
-#define REPORT_ALLOC_FAIL     ((scan_report_t)0x8) /// flag that allocation failed     (00001000)
-#define REPORT_LEXICAL_ERROR  ((scan_report_t)0x10)/// flag that lexical error occured (00010000)
+#define REPORT_EMPTY          ((scan_options_t)0)   /// scan_options_t with no flags    (00000000) [is NOT OK]
+#define REPORT_OK             ((scan_report_t)0x1)  /// flag that scanning was OK       (00000001)
+#define REPORT_NEWLINE_READ   ((scan_report_t)0x2)  /// flag that newline was read      (00000010)
+#define REPORT_SEMICOLON_READ ((scan_report_t)0x4)  /// flag that semicolon was read    (00000100)
+#define REPORT_ALLOC_FAIL     ((scan_report_t)0x8)  /// flag that allocation failed     (00001000)
+#define REPORT_LEXICAL_ERROR  ((scan_report_t)0x10) /// flag that lexical error occured (00010000)
 
 /// macro returning true if scan_report contains the REPORT_OK flag
 #define REPORT_IS_OK(scan_report) (((scan_report) & REPORT_OK) != 0)
