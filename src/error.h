@@ -104,7 +104,7 @@ static inline void error_report(error_code_t error_code, const char *format, ...
         break;
 
     case SYNTAX_ERROR:
-        fprintf(stderr, "syntax error");
+        fprintf(stderr, "Line %u Col %u: syntax error", current_line, current_column);
         break;
 
     // for all semantic errors print the same message

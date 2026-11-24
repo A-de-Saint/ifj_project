@@ -11,6 +11,7 @@
 #include "tokens.h"
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdio.h>
 
 /* -----------------------SCAN_REPORT MACROS------------------------- */
 
@@ -59,8 +60,10 @@ typedef unsigned char scan_options_t;
 
 /// macro returning true if scan_options contains flag that newline is required
 #define OPTIONS_NEWLINE_IS_REQUIRED(scan_options) (((scan_options) & (OPT_NEWLINE_REQUIRED)) != 0)
+#define OPTIONS_NEWLINE_IS_REQUIRED(scan_options) (((scan_options) & (OPT_NEWLINE_REQUIRED)) != 0)
 
 /// macro returning true if scan_options contains flag that either newline or semicolon is required
+#define OPTIONS_EITHER_IS_REQUIRED(scan_options) (((scan_options) & (OPT_EITHER_REQUIRED)) != 0)
 #define OPTIONS_EITHER_IS_REQUIRED(scan_options) (((scan_options) & (OPT_EITHER_REQUIRED)) != 0)
 
 /// macro returning true if scan_options contains options_flag; scan flag should be one of the flag defining macros
@@ -75,9 +78,11 @@ typedef unsigned char scan_options_t;
  * @brief Allocates and initializes needed global structures for scanner
  *
  * @param source source from which the scanner reads characters
+ * @param source source from which the scanner reads characters
  * @return true if successful
  * @return false if allocation failed
  */
+bool scanner_start(FILE *source);
 bool scanner_start(FILE *source);
 
 scan_report_t get_token(token_t *token, scan_options_t options);
@@ -85,6 +90,7 @@ scan_report_t get_token(token_t *token, scan_options_t options);
 /**
  * @brief Frees all scanner's globally allocated resources
  */
+void scanner_end(void);
 void scanner_end(void);
 
 #endif

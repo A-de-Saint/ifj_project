@@ -1,7 +1,9 @@
 /**
  * @file scanner.c
  * @author Jan Chládek [xchladj00]
+ * @author Jan Chládek [xchladj00]
  * @brief File with definitions of functions of the scanner
+ * @date 2026-11-14
  * @date 2026-11-14
  */
 
