@@ -254,6 +254,23 @@ protected:
         return n;
     }
 
+    node_AST_t *make_for(const char *name, for_range_kind_t kind,
+                         node_AST_t *start, node_AST_t *end,
+                         node_AST_t *step, node_AST_t *loop_body,
+                         std::initializer_list<node_AST_t *> guards = {})
+    {
+        node_AST_t *n = new_node(AST_FOR);
+        set_name(&n->as.for_stmt.iter_name, name);
+        n->as.for_stmt.range_kind = kind;
+        n->as.for_stmt.start_expr = start;
+        n->as.for_stmt.end_expr = end;
+        n->as.for_stmt.step_expr = step;
+        n->as.for_stmt.body = loop_body;
+        n->as.for_stmt.first_guard = chain(guards);
+        n->semantic_type = &unit_type_;
+        return n;
+    }
+
     node_AST_t *make_while(node_AST_t *cond, node_AST_t *loop_body)
     {
         node_AST_t *n         = new_node(AST_WHILE);
@@ -1329,4 +1346,153 @@ TEST_F(CodeGenTest, PrintInterpolatedString)
     EXPECT_EQ(std::string(body.data),
               "PUSHS string@\nPUSHS string@a\n" + CONCAT_SEQ +
               "POPS GF@%tmp1\nWRITE GF@%tmp1\nPUSHS nil@nil\n");
+}
+
+/* ------------------------- for ------------------------- */
+
+TEST_F(CodeGenTest, ForToDefaultStep)
+{
+    ASSERT_TRUE(gen_stmt(make_for("i", FOR_RANGE_TO, int_lit(1), int_lit(3),
+                                  nullptr, block({ident("i")})), false));
+    EXPECT_STREQ(defvars.data,
+        "DEFVAR LF@%for_end$1\nDEFVAR LF@%for_step$2\nDEFVAR LF@i$3\n");
+    EXPECT_STREQ(body.data,
+        "PUSHS int@1\nPUSHS int@3\nPOPS LF@%for_end$1\n"
+        "PUSHS int@1\nPOPS LF@%for_step$2\nPOPS LF@i$3\n"
+        "LABEL for$1$start\n"
+        "PUSHS LF@%for_step$2\nPUSHS int@0\nLTS\nPUSHS bool@true\n"
+        "JUMPIFEQS for$1$negative\n"
+        "PUSHS LF@i$3\nPUSHS LF@%for_end$1\nGTS\nNOTS\n"
+        "PUSHS bool@false\nJUMPIFEQS for$1$end\nJUMP for$1$body\n"
+        "LABEL for$1$negative\n"
+        "PUSHS LF@i$3\nPUSHS LF@%for_end$1\nLTS\nNOTS\n"
+        "PUSHS bool@false\nJUMPIFEQS for$1$end\n"
+        "LABEL for$1$body\nPUSHS LF@i$3\nPOPS GF@%discard\n"
+        "LABEL for$1$update\nADD LF@i$3 LF@i$3 LF@%for_step$2\n"
+        "JUMP for$1$start\nLABEL for$1$end\n");
+}
+
+TEST_F(CodeGenTest, ForUntilExclusiveComparisons)
+{
+    ASSERT_TRUE(gen_stmt(make_for("i", FOR_RANGE_UNTIL, int_lit(1), int_lit(3),
+                                  nullptr, block({})), false));
+    std::string out = body.data;
+    EXPECT_NE(out.find("PUSHS LF@i$3\nPUSHS LF@%for_end$1\nLTS\nPUSHS bool@false\n"), std::string::npos);
+    EXPECT_NE(out.find("LABEL for$1$negative\nPUSHS LF@i$3\nPUSHS LF@%for_end$1\nGTS\nPUSHS bool@false\n"), std::string::npos);
+    EXPECT_EQ(out.find("NOTS\n"), std::string::npos);
+}
+
+TEST_F(CodeGenTest, ForPositiveExplicitStep)
+{
+    ASSERT_TRUE(gen_stmt(make_for("i", FOR_RANGE_TO, int_lit(1), int_lit(9),
+                                  int_lit(2), block({})), false));
+    std::string out = body.data;
+    EXPECT_NE(out.find("PUSHS int@2\nPOPS LF@%for_step$2\n"), std::string::npos);
+    EXPECT_NE(out.find("ADD LF@i$3 LF@i$3 LF@%for_step$2\n"), std::string::npos);
+}
+
+TEST_F(CodeGenTest, ForNegativeExplicitStep)
+{
+    ASSERT_TRUE(gen_stmt(make_for("i", FOR_RANGE_TO, int_lit(9), int_lit(1),
+                                  int_lit(-2), block({})), false));
+    std::string out = body.data;
+    EXPECT_NE(out.find("PUSHS int@-2\nPOPS LF@%for_step$2\n"), std::string::npos);
+    EXPECT_NE(out.find("LTS\nPUSHS bool@true\nJUMPIFEQS for$1$negative\n"), std::string::npos);
+    EXPECT_NE(out.find("LABEL for$1$negative\nPUSHS LF@i$3\nPUSHS LF@%for_end$1\nLTS\nNOTS\n"), std::string::npos);
+}
+
+TEST_F(CodeGenTest, ForBoundsAndStepEvaluatedBeforeLoop)
+{
+    ASSERT_TRUE(gen_stmt(make_for("i", FOR_RANGE_TO, call("start", {}),
+                                  call("end", {}), call("step", {}), block({})), false));
+    std::string out = body.data;
+    EXPECT_EQ(out.find("CALL fn$start\nCALL fn$end\nPOPS LF@%for_end$1\nCALL fn$step\nPOPS LF@%for_step$2\nPOPS LF@i$3\nLABEL for$1$start\n"), 0u);
+    EXPECT_EQ(out.find("CALL ", out.find("LABEL for$1$start\n")), std::string::npos);
+}
+
+TEST_F(CodeGenTest, ForMultipleGuardsSkipToUpdate)
+{
+    ASSERT_TRUE(gen_stmt(make_for("i", FOR_RANGE_TO, int_lit(1), int_lit(3),
+        nullptr, block({int_lit(99)}), {compare(BOP_GT, ident("i"), int_lit(1)), bool_lit(false)}), false));
+    EXPECT_NE(std::string(body.data).find(
+        "LABEL for$1$body\nPUSHS LF@i$3\nPUSHS int@1\nGTS\n"
+        "PUSHS bool@false\nJUMPIFEQS for$1$update\n"
+        "PUSHS bool@false\nPUSHS bool@false\nJUMPIFEQS for$1$update\n"
+        "PUSHS int@99\nPOPS GF@%discard\nLABEL for$1$update\n"), std::string::npos);
+}
+
+TEST_F(CodeGenTest, ForYieldsUnitWhenWanted)
+{
+    ASSERT_TRUE(gen_stmt(make_for("i", FOR_RANGE_TO, int_lit(1), int_lit(1),
+                                  nullptr, block({})), true));
+    std::string out = body.data;
+    const std::string suffix = "LABEL for$1$end\nPUSHS nil@nil\n";
+    ASSERT_GE(out.size(), suffix.size());
+    EXPECT_EQ(out.substr(out.size() - suffix.size()), suffix);
+}
+
+TEST_F(CodeGenTest, ForRestoresScope)
+{
+    ASSERT_NE(declare_var("i"), nullptr);
+    ASSERT_TRUE(gen_stmt(make_for("i", FOR_RANGE_TO, ident("i"), int_lit(3),
+                                  nullptr, block({var_decl("local", ident("i"))})), false));
+    EXPECT_STREQ(lookup_var("i"), "LF@i$1");
+    EXPECT_EQ(lookup_var("local"), nullptr);
+    EXPECT_EQ(lookup_var("%for_end"), nullptr);
+    EXPECT_EQ(lookup_var("%for_step"), nullptr);
+    std::string out = body.data;
+    EXPECT_EQ(out.find("PUSHS LF@i$1\n"), 0u);
+    EXPECT_NE(out.find("LABEL for$1$body\nPUSHS LF@i$4\nPOPS LF@local$5\n"), std::string::npos);
+}
+
+TEST_F(CodeGenTest, ForIteratorDoesNotEscape)
+{
+    ASSERT_TRUE(gen_stmt(make_for("i", FOR_RANGE_TO, int_lit(1), int_lit(2),
+                                  nullptr, block({})), false));
+    EXPECT_EQ(lookup_var("i"), nullptr);
+    EXPECT_FALSE(gen_expr(ident("i")));
+}
+
+TEST_F(CodeGenTest, NestedForLoopsUseDistinctVariablesAndLabels)
+{
+    auto *inner = make_for("i", FOR_RANGE_UNTIL, int_lit(0), int_lit(2), nullptr, block({ident("i")}));
+    auto *outer = make_for("i", FOR_RANGE_TO, int_lit(1), int_lit(3), nullptr, block({inner, ident("i")}));
+    ASSERT_TRUE(gen_stmt(outer, false));
+    EXPECT_STREQ(defvars.data,
+        "DEFVAR LF@%for_end$1\nDEFVAR LF@%for_step$2\nDEFVAR LF@i$3\n"
+        "DEFVAR LF@%for_end$4\nDEFVAR LF@%for_step$5\nDEFVAR LF@i$6\n");
+    std::string out = body.data;
+    EXPECT_NE(out.find("LABEL for$2$body\nPUSHS LF@i$6\n"), std::string::npos);
+    EXPECT_NE(out.find("LABEL for$2$end\nPUSHS LF@i$3\nPOPS GF@%discard\nLABEL for$1$update\n"), std::string::npos);
+    EXPECT_NE(out.find("ADD LF@i$6 LF@i$6 LF@%for_step$5\nJUMP for$2$start\n"), std::string::npos);
+}
+
+TEST_F(CodeGenTest, ForInvalidInitializerRestoresScope)
+{
+    ASSERT_NE(declare_var("outer"), nullptr);
+    EXPECT_FALSE(gen_stmt(make_for("i", FOR_RANGE_TO, ident("missing"), int_lit(3), nullptr, block({})), false));
+    EXPECT_STREQ(lookup_var("outer"), "LF@outer$1");
+    EXPECT_EQ(lookup_var("%for_end"), nullptr);
+    EXPECT_EQ(lookup_var("%for_step"), nullptr);
+}
+
+TEST_F(CodeGenTest, ForInvalidGuardRestoresScope)
+{
+    EXPECT_FALSE(gen_stmt(make_for("i", FOR_RANGE_TO, int_lit(1), int_lit(3), nullptr, block({}), {ident("missing")}), false));
+    EXPECT_EQ(lookup_var("i"), nullptr);
+    EXPECT_EQ(lookup_var("%for_step"), nullptr);
+}
+
+TEST_F(CodeGenTest, ForInvalidBodyRestoresScope)
+{
+    EXPECT_FALSE(gen_stmt(make_for("i", FOR_RANGE_TO, int_lit(1), int_lit(3), nullptr, block({ident("missing")})), false));
+    EXPECT_EQ(lookup_var("i"), nullptr);
+    EXPECT_EQ(lookup_var("%for_end"), nullptr);
+}
+
+TEST_F(CodeGenTest, ForReturnJumpsToFunctionEnd)
+{
+    current_fn_id = 7;
+    ASSERT_TRUE(gen_stmt(make_for("i", FOR_RANGE_TO, int_lit(1), int_lit(3), nullptr, block({ret(ident("i"))})), false));
+    EXPECT_NE(std::string(body.data).find("LABEL for$1$body\nPUSHS LF@i$3\nJUMP ret$7\n"), std::string::npos);
 }
