@@ -366,18 +366,19 @@ bool semantic_datatype_input_classes(semantic_datatype_t *datatype, symtable_t s
                 // if class_types_count has been increased, realloc and increase orig_count
                 if (datatype->class_types_count > orig_count)
                 {
-                    semantic_class_type_t *tmp =
-                        realloc(datatype->class_types.class_types, datatype->class_types_count);
+                    semantic_class_type_t *tmp = realloc(datatype->class_types.class_types,
+                                                         datatype->class_types_count * sizeof(semantic_class_type_t));
                     if (tmp == NULL)
                     {
                         err_code = INTERNAL_ERROR;
                         return false;
                     }
+                    datatype->class_types.class_types = tmp;
 
                     // also init the new vectors
-                    for (size_t j = datatype->class_types_count; j < orig_count; j++)
+                    for (size_t j = orig_count; j < datatype->class_types_count; j++)
                     {
-                        if (!vector_init(&datatype->class_types.class_types[i].base_types, sizeof(datatype_t), 8))
+                        if (!vector_init(&datatype->class_types.class_types[j].base_types, sizeof(datatype_t), 8))
                         {
                             err_code = INTERNAL_ERROR;
                             return false;
@@ -397,9 +398,81 @@ bool semantic_datatype_input_classes(semantic_datatype_t *datatype, symtable_t s
         vector_free(&datatype->class_types.class_types[j].base_types);
     }
 
+    if (measured_count == 0)
+    {
+        free(datatype->class_types.class_types);
+        vector_free(&datatype->class_types.class_ids);
+    }
+
     datatype->class_types_count = measured_count;
 
     return true;
+}
+
+void print_datatype(semantic_datatype_t *type)
+{
+    datatype_t bt = type->base_type;
+    bool is_first = true;
+    while (bt != DT_EMPTY)
+    {
+        if (!is_first)
+            fprintf(stderr, " | ");
+        else
+            is_first = false;
+
+        if (DT_CONTAINS_DATATYPE(bt, DT_INT))
+        {
+            fprintf(stderr, "Int");
+            bt &= ~DT_INT;
+        }
+        else if (DT_CONTAINS_DATATYPE(bt, DT_DOUBLE))
+        {
+            fprintf(stderr, "Double");
+            bt &= ~DT_DOUBLE;
+        }
+        else if (DT_CONTAINS_DATATYPE(bt, DT_STRING))
+        {
+            fprintf(stderr, "String");
+            bt &= ~DT_STRING;
+        }
+        else if (DT_CONTAINS_DATATYPE(bt, DT_BOOL))
+        {
+            fprintf(stderr, "Boolean");
+            bt &= ~DT_BOOL;
+        }
+        else if (DT_CONTAINS_DATATYPE(bt, DT_UNIT))
+        {
+            fprintf(stderr, "Unit");
+            bt &= ~DT_UNIT;
+        }
+        else
+            break;
+    }
+
+    if (type->class_types_count == 0)
+        return;
+    class_ids_vector_t *id_vec = &type->class_types.class_ids;
+    for (size_t i = 0; i < id_vec->count; i++)
+    {
+        if (!is_first)
+            fprintf(stderr, " | ");
+        else
+            is_first = false;
+
+        fprintf(stderr, "%s", class_ids_vector_get_data(id_vec, i));
+    }
+}
+
+void print_datatypes_conflict(semantic_datatype_t *exp_type, semantic_datatype_t *act_type, bool say_exp_act)
+{
+    fprintf(stderr, "Note on conflicting datatypes: ");
+    if (say_exp_act)
+        fprintf(stderr, "Expected: ");
+    print_datatype(exp_type);
+    fprintf(stderr, " vs. ");
+    if (say_exp_act)
+        fprintf(stderr, "Actual: ");
+    print_datatype(act_type);
 }
 
 /* ------------------------------------------------------------------ */
