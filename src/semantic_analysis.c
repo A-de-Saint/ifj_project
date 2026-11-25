@@ -1724,6 +1724,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                     err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
                     SEM_ERR("Unmatching parameter datatypes in call of function: '%s'",
                             expr->as.func_call.func_name.data);
+                    print_datatypes_conflict(fun_param->as.param.data_type, res_dt, true);
                     return false;
                 }
 
@@ -2471,6 +2472,9 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         expr->type                   = AST_FUNC_CALL;
         expr->as.func_call.func_name = fun_name;
         expr->as.func_call.first_arg = args;
+
+        // clear res_dt before going to function resolution
+        semantic_datatype_clear(res_dt);
 
         // jump back to resolve function call
         goto func_call_resol;
