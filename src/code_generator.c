@@ -648,6 +648,215 @@ static bool gen_call(node_AST_t *call)
            dynamic_buffer_concat(&body, "\n");
 }
 
+static const char *datatype_next_to_int(datatype_t type, bool remove)
+{
+    if (DT_CONTAINS_DATATYPE(type, DT_BOOL))
+    {
+        if (remove)
+            type &= ~DT_BOOL;
+        return "bool";
+    }
+    else if (DT_CONTAINS_DATATYPE(type, DT_DOUBLE))
+    {
+        if (remove)
+            type &= ~DT_DOUBLE;
+        return "float";
+    }
+    else if (DT_CONTAINS_DATATYPE(type, DT_INT))
+    {
+        if (remove)
+            type &= ~DT_INT;
+        return "int";
+    }
+    else if (DT_CONTAINS_DATATYPE(type, DT_STRING))
+    {
+        if (remove)
+            type &= ~DT_STRING;
+        return "string";
+    }
+    else if (DT_CONTAINS_DATATYPE(type, DT_UNIT))
+    {
+        if (remove)
+            type &= ~DT_UNIT;
+        return "nil";
+    }
+    else
+        return NULL;
+}
+
+static bool gen_match(node_AST_t *match)
+{
+    if (!gen_expr(match->as.match_stmt.tested_expr))
+        return false;
+
+    // st0 = expr_res
+    if (!emit("POPS GF@tmp2") || !emit("TYPE GF@tmp1 GF@tmp2") || !emit("PUSHS GF@tmp2"))
+    {
+        return false;
+    }
+    // tmp1 = str_type, st0 = expr_res
+
+    node_AST_t *branch = match->as.match_stmt.first_case;
+
+    unsigned shared_label = ++label_counter;
+    unsigned offs         = 0;
+
+    while (branch != NULL)
+    {
+        switch (branch->as.case_branch.pat_kind)
+        {
+        case CASE_PAT_LITERAL:
+
+            if (!emit("PUSHS GF@tmp1"))
+                return false;
+
+            // resolve the "literal" expr
+            if (!gen_expr(branch->as.case_branch.pat_node))
+                return false;
+
+            // st2 = expr_res, st1 = str_type, st0 = pat_node_res
+
+            if (!emit("POPS GF@tmp3") || !emit("POPS GF@tmp1"))
+            {
+                return false;
+            }
+
+            // st0 = expr_res, tmp1 = str_type, tmp3 = pat_node_res
+
+            if (!emit("TYPE tmp2 tmp3") || !emit_fmt("JUMPIFNEQ m*tch%u&%u tmp2 tmp1", shared_label, offs) ||
+                !emit("POPS tmp2") || !emit("PUSHS tmp2") ||
+                !emit_fmt("JUMPIFNEQ m*tch%u&%u tmp2 tmp3", shared_label, offs))
+            {
+                return false;
+            }
+
+            if (!emit("CREATEFRAME") || !emit("PUSHFRAME"))
+            {
+                return false;
+            }
+
+            break;
+        case CASE_PAT_TYPED_VAR:
+            const char *type_str;
+            semantic_datatype_t *pat_type = branch->as.case_branch.pat_type;
+
+            // base types
+            while ((type_str = datatype_next_to_int(pat_type->base_type, true)) != NULL)
+            {
+                if (!emit_fmt("JUMPIFEQ m*tchs%u&%u tmp1 string@%s", shared_label, offs, type_str))
+                {
+                    return false;
+                }
+            }
+
+            // classes
+            if (pat_type->class_types_count > 0)
+            {
+                // must be array
+                if (!emit_fmt("JUMPIFNEQ m*tch%u&%u tmp1 string@array", shared_label, offs))
+                    return false;
+
+                // TODO tmp2 should be the original value - it is NOT in tmp2
+                for (size_t i = 0; i < pat_type->class_types_count; i++)
+                {
+                    // save array name to tmp4 and compare
+                    if (!emit("ARRAYGET GF@tmp4 GF@tmp2 int@0") ||
+                        !emit_fmt("JUMPIFEQ m*tchs%u&%u GF@tmp4 string@%s", shared_label, offs,
+                                  class_ids_vector_get_data(&pat_type->class_types.class_ids, i)))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            if (!emit_fmt("JUMP m*tch%u&%u", shared_label, offs) || !emit_fmt("LABEL m*tchs%u&%u", shared_label, offs))
+            {
+                return false;
+            }
+
+            if (!emit("CREATEFRAME") || !emit_fmt("DEFVAR TF@%s", branch->as.case_branch.ident_name.data) ||
+                !emit("POPS tmp2") || !emit("PUSHS tmp2") || !emit_fmt("MOVE TF@%s tmp2") || !emit("PUSHFRAME"))
+            {
+                return false;
+            }
+
+            break;
+        case CASE_PAT_CONSTRUCT:
+            // compare class, push values
+            char *class_name = branch->as.case_branch.ident_name.data;
+
+            // compare if it is a class
+            if (!emit_fmt("JUMPIFNEQ m*tch%u&%u tmp1 string@array", shared_label, offs))
+                return false;
+
+            if (!emit("POPS tm2") || !emit("PUSHS tmp2"))
+            {
+                return false;
+            }
+
+            // save array name to tmp4 and compare
+            if (!emit("ARRAYGET GF@tmp4 GF@tmp2 int@0") ||
+                !emit_fmt("JUMPIFNEQ m*tch%u&%u GF@tmp4 string@%s", shared_label, offs, class_name))
+            {
+                return false;
+            }
+
+            // if here, it is the looked for class
+            if (!emit("CREATEFRAME"))
+                return false;
+
+            // push all members of the array
+            node_AST_t *des_id = match->as.case_branch.first_destruct_id;
+            unsigned arr_idx   = 1;
+            while (des_id != NULL)
+            {
+                char *id = des_id->as.ident.name.data;
+                if (!emit_fmt("DEFVAR TF@%s", id) || !emit_fmt("ARRAYGET TF@%s GF@tmp2 int@%u", id, arr_idx))
+                {
+                    return false;
+                }
+
+                arr_idx++;
+                des_id = des_id->next;
+            }
+
+            if (!emit("PUSHFRAME"))
+                return false;
+
+            break;
+        case CASE_PAT_WILDCARD:
+            if (!emit("CREATEFRAME") || !emit("PUSHFRAME"))
+            {
+                return false;
+            }
+            break;
+        }
+
+        // resolve if guards
+        node_AST_t *guard = branch->as.case_branch.first_guard;
+        while (guard != NULL)
+        {
+            if (!gen_expr(guard))
+                return false;
+
+            // if false, skip
+            if (!emit("PUSHS bool@false") || !emit_fmt("JUMPIFEQS m*tch%u&%u", shared_label, offs))
+            {
+                return false;
+            }
+
+            guard = guard->next;
+        }
+
+        //!! TODO resolve body
+        if (!gen_block(branch->as.case_branch.body_expr, true))
+            return false;
+
+        offs++;
+        branch = branch->next;
+    }
+}
+
 static bool gen_class_construct(node_AST_t *class_construct)
 {
     assert(class_construct->semantic_type != NULL); // TODO debug
