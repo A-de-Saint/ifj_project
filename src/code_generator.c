@@ -611,6 +611,212 @@ static bool gen_for(node_AST_t *n)
     return ok;
 }
 
+static bool gen_to_str(node_AST_t *call)
+{
+    node_AST_t *arg = call->as.func_call.first_arg;
+
+    return arg != NULL && gen_expr(arg) && gen_stack_to_str(node_type(arg));
+}
+
+// Expects a Double on the stack.
+// Leaves floor(value) as Double on the stack.
+static bool gen_floor(void)
+{
+    unsigned id = ++label_counter;
+
+    return emit("POPS GF@%tmp1")
+
+           // Truncate toward zero.
+           && emit("FLOAT2INT GF@%tmp2 GF@%tmp1") &&
+           emit("INT2FLOAT GF@%tmp2 GF@%tmp2")
+
+           // If truncated value > original value,
+           // subtract 1.0 (negative non-integer input).
+           && emit("GT GF@%tmp3 GF@%tmp2 GF@%tmp1") && emit_fmt("JUMPIFEQ floor$%u$done GF@%%tmp3 bool@false", id)
+
+           && emit("SUB GF@%tmp2 GF@%tmp2 float@0x1p+0")
+
+           && emit_fmt("LABEL floor$%u$done", id) && emit("PUSHS GF@%tmp2");
+}
+
+static bool gen_ips_string(node_AST_t *n)
+{
+    if (n == NULL || n->type != AST_IPS_STRING)
+    {
+        return false;
+    }
+
+    node_AST_t *part = n->as.ips_string.first_part;
+
+    if (!gen_string_literal(""))
+        return false;
+
+    while (part != NULL)
+    {
+        if (part->type == AST_IPS_TEXT_PART)
+        {
+            if (!gen_string_literal(part->as.ips_text.text))
+                return false;
+        }
+        else
+        {
+            if (!gen_expr(part))
+                return false;
+
+            if (!gen_stack_to_str(node_type(part)))
+                return false;
+        }
+
+        if (!gen_concat())
+            return false;
+
+        part = part->next;
+    }
+
+    return true;
+}
+
+static bool gen_for_guards(node_AST_t *n, const for_context_t *ctx)
+{
+    node_AST_t *guard = n->as.for_stmt.first_guard;
+
+    while (guard != NULL)
+    {
+        if (!gen_expr(guard))
+        {
+            return false;
+        }
+
+        if (!emit("PUSHS bool@false") || !emit_fmt("JUMPIFEQS for$%u$update", ctx->id))
+        {
+            return false;
+        }
+
+        guard = guard->next;
+    }
+
+    return true;
+}
+
+static bool gen_for_condition(node_AST_t *n, const for_context_t *ctx)
+{
+    // to or until
+    bool inclusive = n->as.for_stmt.range_kind == FOR_RANGE_TO;
+
+    if (!emit_op1("PUSHS", ctx->step) || !emit("PUSHS int@0") || !emit("LTS") || !emit("PUSHS bool@true") ||
+        !emit_fmt("JUMPIFEQS for$%u$negative", ctx->id))
+    {
+        return false;
+    }
+
+    // positive step
+    if (!emit_op1("PUSHS", ctx->iter) || !emit_op1("PUSHS", ctx->end))
+    {
+        return false;
+    }
+
+    if (inclusive)
+    {
+        // iter <= end
+        if (!emit("GTS") || !emit("NOTS"))
+            return false;
+    }
+    else
+    {
+        // iter < end
+        if (!emit("LTS"))
+            return false;
+    }
+
+    if (!emit("PUSHS bool@false") || !emit_fmt("JUMPIFEQS for$%u$end", ctx->id) ||
+        !emit_fmt("JUMP for$%u$body", ctx->id))
+    {
+        return false;
+    }
+
+    // negative step
+    if (!emit_fmt("LABEL for$%u$negative", ctx->id) || !emit_op1("PUSHS", ctx->iter) || !emit_op1("PUSHS", ctx->end))
+    {
+        return false;
+    }
+
+    if (inclusive)
+    {
+        // iter >= end
+        if (!emit("LTS") || !emit("NOTS"))
+            return false;
+    }
+    else
+    {
+        // iter > end
+        if (!emit("GTS"))
+            return false;
+    }
+
+    if (!emit("PUSHS bool@false") || !emit_fmt("JUMPIFEQS for$%u$end", ctx->id))
+    {
+        return false;
+    }
+
+    return emit_fmt("LABEL for$%u$body", ctx->id);
+}
+
+static bool gen_for_init(node_AST_t *n, for_context_t *ctx)
+{
+    ctx->end  = declare_var("%for_end");
+    ctx->step = declare_var("%for_step");
+
+    if (ctx->end == NULL || ctx->step == NULL)
+        return false;
+
+    if (!gen_expr(n->as.for_stmt.start_expr))
+        return false;
+
+    if (!gen_expr(n->as.for_stmt.end_expr))
+        return false;
+
+    if (!emit_op1("POPS", ctx->end))
+        return false;
+
+    if (n->as.for_stmt.step_expr == NULL)
+    {
+        if (!emit("PUSHS int@1"))
+            return false;
+    }
+    else
+    {
+        if (!gen_expr(n->as.for_stmt.step_expr))
+            return false;
+    }
+
+    if (!emit_op1("POPS", ctx->step))
+        return false;
+
+    ctx->iter = declare_var(n->as.for_stmt.iter_name.data);
+
+    if (ctx->iter == NULL)
+        return false;
+
+    return emit_op1("POPS", ctx->iter);
+}
+
+static bool gen_for(node_AST_t *n)
+{
+    var_entry_t *saved_scope = vars_top;
+
+    for_context_t ctx = {0};
+    ctx.id            = ++label_counter;
+
+    bool ok = gen_for_init(n, &ctx) && emit_fmt("LABEL for$%u$start", ctx.id) && gen_for_condition(n, &ctx) &&
+              gen_for_guards(n, &ctx) && gen_body(n->as.for_stmt.body, false) &&
+              emit_fmt("LABEL for$%u$update", ctx.id) && emit_fmt("ADD %s %s %s", ctx.iter, ctx.iter, ctx.step) &&
+              emit_fmt("JUMP for$%u$start", ctx.id) && emit_fmt("LABEL for$%u$end", ctx.id);
+
+    scope_restore(saved_scope);
+
+    return ok;
+}
+
 static bool gen_call(node_AST_t *call)
 {
     const char *name = call->as.func_call.func_name.data;
