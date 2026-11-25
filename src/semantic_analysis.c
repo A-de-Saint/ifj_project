@@ -898,6 +898,9 @@ bool resolve_type_alias(node_AST_t *alias_node, symtable_t symtable)
         return false;
     }
 
+    // set to resolving to avoid cyclic dependency
+    alias_el->fun_res_state = RS_RESOLVED;
+
     if (!semantic_datatype_input_classes(alias_el->datatype, symtable))
         return false;
 

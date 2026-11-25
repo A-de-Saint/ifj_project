@@ -366,18 +366,19 @@ bool semantic_datatype_input_classes(semantic_datatype_t *datatype, symtable_t s
                 // if class_types_count has been increased, realloc and increase orig_count
                 if (datatype->class_types_count > orig_count)
                 {
-                    semantic_class_type_t *tmp =
-                        realloc(datatype->class_types.class_types, datatype->class_types_count);
+                    semantic_class_type_t *tmp = realloc(datatype->class_types.class_types,
+                                                         datatype->class_types_count * sizeof(semantic_class_type_t));
                     if (tmp == NULL)
                     {
                         err_code = INTERNAL_ERROR;
                         return false;
                     }
+                    datatype->class_types.class_types = tmp;
 
                     // also init the new vectors
-                    for (size_t j = datatype->class_types_count; j < orig_count; j++)
+                    for (size_t j = orig_count; j < datatype->class_types_count; j++)
                     {
-                        if (!vector_init(&datatype->class_types.class_types[i].base_types, sizeof(datatype_t), 8))
+                        if (!vector_init(&datatype->class_types.class_types[j].base_types, sizeof(datatype_t), 8))
                         {
                             err_code = INTERNAL_ERROR;
                             return false;
@@ -395,6 +396,12 @@ bool semantic_datatype_input_classes(semantic_datatype_t *datatype, symtable_t s
     for (size_t j = measured_count; j < orig_count; j++)
     {
         vector_free(&datatype->class_types.class_types[j].base_types);
+    }
+
+    if (measured_count == 0)
+    {
+        free(datatype->class_types.class_types);
+        vector_free(&datatype->class_types.class_ids);
     }
 
     datatype->class_types_count = measured_count;
