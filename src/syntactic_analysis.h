@@ -19,16 +19,16 @@
 #define MATCH_OPT(expr_node)                                              \
     do                                                                    \
     {                                                                     \
-        All_Allowed(report, Token);                                       \
-        if (Token->type == TT_KEYWORD && Token->value.keyword == K_MATCH) \
+        all_allowed(report, token);                                       \
+        if (token->type == TT_KEYWORD && token->value.keyword == K_MATCH) \
         {                                                                 \
             if (REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ) ||   \
                 REPORT_CONTAINS_FLAG(*report, REPORT_NEWLINE_READ))       \
             {                                                             \
                 syntax_error("Semicolon not allowed before match");       \
-                DIE(SYNTAX_ERROR);                                        \
+                die(SYNTAX_ERROR);                                        \
             }                                                             \
-            expr_node = match(report, Token, expr_node);                  \
+            expr_node = match(report, token, expr_node);                  \
         }                                                                 \
         else                                                              \
         {                                                                 \
@@ -42,7 +42,7 @@
  * @param source usually stdin
  * @return AST
  */
-node_AST_t *Analysis(FILE *source);
+node_AST_t *analysis(FILE *source);
 
 /**
  * @brief TOKENS inside expression.
@@ -83,29 +83,29 @@ node_AST_t *match(scan_report_t *report, token_t *Token, node_AST_t *tested_expr
 node_AST_t *atom(scan_report_t *report, token_t *Token);
 
 /**
+ * @brief Functions thats frees all resources and quits the analysis completely.
+ */
+void die(error_code_t A);
+
+/**
  * @brief Get token with flag SEMICOLON_FORBIDDEN
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void NoSemicolon(scan_report_t *report, token_t *Token);
+void no_semicolon(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Get_token with all flags allowed
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void All_Allowed(scan_report_t *report, token_t *Token);
+void all_allowed(scan_report_t *report, token_t *Token);
 
 /**
  * @brief Get_token with all flags forbidden
  * @param report Report file used for checking the options
  * @param Token A variable to store current token
  */
-void Nothing_Allowed(scan_report_t *report, token_t *Token);
-
-/**
- * @brief Functions thats frees all resources and quits the analysis completely.
- */
-void DIE(error_code_t A);
+void nothing_allowed(scan_report_t *report, token_t *Token);
 
 #endif
