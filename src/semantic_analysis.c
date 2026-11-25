@@ -2431,7 +2431,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         // check if both have parentheses (or not)
         if (expr->as.member_access.has_parens != memb_func->fun_node->as.fun_decl.has_param_parens)
         {
-            err_code = SEMANTIC_ERROR_OTHER;
+            err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
             SEM_ERR("Meber function '%s' wrong parentheses usage", expr->as.member_access.member_name.data);
             return false;
         }
@@ -2441,9 +2441,10 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         if (!datatypes_are_compatible(memb_func->fun_node->as.fun_decl.first_param->as.param.data_type, res_dt,
                                       &cast_need))
         {
-            err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
+            err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
             SEM_ERR("In call of member function '%s': wrong expression datatype",
                     expr->as.member_access.member_name.data);
+            print_datatypes_conflict(memb_func->fun_node->as.fun_decl.first_param->as.param.data_type, res_dt, true);
             return false;
         }
 
