@@ -26,6 +26,13 @@ typedef struct var_entry {
     struct var_entry *prev; // previous variable
 } var_entry_t;
 
+typedef struct {
+    const char *iter;
+    const char *end;
+    const char *step;
+    unsigned id;
+} for_context_t;
+
 STATIC dynamic_buffer_t defvars;
 STATIC dynamic_buffer_t body;
 STATIC unsigned label_counter = 0;
@@ -238,8 +245,32 @@ static bool gen_body(node_AST_t *n, bool want_value)
     return gen_stmt(n, want_value);
 }
 
+static bool gen_logic(node_AST_t *n)
+{
+    node_AST_t *left  = n->as.bin_op.left;
+    node_AST_t *right = n->as.bin_op.right;
+
+    bool is_and = (n->as.bin_op.bool_op == BOP_AND);
+
+    unsigned id      = ++label_counter;
+    const char *name = is_and ? "and" : "or";
+
+    return gen_expr(left) && emit(is_and ? "PUSHS bool@false" : "PUSHS bool@true") &&
+           emit_fmt("JUMPIFEQS %s$%u$short", name, id) && gen_expr(right) && emit_fmt("JUMP %s$%u$end", name, id) &&
+           emit_fmt("LABEL %s$%u$short", name, id) && emit(is_and ? "PUSHS bool@false" : "PUSHS bool@true") &&
+           emit_fmt("LABEL %s$%u$end", name, id);
+}
+
 static bool gen_bin_op(node_AST_t *n)
 {
+    if (n->as.bin_op.op_type == TT_BOOL_OPERATOR)
+    {
+        if (n->as.bin_op.bool_op == BOP_AND || n->as.bin_op.bool_op == BOP_OR)
+        {
+            return gen_logic(n);
+        }
+    }
+
     node_AST_t *l = n->as.bin_op.left;
     node_AST_t *r = n->as.bin_op.right;
 
@@ -298,56 +329,316 @@ static bool gen_print(node_AST_t *call)
     return emit("POPS GF@%tmp1") && emit("WRITE GF@%tmp1") && emit("PUSHS nil@nil");
 }
 
+// Expects one value on the stack.
+// Replaces it with the result of the instruction.
+static bool gen_stack_builtin(const char *instr)
+{
+    return emit("POPS GF@%tmp1") && emit_fmt("%s GF@%%tmp1 GF@%%tmp1", instr) && emit("PUSHS GF@%tmp1");
+}
+
 // argument, POPS, "<instr> tmp tmp", PUSHS
 static bool gen_simple_builtin(node_AST_t *call, const char *instr)
 {
     node_AST_t *arg = call->as.func_call.first_arg;
-    return arg != NULL && gen_expr(arg) && emit("POPS GF@%tmp1") && emit_fmt("%s GF@%%tmp1 GF@%%tmp1", instr) &&
-           emit("PUSHS GF@%tmp1");
+
+    return arg != NULL && gen_expr(arg) && gen_stack_builtin(instr);
+}
+
+static bool gen_unary_op(node_AST_t *n)
+{
+    node_AST_t *operand = n->as.unary_op.operand;
+
+    if (operand == NULL)
+        return false;
+
+    if (n->as.unary_op.op_type == TT_BOOL_OPERATOR)
+    {
+        if (n->as.unary_op.bool_op == BOP_NOT)
+            return gen_expr(operand) && emit("NOTS");
+
+        return false;
+    }
+
+    if (n->as.unary_op.op_type != TT_OPERATOR)
+        return false;
+
+    switch (n->as.unary_op.op)
+    {
+    case OP_UNARY_PLUS:
+        return gen_expr(operand);
+
+    case OP_UNARY_MINUS:
+        return emit(node_type(operand) == DT_DOUBLE ? "PUSHS float@0x0p+0" : "PUSHS int@0") && gen_expr(operand) &&
+               emit("SUBS");
+
+    default:
+        return false;
+    }
+}
+
+static bool gen_stack_to_str(datatype_t type)
+{
+    switch (type)
+    {
+    case DT_INT:
+        return gen_stack_builtin("INT2STR");
+
+    case DT_DOUBLE:
+        return gen_stack_builtin("FLOAT2STR");
+
+    case DT_STRING:
+        return true;
+
+    case DT_UNIT:
+        return emit("POPS GF@%discard") && emit("PUSHS string@()");
+
+    case DT_BOOL: {
+        unsigned id = ++label_counter;
+
+        return emit("POPS GF@%tmp1") && emit_fmt("JUMPIFEQ tostr$%u$true GF@%%tmp1 bool@true", id) &&
+               emit("PUSHS string@false") && emit_fmt("JUMP tostr$%u$end", id) && emit_fmt("LABEL tostr$%u$true", id) &&
+               emit("PUSHS string@true") && emit_fmt("LABEL tostr$%u$end", id);
+    }
+
+    default:
+        return false;
+    }
 }
 
 static bool gen_to_str(node_AST_t *call)
 {
     node_AST_t *arg = call->as.func_call.first_arg;
-    if (arg == NULL || !gen_expr(arg))
+
+    return arg != NULL && gen_expr(arg) && gen_stack_to_str(node_type(arg));
+}
+
+// Expects a Double on the stack.
+// Leaves floor(value) as Double on the stack.
+static bool gen_floor(void)
+{
+    unsigned id = ++label_counter;
+
+    return emit("POPS GF@%tmp1")
+
+           // Truncate toward zero.
+           && emit("FLOAT2INT GF@%tmp2 GF@%tmp1") &&
+           emit("INT2FLOAT GF@%tmp2 GF@%tmp2")
+
+           // If truncated value > original value,
+           // subtract 1.0 (negative non-integer input).
+           && emit("GT GF@%tmp3 GF@%tmp2 GF@%tmp1") && emit_fmt("JUMPIFEQ floor$%u$done GF@%%tmp3 bool@false", id)
+
+           && emit("SUB GF@%tmp2 GF@%tmp2 float@0x1p+0")
+
+           && emit_fmt("LABEL floor$%u$done", id) && emit("PUSHS GF@%tmp2");
+}
+
+static bool gen_ips_string(node_AST_t *n)
+{
+    if (n == NULL || n->type != AST_IPS_STRING)
+    {
+        return false;
+    }
+
+    node_AST_t *part = n->as.ips_string.first_part;
+
+    if (!gen_string_literal(""))
         return false;
 
-    switch (node_type(arg))
+    while (part != NULL)
     {
-    case DT_INT:
-        return emit("POPS GF@%tmp1") && emit("INT2STR GF@%tmp1 GF@%tmp1") && emit("PUSHS GF@%tmp1");
-    case DT_DOUBLE:
-        return emit("POPS GF@%tmp1") && emit("FLOAT2STR GF@%tmp1 GF@%tmp1") && emit("PUSHS GF@%tmp1");
-    case DT_STRING:
-        return true; // the string is already on the stack
-    case DT_UNIT:
-        return emit("POPS GF@%discard") && emit("PUSHS string@()");
-    case DT_BOOL: {
-        unsigned id = ++label_counter;
-        return emit("POPS GF@%tmp1") && emit_fmt("JUMPIFEQ tostr$%u$true GF@%%tmp1 bool@true", id) &&
-               emit("PUSHS string@false") && emit_fmt("JUMP tostr$%u$end", id) && emit_fmt("LABEL tostr$%u$true", id) &&
-               emit("PUSHS string@true") && emit_fmt("LABEL tostr$%u$end", id);
+        if (part->type == AST_IPS_TEXT_PART)
+        {
+            if (!gen_string_literal(part->as.ips_text.text))
+                return false;
+        }
+        else
+        {
+            if (!gen_expr(part))
+                return false;
+
+            if (!gen_stack_to_str(node_type(part)))
+                return false;
+        }
+
+        if (!gen_concat())
+            return false;
+
+        part = part->next;
     }
-    default:
-        return false; // type unknown
+
+    return true;
+}
+
+static bool gen_for_guards(node_AST_t *n, const for_context_t *ctx)
+{
+    node_AST_t *guard = n->as.for_stmt.first_guard;
+
+    while (guard != NULL)
+    {
+        if (!gen_expr(guard))
+        {
+            return false;
+        }
+
+        if (!emit("PUSHS bool@false") || !emit_fmt("JUMPIFEQS for$%u$update", ctx->id))
+        {
+            return false;
+        }
+
+        guard = guard->next;
     }
+
+    return true;
+}
+
+static bool gen_for_condition(node_AST_t *n, const for_context_t *ctx)
+{
+    // to or until
+    bool inclusive = n->as.for_stmt.range_kind == FOR_RANGE_TO;
+
+    if (!emit_op1("PUSHS", ctx->step) || !emit("PUSHS int@0") || !emit("LTS") || !emit("PUSHS bool@true") ||
+        !emit_fmt("JUMPIFEQS for$%u$negative", ctx->id))
+    {
+        return false;
+    }
+
+    // positive step
+    if (!emit_op1("PUSHS", ctx->iter) || !emit_op1("PUSHS", ctx->end))
+    {
+        return false;
+    }
+
+    if (inclusive)
+    {
+        // iter <= end
+        if (!emit("GTS") || !emit("NOTS"))
+            return false;
+    }
+    else
+    {
+        // iter < end
+        if (!emit("LTS"))
+            return false;
+    }
+
+    if (!emit("PUSHS bool@false") || !emit_fmt("JUMPIFEQS for$%u$end", ctx->id) ||
+        !emit_fmt("JUMP for$%u$body", ctx->id))
+    {
+        return false;
+    }
+
+    // negative step
+    if (!emit_fmt("LABEL for$%u$negative", ctx->id) || !emit_op1("PUSHS", ctx->iter) || !emit_op1("PUSHS", ctx->end))
+    {
+        return false;
+    }
+
+    if (inclusive)
+    {
+        // iter >= end
+        if (!emit("LTS") || !emit("NOTS"))
+            return false;
+    }
+    else
+    {
+        // iter > end
+        if (!emit("GTS"))
+            return false;
+    }
+
+    if (!emit("PUSHS bool@false") || !emit_fmt("JUMPIFEQS for$%u$end", ctx->id))
+    {
+        return false;
+    }
+
+    return emit_fmt("LABEL for$%u$body", ctx->id);
+}
+
+static bool gen_for_init(node_AST_t *n, for_context_t *ctx)
+{
+    ctx->end  = declare_var("%for_end");
+    ctx->step = declare_var("%for_step");
+
+    if (ctx->end == NULL || ctx->step == NULL)
+        return false;
+
+    if (!gen_expr(n->as.for_stmt.start_expr))
+        return false;
+
+    if (!gen_expr(n->as.for_stmt.end_expr))
+        return false;
+
+    if (!emit_op1("POPS", ctx->end))
+        return false;
+
+    if (n->as.for_stmt.step_expr == NULL)
+    {
+        if (!emit("PUSHS int@1"))
+            return false;
+    }
+    else
+    {
+        if (!gen_expr(n->as.for_stmt.step_expr))
+            return false;
+    }
+
+    if (!emit_op1("POPS", ctx->step))
+        return false;
+
+    ctx->iter = declare_var(n->as.for_stmt.iter_name.data);
+
+    if (ctx->iter == NULL)
+        return false;
+
+    return emit_op1("POPS", ctx->iter);
+}
+
+static bool gen_for(node_AST_t *n)
+{
+    var_entry_t *saved_scope = vars_top;
+
+    for_context_t ctx = {0};
+    ctx.id            = ++label_counter;
+
+    bool ok = gen_for_init(n, &ctx) && emit_fmt("LABEL for$%u$start", ctx.id) && gen_for_condition(n, &ctx) &&
+              gen_for_guards(n, &ctx) && gen_body(n->as.for_stmt.body, false) &&
+              emit_fmt("LABEL for$%u$update", ctx.id) && emit_fmt("ADD %s %s %s", ctx.iter, ctx.iter, ctx.step) &&
+              emit_fmt("JUMP for$%u$start", ctx.id) && emit_fmt("LABEL for$%u$end", ctx.id);
+
+    scope_restore(saved_scope);
+
+    return ok;
 }
 
 static bool gen_call(node_AST_t *call)
 {
     const char *name = call->as.func_call.func_name.data;
+
     if (strcmp(name, "print") == 0)
         return gen_print(call);
-    if (strcmp(name, "toStr") == 0)
-        return gen_to_str(call);
-    if (strcmp(name, "strLength") == 0)
-        return gen_simple_builtin(call, "STRLEN");
     if (strcmp(name, "toInt") == 0)
         return gen_simple_builtin(call, "FLOAT2INT");
     if (strcmp(name, "chr") == 0)
         return gen_simple_builtin(call, "INT2CHAR");
 
-    // argumenty zleva doprava; výsledek volání zůstane na zásobníku
+    if (strcmp(name, "toStr") == 0 || strcmp(name, "toString") == 0)
+        return gen_to_str(call);
+
+    if (strcmp(name, "strLength") == 0 || strcmp(name, "length") == 0)
+        return gen_simple_builtin(call, "STRLEN");
+
+    if (strcmp(name, "floor") == 0)
+    {
+        node_AST_t *arg = call->as.func_call.first_arg;
+
+        if (arg == NULL || arg->next != NULL)
+            return false;
+
+        return gen_expr(arg) && gen_floor();
+    }
+
+    // arguments from left to right, result will stay on stack
     for (node_AST_t *a = call->as.func_call.first_arg; a != NULL; a = a->next)
     {
         if (!gen_expr(a))
@@ -357,6 +648,295 @@ static bool gen_call(node_AST_t *call)
            dynamic_buffer_concat(&body, "\n");
 }
 
+static const char *datatype_next_to_str(datatype_t *type, bool remove)
+{
+    if (DT_CONTAINS_DATATYPE(*type, DT_BOOL))
+    {
+        if (remove)
+            *type &= ~DT_BOOL;
+        return "bool";
+    }
+    else if (DT_CONTAINS_DATATYPE(*type, DT_DOUBLE))
+    {
+        if (remove)
+            *type &= ~DT_DOUBLE;
+        return "float";
+    }
+    else if (DT_CONTAINS_DATATYPE(*type, DT_INT))
+    {
+        if (remove)
+            *type &= ~DT_INT;
+        return "int";
+    }
+    else if (DT_CONTAINS_DATATYPE(*type, DT_STRING))
+    {
+        if (remove)
+            *type &= ~DT_STRING;
+        return "string";
+    }
+    else if (DT_CONTAINS_DATATYPE(*type, DT_UNIT))
+    {
+        if (remove)
+            *type &= ~DT_UNIT;
+        return "nil";
+    }
+    else
+        return NULL;
+}
+
+static bool gen_match(node_AST_t *match)
+{
+    var_entry_t *saved_scope = vars_top;
+
+    unsigned shared_label = ++label_counter;
+    unsigned offs         = 0;
+
+    // tested expression local var
+    char *test_expr = malloc(strlen("m*expr&") + 11);
+    if (test_expr == NULL)
+    {
+        scope_restore(saved_scope);
+        return false;
+    }
+    sprintf(test_expr, "m*expr&%u", shared_label);
+
+    // tested type string local var
+    char *type_str = malloc(strlen("m*tp&") + 11);
+    if (type_str == NULL)
+    {
+        free(test_expr);
+        scope_restore(saved_scope);
+        return false;
+    }
+    sprintf(type_str, "m*tp&%u", shared_label);
+
+    declare_var(test_expr);
+    declare_var(type_str);
+
+    // resolve test_expr and save it
+    if (!gen_expr(match->as.match_stmt.tested_expr))
+        goto err_exit;
+    if (!emit_fmt("POPS %s", lookup_var(test_expr)) ||
+        !emit_fmt("TYPE %s %s", lookup_var(type_str), lookup_var(test_expr)))
+    {
+        goto err_exit;
+    }
+
+    node_AST_t *branch = match->as.match_stmt.first_case;
+
+    while (branch != NULL)
+    {
+        switch (branch->as.case_branch.pat_kind)
+        {
+        case CASE_PAT_LITERAL:
+
+            // resolve the "literal" expr
+            if (!gen_expr(branch->as.case_branch.pat_node))
+                goto err_exit;
+
+            // expr result in tmp1
+            if (!emit("POPS GF@%tmp1"))
+            {
+                goto err_exit;
+            }
+
+            // expr type in tmp2
+            if (!emit("TYPE GF@%tmp2 GF@%tmp1") ||
+                !emit_fmt("JUMPIFNEQ m*tch%u&%u GF@%%tmp2 %s", shared_label, offs, lookup_var(type_str)) ||
+                !emit_fmt("JUMPIFNEQ m*tch%u&%u GF@%%tmp1 %s", shared_label, offs, lookup_var(test_expr)))
+            {
+                goto err_exit;
+            }
+
+            break;
+
+        case CASE_PAT_TYPED_VAR: {
+            const char *var_type_str;
+            semantic_datatype_t *pat_type = branch->as.case_branch.pat_type;
+
+            // base types
+            while ((var_type_str = datatype_next_to_str(&pat_type->base_type, true)) != NULL)
+            {
+                if (!emit_fmt("JUMPIFEQ m*tchs%u&%u %s string@%s", shared_label, offs, lookup_var(type_str),
+                              var_type_str))
+                {
+                    goto err_exit;
+                }
+            }
+
+            // classes
+            if (pat_type->class_types_count > 0)
+            {
+                // must be array
+                if (!emit_fmt("JUMPIFNEQ m*tch%u&%u %s string@array", shared_label, offs, lookup_var(type_str)))
+                    goto err_exit;
+
+                // check if the array class matches
+                for (size_t i = 0; i < pat_type->class_types_count; i++)
+                {
+                    // save array name to tmp4 and compare
+                    if (!emit_fmt("ARRAYGET GF@%%tmp4 %s int@0", lookup_var(test_expr)) ||
+                        !emit_fmt("JUMPIFEQ m*tchs%u&%u GF@%%tmp4 string@%s", shared_label, offs,
+                                  class_ids_vector_get_data(&pat_type->class_types.class_ids, i)))
+                    {
+                        goto err_exit;
+                    }
+                }
+            }
+
+            if (!emit_fmt("JUMP m*tch%u&%u", shared_label, offs) || !emit_fmt("LABEL m*tchs%u&%u", shared_label, offs))
+            {
+                goto err_exit;
+            }
+
+            if (!declare_var(branch->as.case_branch.ident_name.data) ||
+                !emit_fmt("MOVE %s %s", lookup_var(branch->as.case_branch.ident_name.data), lookup_var(test_expr)))
+            {
+                goto err_exit;
+            }
+
+            break;
+        }
+
+        case CASE_PAT_CONSTRUCT: {
+            // compare class, push values
+            char *class_name = branch->as.case_branch.ident_name.data;
+
+            // compare if it is a class
+            if (!emit_fmt("JUMPIFNEQ m*tch%u&%u %s string@array", shared_label, offs, lookup_var(type_str)))
+                goto err_exit;
+
+            // save array name to tmp4 and compare
+            if (!emit_fmt("ARRAYGET GF@%%tmp4 %s int@0", lookup_var(test_expr)) ||
+                !emit_fmt("JUMPIFNEQ m*tch%u&%u GF@%%tmp4 string@%s", shared_label, offs, class_name))
+            {
+                goto err_exit;
+            }
+
+            // push all members of the array
+            node_AST_t *des_id = branch->as.case_branch.first_destruct_id;
+            unsigned arr_idx   = 1;
+            while (des_id != NULL)
+            {
+                char *id = des_id->as.ident.name.data;
+                if (!declare_var(id))
+                    goto err_exit;
+                if (!emit_fmt("ARRAYGET %s %s int@%u", lookup_var(id), lookup_var(test_expr), arr_idx))
+                {
+                    goto err_exit;
+                }
+
+                arr_idx++;
+                des_id = des_id->next;
+            }
+
+            break;
+        }
+        case CASE_PAT_WILDCARD:
+            // nothing to do here, just pass
+            break;
+        }
+
+        // resolve if guards
+        node_AST_t *guard = branch->as.case_branch.first_guard;
+        while (guard != NULL)
+        {
+            if (!gen_expr(guard))
+                goto err_exit;
+
+            // if false, skip
+            if (!emit("PUSHS bool@false") || !emit_fmt("JUMPIFEQS m*tch%u&%u", shared_label, offs))
+            {
+                goto err_exit;
+            }
+
+            guard = guard->next;
+        }
+
+        //!! TODO resolve body
+        if (!gen_body(branch->as.case_branch.body_expr, true))
+            goto err_exit;
+
+        // if here (in code), skip the next cases
+        if (!emit_fmt("JUMP m*tch%u&end", shared_label))
+            goto err_exit;
+
+        // set label here
+        if (!emit_fmt("LABEL m*tch%u&%u", shared_label, offs))
+            goto err_exit;
+
+        offs++;
+        branch = branch->next;
+    }
+
+    // place end label
+    if (!emit_fmt("LABEL m*tch%u&end", shared_label))
+        goto err_exit;
+
+    scope_restore(saved_scope);
+    free(type_str);
+    free(test_expr);
+    return true;
+
+err_exit:
+    scope_restore(saved_scope);
+    free(type_str);
+    free(test_expr);
+    return false;
+}
+
+static bool gen_class_construct(node_AST_t *class_construct)
+{
+    assert(class_construct->semantic_type != NULL); // TODO debug
+    char *class_name = class_construct->as.class_construct.class_name.data;
+    size_t arr_size  = class_construct->semantic_type->class_types.class_types[0].base_types.count;
+    if (!emit_fmt("NEWARRAY GF@%%tmp1 int@%zu", arr_size + 1) ||       //+1 for tag
+        !emit_fmt("ARRAYSET GF@%%tmp1 int@0 string@%s", class_name) || // first elem will be classname
+        !emit("PUSHS GF@%tmp1"))
+    {
+        return false;
+    }
+
+    // go through all arguments and write into array
+    node_AST_t *arg   = class_construct->as.class_construct.first_arg;
+    unsigned curr_idx = 0;
+    while (arg != NULL)
+    {
+        if (!gen_expr(arg))
+            return false;
+
+        if (!emit("POPS GF@%tmp1") ||                                         // result of the expression
+            !emit("POPS GF@%tmp2") ||                                         // array
+            !emit_fmt("ARRAYSET GF@%%tmp2 int@%u GF@%%tmp1", curr_idx + 1) || // set
+            !emit("PUSHS GF@%tmp2"))                                          // push back on
+        {
+            return false;
+        }
+
+        curr_idx++;
+        arg = arg->next;
+    }
+
+    return true;
+}
+
+static bool gen_class_access(node_AST_t *class_acc)
+{
+    if (!gen_expr(class_acc->as.class_access.expr))
+        return false;
+
+    // now the array is on the top of the stack
+    if (!emit("POPS GF@%tmp1") ||
+        !emit_fmt("ARRAYGET GF@%%tmp2 GF@%%tmp1 int@%u",
+                  class_acc->as.class_access.data_index + 1) || // first one is name
+        !emit("PUSHS GF@%tmp2"))
+    {
+        return false;
+    }
+
+    return true;
+}
+
 STATIC bool gen_expr(node_AST_t *n)
 {
     switch (n->type)
@@ -364,24 +944,32 @@ STATIC bool gen_expr(node_AST_t *n)
     case AST_LITERAL:
         // PUSHS datatype@value
         return gen_literal(&n->as.literal.lit);
-        break;
-    case AST_IDENTIFIER:
+    case AST_IDENTIFIER: {
         const char *gen_name = lookup_var(n->as.ident.name.data);
         if (gen_name == NULL)
             return false;
         return emit_op1("PUSHS", gen_name);
         break;
+    }
     case AST_BIN_OP:
-        // emit ADDS / MULS / ...
         return gen_bin_op(n);
-        break;
     case AST_CAST_INT2FLOAT:
         return gen_expr(n->as.cast.operand) && emit("INT2FLOATS");
-        break;
     case AST_FUNC_CALL:
         return gen_call(n);
     case AST_IF:
         return gen_stmt(n, true);
+    case AST_UNARY_OP:
+        return gen_unary_op(n);
+    case AST_IPS_STRING:
+        return gen_ips_string(n);
+    case AST_CLASS_CONSTRUCT:
+        return gen_class_construct(n);
+    case AST_CLASS_ACCESS:
+        return gen_class_access(n);
+    case AST_MATCH:
+        return gen_match(n);
+
     default:
         return false;
     }
@@ -462,6 +1050,12 @@ STATIC bool gen_stmt(node_AST_t *n, bool keep_value)
             return false;
         break;
     }
+    case AST_FOR: {
+        if (!gen_for(n))
+            return false;
+        break;
+    }
+
     default:
         // anything else is an expression used a command
         if (!gen_expr(n))
@@ -545,7 +1139,6 @@ STATIC bool gen_function(node_AST_t *fn, FILE *out)
 }
 
 // builtins with a fixed label; arguments come on the stack, the result is pushed back
-#ifdef I_HATE_ALGEBDT__
 static const char BUILTINS_CODE[] = "LABEL fn$readInt\n"
                                     "READ GF@%tmp1 int\n"
                                     "TYPE GF@%tmp2 GF@%tmp1\n"
@@ -570,6 +1163,15 @@ static const char BUILTINS_CODE[] = "LABEL fn$readInt\n"
                                     "JUMPIFNEQ fn$readLine$ok GF@%tmp2 string@nil\n"
                                     "MOVE GF@%tmp1 string@\n"
                                     "LABEL fn$readLine$ok\n"
+                                    "PUSHS GF@%tmp1\n"
+                                    "RETURN\n"
+
+                                    "LABEL fn$readBoolean\n"
+                                    "READ GF@%tmp1 bool\n"
+                                    "TYPE GF@%tmp2 GF@%tmp1\n"
+                                    "JUMPIFNEQ fn$readBoolean$ok GF@%tmp2 string@nil\n"
+                                    "MOVE GF@%tmp1 bool@false\n"
+                                    "LABEL fn$readBoolean$ok\n"
                                     "PUSHS GF@%tmp1\n"
                                     "RETURN\n"
 
@@ -614,8 +1216,17 @@ static const char BUILTINS_CODE[] = "LABEL fn$readInt\n"
                                     "PUSHS GF@%tmp4\n"
                                     "RETURN\n"
                                     "LABEL fn$subStr$err\n"
-                                    "EXIT int@40\n";
-#endif
+                                    "EXIT int@40\n"
+
+                                    "LABEL fn$readIntMaybe\n"
+                                    "READ GF@%tmp1 int\n"
+                                    "PUSHS GF@%tmp1\n"
+                                    "RETURN\n"
+
+                                    "LABEL fn$readDoubleMaybe\n"
+                                    "READ GF@%tmp1 float\n"
+                                    "PUSHS GF@%tmp1\n"
+                                    "RETURN\n";
 
 bool generate_code(node_AST_t *program, FILE *out)
 {
@@ -637,16 +1248,18 @@ bool generate_code(node_AST_t *program, FILE *out)
     for (node_AST_t *d = program->as.program.first_decl; d != NULL; d = d->next)
     {
         if (d->type == AST_FUN_DECL && d->as.fun_decl.is_main)
+        {
             main_name = d->as.fun_decl.name.data;
+        }
     }
 
     bool ok = main_name != NULL &&
               write_out(out, ".IFJcode26\n"
                              "DEFVAR GF@%tmp1\n"
                              "DEFVAR GF@%tmp2\n"
-                             //"DEFVAR GF@%tmp3\n"
-                             //"DEFVAR GF@%tmp4\n"
-                             //"DEFVAR GF@%tmp5\n"
+                             "DEFVAR GF@%tmp3\n"
+                             "DEFVAR GF@%tmp4\n"
+                             "DEFVAR GF@%tmp5\n"
                              "DEFVAR GF@%discard\n"
                              "CALL fn$") &&
               write_out(out, main_name) && write_out(out, "\nPOPS GF@%discard\nEXIT int@0\n");
@@ -654,11 +1267,13 @@ bool generate_code(node_AST_t *program, FILE *out)
     for (node_AST_t *d = program->as.program.first_decl; ok && d != NULL; d = d->next)
     {
         if (d->type == AST_FUN_DECL)
+        {
             ok = gen_function(d, out);
+        }
         // TODO: AST_EXTENSION, AST_CASE_CLASS, AST_TYPE_ALIAS
     }
 
-    // ok = ok && write_out(out, BUILTINS_CODE);
+    ok = ok && write_out(out, BUILTINS_CODE);
 
     vars_reset();
     dynamic_buffer_free(&defvars);

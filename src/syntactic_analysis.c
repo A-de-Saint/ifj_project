@@ -387,6 +387,7 @@ void all_allowed(scan_report_t *report, token_t *token)
             die(SYNTAX_ERROR);
     }
 
+
     hanging_token = false;
 }
 
@@ -420,6 +421,7 @@ void nothing_allowed(scan_report_t *report, token_t *token)
         else
             die(SYNTAX_ERROR);
     }
+
 
     if (REPORT_CONTAINS_FLAG(*report, REPORT_SEMICOLON_READ))
     {
