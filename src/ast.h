@@ -223,7 +223,7 @@ struct node_AST {
             node_AST_t *first_decl; // linked list of top-level declarations (via ->next)
         } program;
 
-        // 2. AST_FUN_DECL (Fun_Decl, @main, Extension_One_Line_no_DEF)
+        // 2. AST_FUN_DECL (fun_decl, @main, extension_one_line_no_DEF)
         struct {
             bool is_main;                  // true for @main
             bool has_param_parens;         // to distinguish 'def f =' from 'def f() ='
