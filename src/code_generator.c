@@ -742,8 +742,8 @@ static bool gen_match(node_AST_t *match)
 
             // expr type in tmp2
             if (!emit("TYPE GF@%tmp2 GF@%tmp1") ||
-                !emit_fmt("JUMPIFNEQ m*tch%u&%u GF@%tmp2 %s", shared_label, offs, lookup_var(type_str)) ||
-                !emit_fmt("JUMPIFNEQ m*tch%u&%u GF@%tmp1 %s", shared_label, offs, lookup_var(test_expr)))
+                !emit_fmt("JUMPIFNEQ m*tch%u&%u GF@%%tmp2 %s", shared_label, offs, lookup_var(type_str)) ||
+                !emit_fmt("JUMPIFNEQ m*tch%u&%u GF@%%tmp1 %s", shared_label, offs, lookup_var(test_expr)))
             {
                 goto err_exit;
             }
@@ -775,8 +775,8 @@ static bool gen_match(node_AST_t *match)
                 for (size_t i = 0; i < pat_type->class_types_count; i++)
                 {
                     // save array name to tmp4 and compare
-                    if (!emit_fmt("ARRAYGET GF@%tmp4 %s int@0", lookup_var(test_expr)) ||
-                        !emit_fmt("JUMPIFEQ m*tchs%u&%u GF@%tmp4 string@%s", shared_label, offs,
+                    if (!emit_fmt("ARRAYGET GF@%%tmp4 %s int@0", lookup_var(test_expr)) ||
+                        !emit_fmt("JUMPIFEQ m*tchs%u&%u GF@%%tmp4 string@%s", shared_label, offs,
                                   class_ids_vector_get_data(&pat_type->class_types.class_ids, i)))
                     {
                         goto err_exit;
@@ -807,8 +807,8 @@ static bool gen_match(node_AST_t *match)
                 goto err_exit;
 
             // save array name to tmp4 and compare
-            if (!emit_fmt("ARRAYGET GF@%tmp4 %s int@0", lookup_var(test_expr)) ||
-                !emit_fmt("JUMPIFNEQ m*tch%u&%u GF@%tmp4 string@%s", shared_label, offs, class_name))
+            if (!emit_fmt("ARRAYGET GF@%%tmp4 %s int@0", lookup_var(test_expr)) ||
+                !emit_fmt("JUMPIFNEQ m*tch%u&%u GF@%%tmp4 string@%s", shared_label, offs, class_name))
             {
                 goto err_exit;
             }
@@ -890,8 +890,8 @@ static bool gen_class_construct(node_AST_t *class_construct)
     assert(class_construct->semantic_type != NULL); // TODO debug
     char *class_name = class_construct->as.class_construct.class_name.data;
     size_t arr_size  = class_construct->semantic_type->class_types.class_types[0].base_types.count;
-    if (!emit_fmt("NEWARRAY GF@%tmp1 int@%zu", arr_size + 1) ||       //+1 for tag
-        !emit_fmt("ARRAYSET GF@%tmp1 int@0 string@%s", class_name) || // first elem will be classname
+    if (!emit_fmt("NEWARRAY GF@%%tmp1 int@%zu", arr_size + 1) ||       //+1 for tag
+        !emit_fmt("ARRAYSET GF@%%tmp1 int@0 string@%s", class_name) || // first elem will be classname
         !emit("PUSHS GF@%tmp1"))
     {
         return false;
@@ -905,10 +905,10 @@ static bool gen_class_construct(node_AST_t *class_construct)
         if (!gen_expr(arg))
             return false;
 
-        if (!emit("POPS GF@%tmp1") ||                                       // result of the expression
-            !emit("POPS GF@%tmp2") ||                                       // array
-            !emit_fmt("ARRAYSET GF@%tmp2 int@%u GF@%tmp1", curr_idx + 1) || // set
-            !emit("PUSHS GF@%tmp2"))                                        // push back on
+        if (!emit("POPS GF@%tmp1") ||                                         // result of the expression
+            !emit("POPS GF@%tmp2") ||                                         // array
+            !emit_fmt("ARRAYSET GF@%%tmp2 int@%u GF@%%tmp1", curr_idx + 1) || // set
+            !emit("PUSHS GF@%tmp2"))                                          // push back on
         {
             return false;
         }
@@ -927,7 +927,7 @@ static bool gen_class_access(node_AST_t *class_acc)
 
     // now the array is on the top of the stack
     if (!emit("POPS GF@%tmp1") ||
-        !emit_fmt("ARRAYGET GF@%tmp2 GF@%tmp1 int@%u",
+        !emit_fmt("ARRAYGET GF@%%tmp2 GF@%%tmp1 int@%u",
                   class_acc->as.class_access.data_index + 1) || // first one is name
         !emit("PUSHS GF@%tmp2"))
     {
@@ -1216,7 +1216,17 @@ static const char BUILTINS_CODE[] = "LABEL fn$readInt\n"
                                     "PUSHS GF@%tmp4\n"
                                     "RETURN\n"
                                     "LABEL fn$subStr$err\n"
-                                    "EXIT int@40\n";
+                                    "EXIT int@40\n"
+
+                                    "LABEL fn$readIntMaybe\n"
+                                    "READ GF@%tmp1 int\n"
+                                    "PUSHS GF@%tmp1\n"
+                                    "RETURN\n"
+
+                                    "LABEL fn$readDoubleMaybe\n"
+                                    "READ GF@%tmp1 float\n"
+                                    "PUSHS GF@%tmp1\n"
+                                    "RETURN\n";
 
 bool generate_code(node_AST_t *program, FILE *out)
 {
