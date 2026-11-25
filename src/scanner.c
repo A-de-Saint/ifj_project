@@ -1473,9 +1473,8 @@ static bool read_number_literal(token_t *token, scan_report_t *report)
     // Check for invalid trailing characters (e.g. 123a, 1.5foo)
     if (is_identifier_start_char(peek(0)))
     {
-        error_report(LEXICAL_ERROR, "Invalid character following number literal");
+        error_report(SYNTAX_ERROR, "Invalid character following number literal");
         dynamic_buffer_reset(&token_db);
-        *report |= REPORT_LEXICAL_ERROR;
         return false;
     }
 
