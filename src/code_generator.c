@@ -648,6 +648,57 @@ static bool gen_call(node_AST_t *call)
            dynamic_buffer_concat(&body, "\n");
 }
 
+static bool gen_class_construct(node_AST_t *class_construct)
+{
+    assert(class_construct->semantic_type != NULL); // TODO debug
+    char *class_name = class_construct->as.class_construct.class_name.data;
+    size_t arr_size  = class_construct->semantic_type->class_types_count;
+    if (!emit_fmt("NEWARRAY GF@tmp1 int@%zu", arr_size + 1) ||       //+1 for tag
+        !emit_fmt("ARRAYSET GF@tmp1 int@0 string@%s", class_name) || // first elem will be classname
+        !emit("PUSHS GF@tmp1"))
+    {
+        return false;
+    }
+
+    // go through all arguments and write into array
+    node_AST_t *arg   = class_construct->as.class_construct.first_arg;
+    unsigned curr_idx = 0;
+    while (arg != NULL)
+    {
+        if (!gen_expr(arg))
+            return false;
+
+        if (!emit("POPS GF@tmp1") ||                                      // result of the expression
+            !emit("POPS GF@tmp2") ||                                      // array
+            !emit_fmt("ARRAYSET GF@tmp2 int@%u GF@tmp1", curr_idx + 1) || // set
+            !emit("PUSHS GF@tmp2"))                                       // push back on
+        {
+            return false;
+        }
+
+        curr_idx++;
+        arg = arg->next;
+    }
+
+    return true;
+}
+
+static bool gen_class_access(node_AST_t *class_acc)
+{
+    if (!gen_expr(class_acc->as.class_access.expr))
+        return false;
+
+    // now the array is on the top of the stack
+    if (!emit("POPS GF@tmp1") ||
+        !emit_fmt("ARRAYGET GF@tmp2 GF@tmp1 int@%u", class_acc->as.class_access.data_index + 1) || // first one is name
+        !emit("PUSHS GF@tmp2"))
+    {
+        return false;
+    }
+
+    return true;
+}
+
 STATIC bool gen_expr(node_AST_t *n)
 {
     switch (n->type)
@@ -674,6 +725,10 @@ STATIC bool gen_expr(node_AST_t *n)
         return gen_unary_op(n);
     case AST_IPS_STRING:
         return gen_ips_string(n);
+    case AST_CLASS_CONSTRUCT:
+        return gen_class_construct(n);
+    case AST_CLASS_ACCESS:
+        return gen_class_access(n);
 
     default:
         return false;
