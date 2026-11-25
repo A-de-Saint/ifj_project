@@ -32,6 +32,7 @@ extern "C" {
 #include "tokens.h"
 #include "util.h"
 #include "error.h"
+#include "semantic_util.h"
 }
 
 // ============================================================================
@@ -539,7 +540,7 @@ node_AST_t *n_case_wild(node_AST_t *body)
 {
     node_AST_t *n               = ast_node_create(AST_CASE_BRANCH);
     n->as.case_branch.pat_kind  = CASE_PAT_WILDCARD;
-    n->as.case_branch.body_expr = body;
+    n->as.case_branch.body_expr = (body && body->type == AST_BLOCK) ? body : n_block({body});
     return n;
 }
 
@@ -549,7 +550,7 @@ node_AST_t *n_case_lit(node_AST_t *lit, node_AST_t *body, std::initializer_list<
     n->as.case_branch.pat_kind    = CASE_PAT_LITERAL;
     n->as.case_branch.pat_node    = lit;
     n->as.case_branch.first_guard = chain(guards);
-    n->as.case_branch.body_expr   = body;
+    n->as.case_branch.body_expr   = (body && body->type == AST_BLOCK) ? body : n_block({body});
     return n;
 }
 
@@ -561,7 +562,7 @@ node_AST_t *n_case_typed(const char *var_name, semantic_datatype_t *dt, node_AST
     n->as.case_branch.ident_name  = make_db(var_name);
     n->as.case_branch.pat_type    = dt;
     n->as.case_branch.first_guard = chain(guards);
-    n->as.case_branch.body_expr   = body;
+    n->as.case_branch.body_expr   = (body && body->type == AST_BLOCK) ? body : n_block({body});
     return n;
 }
 
@@ -578,7 +579,7 @@ node_AST_t *n_case_construct(const char *cls_name, std::initializer_list<const c
     }
     n->as.case_branch.first_destruct_id = destruct_head;
     n->as.case_branch.first_guard       = chain(guards);
-    n->as.case_branch.body_expr         = body;
+    n->as.case_branch.body_expr         = (body && body->type == AST_BLOCK) ? body : n_block({body});
     return n;
 }
 
