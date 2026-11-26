@@ -1,0 +1,224 @@
+\documentclass[a4paper]{article}
+\usepackage{graphicx} % Required for inserting images
+\usepackage[a4paper, margin=2cm]{geometry}
+\usepackage{pdflscape}
+\usepackage[colorlinks=true, urlcolor=blue, linkcolor=black]{hyperref}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[czech]{babel}
+\usepackage{parskip}
+\usepackage{needspace}
+\usepackage{biblatex}
+\usepackage{multicol}
+\usepackage{fvextra}
+\usepackage{caption} % kvůli \captionof
+\usepackage{float}
+\DeclareUnicodeCharacter{03B5}{\ensuremath{\varepsilon}}
+\addbibresource{references.bib}
+
+\title{Překladač IJF26 - dokumentace}
+\author{\textbf{Antonín Hrnčíř} \texttt{[xhrncia00], 282263}\\
+        Jindřich Sedláček \texttt{[xsedlaj00], 281985}\\
+        Michal Česal \texttt{[xcesalm00], 281926}\\
+        Jan Chládek \texttt{[xchladj00], 282466}}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\section{Informace o řešení}
+
+\begin{itemize}
+    \item Zvolená varianta: \textbf{TRP-izp}\\
+    \item Rozdělení bodů:
+    \begin{itemize}
+        \item \textbf{xhrncia00: 25}
+        \item \textbf{xsedlaj00: 25}
+        \item \textbf{xcesalm00: 25}
+        \item \textbf{xchladj00: 25}
+    \end{itemize}
+    \item Implementovaná rozšíření:
+    \begin{itemize}
+        \item \textbf{FUNEXP}
+        \item \textbf{BOOLTHEN}
+        \item \textbf{CONTROL}
+        \item \textbf{VALMEM}
+        \item \textbf{ALGEBDT}
+        \item \textbf{INTERPOLATEDS}
+        \item \textbf{EXTKW}
+    \end{itemize}
+    \item Odkaz na git repozitář: \href{https://github.com/A-de-Saint/ifj_project}{GitHub}
+\end{itemize}
+
+\newpage
+
+\section{Rozdělení práce v týmu}
+
+\begin{itemize}
+    \item \textbf{Antonín Hrnčíř}
+    \begin{itemize}
+        \item Struktura repozitáře a pomocné skripty (\texttt{Makefile}, \texttt{CMakeLists.txt})
+        \item Návrh struktury tokenů (\texttt{tokens.h})
+        \item Rozhraní pro chybové hlášení (\texttt{error.h})
+        \item Tabulka symbolů a hashovací tabulka (\texttt{symtable.h}, \texttt{symtable.c})
+        \item Sémantická analýza (\texttt{semantic\_analysis.h}, \texttt{semantic\_analysis.c}, \texttt{semantic\_util.h}, \texttt{semantic\_util.c})
+        \item Drobná výpomoc v ostatních modulech (util, ast, generování kódu)
+    \end{itemize}
+    \item \textbf{Jindřich Sedláček}
+    \begin{itemize}
+        \item LL(1) gramatika a její tabulka
+        \item Syntaktická analýza (\texttt{syntactic\_analysis.h}, \texttt{syntactic\_analysis.c}, \texttt{expression.h}, \texttt{expression.c})
+        \item Abstraktní syntaktický strom a práce s ním (\texttt{ast.h}, \texttt{ast.c})
+    \end{itemize}
+    \item \textbf{Michal Česal}
+    \begin{itemize}
+        \item Pomocné datové struktury a práce s nimi (\texttt{util.h, util.c})
+        \item Generování cílového kódu (\texttt{code\_generator.h}, \texttt{code\_generator.c})
+    \end{itemize}
+    \item \textbf{Jan Chládek}
+    \begin{itemize}
+        \item Konečný stavový automat pro lexikální analýzu
+        \item Lexikální analýza (\texttt{lexical\_analysis.h}, \texttt{lexical\_analysis.c})
+    \end{itemize}
+\end{itemize}
+
+\section{Spolupráce v týmu}
+
+\subsection{Domluva v týmu a code review}
+Pro plánování a reporty z hotových částí jsme se pravidelně scházeli v učebnách FIT nebo jsme se domlouvali přes Discord. Většina z nás sdílí ubytování, tudíž velká část domluvy probíhala osobně.
+
+Po dokončení každé ucelené části bylo umožněno code review od ostatních členů týmu (signálem byl report na Discordu). Všechny pull requesty schvaloval kapitán.
+
+\section{Testování}
+Pro jednotkové testování jsme využili testovacího rámce Google-Test. Testy menších jednotek (např. pomocných datových struktur nebo hashovací tabulky) byly napsány ručně, pro velké testy jsme využili generativní AI a případně je upravili, aby seděly na specifikaci.
+
+Black-box testy realizoval Pythonový skript (vytvořený pomocí generativní AI) a byly testovány IFJ26 soubory z oficiálních materiálů spolu s dalšími fragmenty IFJ26 kódů.
+
+\newpage
+
+\section{Blokové schéma architektury}
+
+// TODO
+
+\newpage
+
+\section{Diagram konečného stavového automatu}
+
+// TODO
+\clearpage
+\section{LL(1) gramatika a precedenční tabulka}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth, height=0.5\textheight, keepaspectratio]{resources/IFJ26_PSA_tabulka.png}
+    \caption{Precedenční tabulka (PSA) pro binární operátory.}
+\end{figure}
+
+\begin{landscape}
+\thispagestyle{empty}
+\noindent\smash{\raisebox{-0.5\textheight}{\llap{\rotatebox{-90}{\thepage}\hspace{1cm}}}}\vspace{-\baselineskip}
+\begin{center}
+    
+    \includegraphics[width=\linewidth, height=0.95\textheight, keepaspectratio]{resources/IFJ26_LL_tabulka_A4.png}
+    \captionof{figure}{LL tabulka syntaktické analýzy jazyka IFJ26.}
+
+\end{center}
+\end{landscape}
+
+
+\input{LL_rules}
+
+\clearpage
+
+\section{Jednotlivé moduly překladače}
+
+\subsection{Lexikální analyzátor a rozhraní s tokeny}
+
+\needspace{12\baselineskip}
+\subsubsection{Lexikální analyzátor}
+\textit{Zdrojové soubory}: \texttt{lexical\_analysis.c}, \texttt{lexical\_analysis.h}
+
+// TODO
+
+\needspace{12\baselineskip}
+\subsubsection{Rozhraní s tokeny}
+\textit{Zdrojové soubory}: \texttt{tokens.h}
+
+Rozhraní \texttt{tokens.h} definuje strukturu \texttt{token\_t} a tou umožňuje efektivní předání dat pomocí jediné struktury mezi lexikální a syntaktickou analýzou. Každý token obsahuje informaci dvě informace - o jaký typ tokenu se jedná a hodnotu tokenu (zastupované klíčové slovo, operátor, hodnotu literálu, identifikátor apod.).
+
+\subsection{Syntaktická analýza a abstraktní syntaktický strom}
+
+\needspace{12\baselineskip}
+\subsubsection{Syntaktická analýza}
+\textit{Zdrojové soubory}: \texttt{syntactic\_analysis.c}, \texttt{syntactic\_analysis.h}, \texttt{expression.c}, \texttt{expression.h}
+
+Syntaktická analýza volá funkci modulu \texttt{scanner.c} \texttt{get\_token}. Té předává pomocí příznaků pokyny, jak reagovat, pokud se vyskytne znak nového řádku nebo středník. V místech, kde by rozhodování pouze podle typu aktuálního tokenu bylo nejednoznačné, rozlišuje rekurzivní sestup další větev podle příznaků nového řádku a středníku (případně kontextových příznaků, např. \texttt{in\_brackets}, \texttt{forced\_body}).
+
+Celá syntaktická analýza je čistě 1-token lookahead. Aby to bylo možné, byla zavedena pravdivostní proměnná \texttt{hanging\_token}, s jejíž pomocí bylo možné vyvarovat se přeskakování dosud nezpracovaných tokenů.
+
+
+\subsubsection{Zpracování výrazů}
+
+Výrazy jsou zpracovány kombinací rekurzivního sestupu a PSA tabulky. PSA tabulka zpracovává binární operátory a atom vrací již hotové podstromy AST, které na zásobníku vystupují rovnou jako zredukovaný neterminál E (ekvivalent redukce \texttt{E -> id}), která ovšem v implementaci PSA tabulky nefiguruje. Protože PSA analýza v našem případě zpracovává pouze binární operátory, je zavedeno střídání fází: je očekáván operátor, nebo je očekáván Atom. Atom je výraz složený ze závorek, unárních operátorů, členských funkcí, literálů, volání funkcí a s nimi souvisejících výrazů s binárními operátory. Je reprezentován funkcí \texttt{atom}. Ta může rekurzivně zavolat zpracování podvýrazu pomocí PSA tabulky.
+
+
+\needspace{12\baselineskip}
+\subsubsection{Abstraktní syntaktický strom}
+\textit{Zdrojové soubory}: \texttt{ast.c}, \texttt{ast.h}
+
+Abstraktní syntaktický strom je reprezentován strukturou \texttt{node\_AST\_t}, která rozlišuje jednotlivé konstrukce. Uzly mohou obsahovat poduzly potomků. Vícero uzlů na stejné úrovni je uloženo pomocí jednosměrně vázaného seznamu prostřednictvím ukazatele \texttt{next} a funkce \texttt{ast\_append\_node}.
+
+\subsection{Sémantická analýza a tabulka symbolů}
+
+\needspace{12\baselineskip}
+\subsubsection{Sémantická analýza}
+\textit{Zdrojové soubory}: \texttt{semantic\_analysis.c}, \texttt{semantic\_analysis.h}, \texttt{semantic\_util.c}, \texttt{semantic\_util.h}
+
+Sémantická analýza pracuje až po dokončení syntaktické analýzy, tedy s kompletním AST. Nejdříve si projde zřetězený seznam deklarací na nejvyšší úrovni z AST a uloží si jejich záznamy do tabulky symbolů. Funkce s tečkovou notací (rozšíření VALMEM a EXTKW) jsou převedeny do formy ekvivalentních klasických funkcí\\
+Následuje první průchod stromu, ve kterém dojde k vyřešení speciálních typových konstrukcí z rozšíření ALGEBDT - jednotlivé typy typových aliasů (\texttt{type}) se vkládají přímo do datového typu daného prvku, součinové typy (\texttt{case class}) se převedou z identifikátorů do vektoru typů.\\
+V druhém průchodu stromu dochází k průchodu těl všech funkcí a ke kontrole typové kompatibility všech příkazů a výrazů. Je-li třeba, přidá se do AST uzel značící převod z Int do Double. Všechny přístupy přes tečkovou notaci jsou převedeny buď na volání převedených funkcí nebo na přístup k n-tému prvku součinového datového typu podle toho, o který případ se jedná.
+
+\needspace{12\baselineskip}
+\subsubsection{Tabulka symbolů}
+\textit{Zdrojové soubory}: \texttt{symtable.c}, \texttt{symtable.h}
+
+Tabulka symbolů je realizována pomocí hashovací tabulky s otevřenou adresací podle zvolené varianty \textbf{TRP-izp}. Hashovací funkci jsme zvolili z internetového zdroje, který nám byl doporučen v předmětu IJC minulého semestru\cite{yigit_hash}, varianta \texttt{sdbm}.\\
+Tabulka symbolů umožňuje rychlé vyhledávání a přidávání identifikátorů s metadaty v konstantním čase pro sémantickou analýzu. Pro zachování funkčnosti a efektivity při každém přidávání prvku přepočítá svůj load factor a je-li výsledek větší než stanovené maximum, dochází k realokaci tabulky a rehashi všech prvků. 
+
+\needspace{12\baselineskip}
+\subsection{Generátor cílového kódu}
+\textit{Zdrojové soubory}: \texttt{code\_generator.c}, \texttt{code\_generator.h}
+
+// TODO
+
+\needspace{12\baselineskip}
+\subsection{Pomocné moduly}
+\textit{Zdrojové soubory}: \texttt{util.c}, \texttt{util.h}, \texttt{error.h}
+
+Rozhraní \texttt{util.h} definuje datové struktury používané napříč všemi moduly. 
+\begin{itemize}
+    \item Struktura \texttt{dynamic\_buffer\_t} je dynamický buffer, který umožňuje všem modulům efektivní dynamickou práci s řetězci a poskytuje důležité funkce přidání charakteru a konkatenaci.
+    
+    \item Struktura \texttt{vector\_t} je abstraktní datový typ vektoru realizovaný pomocí nafukovacího pole. Poskytuje obvyklé funkce nad tímto datovým typem potřebné pro tento projekt.
+\end{itemize}
+
+Rozhraní chybových výstupů \texttt{error.h} poskytuje všem modulům formátované chybové výstupy funkcí \texttt{error\_report}. Funkce nahlásí typ chyby a pro moduly, ve kterých to má smysl, nahlásí místo chyby (řádek a sloupec) v překládaném souboru.
+
+\newpage
+
+\section{Využití prostředků AI}
+
+Jako tým jsme se rozhodli AI nepoužívat pro generování celků kódu. Povolili jsme si používat AI pro generování koster modulů a pro pomoc s debuggingem. Dále jsme si povolili AI používat pro generování testů.
+
+Větší použití AI:
+\begin{itemize}
+    \item \texttt{ast.h}: Umělá inteligence byla požádána o vygenerování struktury AST (zejména uzlu AST \texttt{node\_AST\_t}). Vygenerovaný výsledek projevoval nekompatibility s konvencemi zbytku projektu (zejména ve vnímání identifikátorů jako \texttt{char *} místo \texttt{dynamic\_buffer\_t} a v celkovém pojetí datových typů překládaného jazyka). \texttt{ast.h} byl tedy poté ručně upraven, aby seděl ke zbytku projektu.
+    \item Modul \texttt{code\_generator}: AI byla využita k návrhu kostry modulu.
+    \item Testy: AI byla použita pro generování větších testů, u kterých je potřeba na vstup vygenerovat velké množství dat (např. tokenů) a na výstupu je taktéž očekávána velká kvantita dat (např. AST s mnoha uzly). Dále bylo AI asitence užito pro vytvoření skriptu pro black-box testing \texttt{black\_box\_test.py} a několik fragmentů kódu v IFJ26. Fragmenty byly následně upraveny dle specifikace, jelikož často následovaly spíše speciální konvence Scaly než specifika jazyka IFJ26.
+\end{itemize}
+
+
+\printbibliography
+
+\end{document}

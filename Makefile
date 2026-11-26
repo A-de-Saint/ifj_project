@@ -5,13 +5,22 @@
 CC = gcc
 CFLAGS = -std=c11 -g -Werror -Wextra -Wall
 
+# Flags for pdflatex
+LTXFLAGS = -interaction=batchmode -halt-on-error -output-directory=$(OBJ_DIR)
+
 # Directories
 SRC_DIR = src
 OBJ_DIR = obj
 TEST_DIR = tests
 UTEST_DIR = $(TEST_DIR)/unit_tests
 DOC_DIR = doc
+DOC_MAIN = dokumentace.tex
+DOC_SRCS = $(wildcard $(DOC_DIR)/*.tex)
 FORMAT_BACKUP_DIR = .pre-format
+
+# Setting latex directories
+export TEXINPUTS = $(DOC_DIR)//:
+export BIBINPUTS = $(DOC_DIR)//:
 
 # Files
 HEADERS = $(wildcard $(SRC_DIR)/*.h)
@@ -42,6 +51,14 @@ format: $(SRCS) $(HEADERS) | $(FORMAT_BACKUP_DIR)
 	@cp $(SRC_DIR)/*.c $(FORMAT_BACKUP_DIR)
 	@cp $(SRC_DIR)/*.h $(FORMAT_BACKUP_DIR)
 	clang-format -i -style=file $(SRC_DIR)/*.c $(SRC_DIR)/*.h
+
+# Running pdflatex on documentation
+doc: $(DOC_SRCS) | $(OBJ_DIR)
+	pdflatex $(LTXFLAGS) $(DOC_MAIN) >/dev/null || (cat $(OBJ_DIR)/dokumentace.log && exit 1)
+	biber $(OBJ_DIR)/dokumentace >/dev/null || (cat $(OBJ_DIR)/dokumentace.blg && exit 1)
+	pdflatex $(LTXFLAGS) $(DOC_MAIN) $< >/dev/null || (cat $(OBJ_DIR)/dokumentace.log && exit 1)
+	pdflatex $(LTXFLAGS) $(DOC_MAIN) $< >/dev/null || (cat $(OBJ_DIR)/dokumentace.log && exit 1)
+	mv $(OBJ_DIR)/dokumentace.pdf .
 
 # Target binary rules
 $(TARGET_BIN): $(OBJS)

@@ -7,10 +7,12 @@
 # generated directories
 .pre-format
 obj
-doc
 
 # final binary
 ifj26_compiler
+
+# documentation
+*.pdf
 
 # interpreter
 ic26int
