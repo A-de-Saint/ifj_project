@@ -1,6 +1,6 @@
 /**
  * @file code_generator.c
- * @author Michal Česal [xcesalm00]
+ * @author Michal Česal [xcesalm00], Antonín Hrnčíř [xhrncia00]
  * @brief File with definitions of functions that generate the final compiled code
  * @date 2026-10-07
  */
@@ -18,7 +18,46 @@
 #include <stdlib.h>
 #include <string.h>
 
-// AI was used to generate file structure (declaration of functions and global variables)
+/*
+AI (LLM) usage:
+    Claude (Anthropic, Sonnet 5.5) and ChatGPT (OpenAI).
+    Consulted for the design of the generator (stack-based expression evaluation, unique variable names,
+    label scheme, calling convention) and used to generate several functions, which were then
+    adapted and extended manually.
+
+    prompts:
+
+    1. "jak mi tento priklad pomaha? jak mam zacit programovat generator?"
+       -> module skeleton (buffers, emit functions, label counter, gen_expr/gen_stmt outline)
+    2. "chapu dobre, ze v case AST_LITERAL ma byt dalsi switch? jak by mel vypadat? jak mam postupovat dal?"
+       -> gen_literal, gen_string_literal, emit_fmt
+    3. "toto je kod k ast a code generatoru, funkce emit_fmt a gen_string_literal mi prijdou velice
+       komplikovane, neexistuje jednodussi zpusob, ktery jde lepe pochopit?"
+       -> simplified gen_string_literal
+    4. "Jak ma vypadat case pro AST_IDENTIFIER? Jak pro AST_BIN_OP? Dej mi rady na dalsi funkce."
+       -> gen_bin_op, gen_concat, AST_IDENTIFIER case
+    5. "dopln chybejici casti kodu v techto dvou funkci a dukladne je vysvetli"
+       -> variable registry, gen_stmt, gen_block
+    6. "jak mam postupovat s gen_function? vygeneruj jednoduchou kostru nebo klidne funkcni funkci."
+       -> gen_function, declare_params, pop_params, generate_code
+    7. "napsal jsem spravne print? co tam mam vse dat? jak mam udelat v .c souboru if a while?"
+       -> gen_print, gen_call, gen_body, AST_IF, AST_WHILE
+    8. "Co mam udelat dalsi do pokusneho odevzdani? Jak mam pokracovat dal?"
+       -> BUILTINS_CODE, gen_unary_op, gen_to_str, gen_simple_builtin
+    9. "posilam muj kod, na cem mam pracovat dal? co je nejjednodussi cast, na ktere bych mohl pracovat?
+       Kolik prace jeste zbyva?"
+       -> gen_logic, node_type fallback for literals
+    10. "Dej mi detailni tipy, jak naprogramovat zbyle funkce. Nejlepe, abych je mohl udelat sam."
+        -> for-loop, interpolated strings, floor
+    11. "jak mam doplnit zbytek funkce? klidne generuj kod"
+        -> gen_for_init
+    12. "jak mam pokracovat s gen_conditions?"
+        -> gen_for_condition
+    13. "negeneruj kod, jen mi detailne popis jak mam
+         implementovat zbytek control rozsireni a jak mam
+         funkce, ktere budu implementovat, pojmenovat"
+        -> CONTROL extension design
+*/
 
 typedef struct var_entry {
     const char *src_name;   // name from source
@@ -80,6 +119,7 @@ static bool write_out(FILE *out, const char *text)
 
 // var functions
 
+// AI-assisted: variable registry with unique names (x$1, x$2) and scope handling (Claude, #5)
 STATIC const char *declare_var(const char *src_name)
 {
     var_entry_t *entry = malloc(sizeof *entry);
@@ -160,6 +200,7 @@ static bool pop_params(node_AST_t *param)
 
 // generate functions
 
+// AI-generated, adapted manually (Claude, #2, #3)
 STATIC bool gen_string_literal(const char *s)
 {
     if (!dynamic_buffer_concat(&body, "PUSHS string@"))
@@ -245,6 +286,7 @@ static bool gen_body(node_AST_t *n, bool want_value)
     return gen_stmt(n, want_value);
 }
 
+// AI-assisted: short-circuit && and || (Claude, #9)
 static bool gen_logic(node_AST_t *n)
 {
     node_AST_t *left  = n->as.bin_op.left;
@@ -492,6 +534,7 @@ static bool gen_for_guards(node_AST_t *n, const for_context_t *ctx)
     return true;
 }
 
+// AI-assisted (ChatGPT, #12)
 static bool gen_for_condition(node_AST_t *n, const for_context_t *ctx)
 {
     // to or until
@@ -555,6 +598,7 @@ static bool gen_for_condition(node_AST_t *n, const for_context_t *ctx)
     return emit_fmt("LABEL for$%u$body", ctx->id);
 }
 
+// AI-generated (ChatGPT, #11)
 static bool gen_for_init(node_AST_t *n, for_context_t *ctx)
 {
     ctx->end  = declare_var("%for_end");
@@ -594,6 +638,7 @@ static bool gen_for_init(node_AST_t *n, for_context_t *ctx)
     return emit_op1("POPS", ctx->iter);
 }
 
+// AI-assisted: explained how to implement the CONTROL extension (ChatGPT, #13)
 static bool gen_for(node_AST_t *n)
 {
     var_entry_t *saved_scope = vars_top;
@@ -949,7 +994,6 @@ STATIC bool gen_expr(node_AST_t *n)
         if (gen_name == NULL)
             return false;
         return emit_op1("PUSHS", gen_name);
-        break;
     }
     case AST_BIN_OP:
         return gen_bin_op(n);
@@ -976,6 +1020,7 @@ STATIC bool gen_expr(node_AST_t *n)
     return true;
 }
 
+// AI-generated, adapted manually (Claude, #5, #7)
 STATIC bool gen_stmt(node_AST_t *n, bool keep_value)
 {
     switch (n->type)
@@ -1067,6 +1112,7 @@ STATIC bool gen_stmt(node_AST_t *n, bool keep_value)
     return keep_value ? emit("PUSHS nil@nil") : true;
 }
 
+// AI-generated, adapted manually (Claude, #5)
 STATIC bool gen_block(node_AST_t *block, bool want_value)
 {
     if (block == NULL || block->type != AST_BLOCK)
@@ -1092,6 +1138,7 @@ STATIC bool gen_block(node_AST_t *block, bool want_value)
     return ok;
 }
 
+// AI-generated, adapted manually (Claude, #6)
 STATIC bool gen_function(node_AST_t *fn, FILE *out)
 {
     if (fn == NULL || fn->type != AST_FUN_DECL || out == NULL)
@@ -1138,6 +1185,7 @@ STATIC bool gen_function(node_AST_t *fn, FILE *out)
     return ok;
 }
 
+// AI-assisted: fixed-label builtin functions (readInt, readDouble, readLine, readBoolean, ord, subStr) (Claude, #8)
 // builtins with a fixed label; arguments come on the stack, the result is pushed back
 static const char BUILTINS_CODE[] = "LABEL fn$readInt\n"
                                     "READ GF@%tmp1 int\n"
@@ -1228,6 +1276,7 @@ static const char BUILTINS_CODE[] = "LABEL fn$readInt\n"
                                     "PUSHS GF@%tmp1\n"
                                     "RETURN\n";
 
+// AI-assisted: program skeleton, @main call, builtins emission (Claude, #6)
 bool generate_code(node_AST_t *program, FILE *out)
 {
     label_counter = 0;
@@ -1270,7 +1319,6 @@ bool generate_code(node_AST_t *program, FILE *out)
         {
             ok = gen_function(d, out);
         }
-        // TODO: AST_EXTENSION, AST_CASE_CLASS, AST_TYPE_ALIAS
     }
 
     ok = ok && write_out(out, BUILTINS_CODE);
