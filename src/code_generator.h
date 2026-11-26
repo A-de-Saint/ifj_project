@@ -3,7 +3,7 @@
  * @author Michal Česal [xcesalm00]
  * @author Michal Česal [xcesalm00]
  * @brief Header for the final compiled code generator
- * @date 2026-10-07
+ * @date 2026-11-20
  */
 
 #ifndef IFJ26_CODE_GENERATOR_H

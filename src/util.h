@@ -2,7 +2,7 @@
  * @file util.h
  * @authors Antonín Hrnčíř [xhrncia00], Michal Česal [xcesalm00]
  * @brief Header for utilities needed for this program
- * @date 2026-10-07
+ * @date 2026-10-28
  */
 
 #ifndef IFJ26_UTIL_H

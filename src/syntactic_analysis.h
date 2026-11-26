@@ -1,6 +1,6 @@
 /**
  * @file syntactic_analysis.h
- * @author TBD
+ * @author Jindřich Sedláček [xsedlaj00]
  * @brief Header file for syntactic analysis
  * @date 2026-10-07
  */

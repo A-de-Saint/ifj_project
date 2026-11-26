@@ -1,6 +1,6 @@
 /**
  * @file ast.c
- * @authors TBD
+ * @authors Jindřich Sedláček [xsedlaj00], Antonín Hrnčíř [xhrncia00]
  * @brief AST functions implementation
  * @date 2026-11-11
  */
@@ -59,7 +59,6 @@ void ast_type_add_base_type(semantic_datatype_t *type, datatype_t base_type)
 
 bool ast_type_alloc_class_types(semantic_datatype_t *type)
 {
-    assert(type->class_types.class_types == NULL); // TODO debug
     if (type->class_types_count > 0)
     {
         // allocate as many places for vectors as needed
@@ -72,7 +71,6 @@ bool ast_type_alloc_class_types(semantic_datatype_t *type)
         {
             if (!vector_init(&type->class_types.class_types[i].base_types, sizeof(datatype_t), 8))
             {
-                // TODO free
                 return false;
             }
         }

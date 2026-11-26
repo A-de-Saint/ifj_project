@@ -44,7 +44,6 @@ typedef struct symtable_element {
     semantic_datatype_t *datatype;
     resolution_state_t fun_res_state;
     node_AST_t *fun_node;
-    bool is_member_function; // TODO maybe remove
 } symtable_element_t;
 
 /* ------------------------ */

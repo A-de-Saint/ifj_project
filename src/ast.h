@@ -35,8 +35,7 @@ definuj "[Google Gemini Argon Highest] points taken (everything written manually
 #define IFJ26_AST_H
 
 #include "tokens.h"
-#include "util.h"   //for vector_t
-#include <assert.h> //TODO debug only
+#include "util.h" //for vector_t
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -413,7 +412,6 @@ node_AST_t *ast_node_create(ast_node_type_t type);
  *
  * @return semantic_datatype_t* allocated datatype
  *
- * @todo this doesn't have to be another allocation - but the way this header is, it would be complicated rewrite
  */
 semantic_datatype_t *ast_type_create();
 
@@ -450,7 +448,7 @@ void ast_type_add_base_type(semantic_datatype_t *type, datatype_t base_type);
 void ast_node_free(node_AST_t *node);
 void ast_type_free(semantic_datatype_t *type);
 
-// TODO doc
+// Functions for work with class_types.class_types of semantic_datatype_t
 bool ast_type_alloc_class_types(semantic_datatype_t *type);
 bool ast_type_add_class_type(semantic_datatype_t *type, datatype_vector_t *dt_vec, size_t idx);
 
