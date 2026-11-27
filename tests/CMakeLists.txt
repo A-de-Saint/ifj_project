@@ -77,6 +77,10 @@ foreach(TST ${TESTS})
     endif()
 endforeach()
 
+if (TARGET libscanner)
+    target_sources(libscanner PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src/util.c")
+endif()
+
 if (TARGET libsyntactic_analysis)
     target_sources(libsyntactic_analysis PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/../src/ast.c"
