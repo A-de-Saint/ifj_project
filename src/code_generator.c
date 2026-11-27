@@ -18,7 +18,46 @@
 #include <stdlib.h>
 #include <string.h>
 
-// AI was used to generate file structure (declaration of functions and global variables)
+/*
+AI (LLM) usage:
+    Claude (Anthropic, Sonnet 5.5) and ChatGPT (OpenAI).
+    Consulted for the design of the generator (stack-based expression evaluation, unique variable names,
+    label scheme, calling convention) and used to generate several functions, which were then
+    adapted and extended manually.
+
+    prompts:
+
+    1. "jak mi tento priklad pomaha? jak mam zacit programovat generator?"
+       -> module skeleton (buffers, emit functions, label counter, gen_expr/gen_stmt outline)
+    2. "chapu dobre, ze v case AST_LITERAL ma byt dalsi switch? jak by mel vypadat? jak mam postupovat dal?"
+       -> gen_literal, gen_string_literal, emit_fmt
+    3. "toto je kod k ast a code generatoru, funkce emit_fmt a gen_string_literal mi prijdou velice
+       komplikovane, neexistuje jednodussi zpusob, ktery jde lepe pochopit?"
+       -> simplified gen_string_literal
+    4. "Jak ma vypadat case pro AST_IDENTIFIER? Jak pro AST_BIN_OP? Dej mi rady na dalsi funkce."
+       -> gen_bin_op, gen_concat, AST_IDENTIFIER case
+    5. "dopln chybejici casti kodu v techto dvou funkci a dukladne je vysvetli"
+       -> variable registry, gen_stmt, gen_block
+    6. "jak mam postupovat s gen_function? vygeneruj jednoduchou kostru nebo klidne funkcni funkci."
+       -> gen_function, declare_params, pop_params, generate_code
+    7. "napsal jsem spravne print? co tam mam vse dat? jak mam udelat v .c souboru if a while?"
+       -> gen_print, gen_call, gen_body, AST_IF, AST_WHILE
+    8. "Co mam udelat dalsi do pokusneho odevzdani? Jak mam pokracovat dal?"
+       -> BUILTINS_CODE, gen_unary_op, gen_to_str, gen_simple_builtin
+    9. "posilam muj kod, na cem mam pracovat dal? co je nejjednodussi cast, na ktere bych mohl pracovat?
+       Kolik prace jeste zbyva?"
+       -> gen_logic, node_type fallback for literals
+    10. "Dej mi detailni tipy, jak naprogramovat zbyle funkce. Nejlepe, abych je mohl udelat sam."
+        -> for-loop, interpolated strings, floor
+    11. "jak mam doplnit zbytek funkce? klidne generuj kod"
+        -> gen_for_init
+    12. "jak mam pokracovat s gen_conditions?"
+        -> gen_for_condition
+    13. "negeneruj kod, jen mi detailne popis jak mam
+         implementovat zbytek control rozsireni a jak mam
+         funkce, ktere budu implementovat, pojmenovat"
+        -> CONTROL extension design
+*/
 
 typedef struct var_entry {
     const char *src_name;   // name from source
@@ -41,20 +80,22 @@ static var_entry_t *vars_top  = NULL;
 static unsigned var_counter   = 0; // makes sure names are unique
 STATIC unsigned current_fn_id = 0;
 
-// emit functions
+/* -----------------------EMIT FUNCTIONS------------------------ */
 
+// adds line and newline character to the body dynamic buffer
 static bool emit(const char *line)
 {
     return dynamic_buffer_concat(&body, line) && dynamic_buffer_concat(&body, "\n");
 }
 
-// instructions with one operand: "<instr> <arg>\n"
+// generates instructions with one operand: "<instr> <arg>\n"
 static bool emit_op1(const char *instr, const char *arg)
 {
     return dynamic_buffer_concat(&body, instr) && dynamic_buffer_concat(&body, " ") &&
            dynamic_buffer_concat(&body, arg) && dynamic_buffer_concat(&body, "\n");
 }
 
+// generates instructions using a format string and variable number of arguments
 static bool emit_fmt(const char *fmt, ...)
 {
     char line[256];
@@ -67,19 +108,23 @@ static bool emit_fmt(const char *fmt, ...)
     return emit(line);
 }
 
+// adds variable declaration to defvars dynamic buffer
 static bool emit_defvar(const char *name)
 {
     return dynamic_buffer_concat(&defvars, "DEFVAR ") && dynamic_buffer_concat(&defvars, name) &&
            dynamic_buffer_concat(&defvars, "\n");
 }
 
+// writes out text to output stream
 static bool write_out(FILE *out, const char *text)
 {
     return fputs(text, out) != EOF;
 }
 
-// var functions
+/* -----------------------VAR FUNCTIONS------------------------ */
 
+// AI-assisted: variable registry with unique names (x$1, x$2) and scope handling (Claude, #5)
+// declares a variable with a unique name and adds it to the list of variables
 STATIC const char *declare_var(const char *src_name)
 {
     var_entry_t *entry = malloc(sizeof *entry);
@@ -108,6 +153,7 @@ STATIC const char *declare_var(const char *src_name)
     return entry->gen_name;
 }
 
+// looks up the generated variable name starting from the newest entry
 STATIC const char *lookup_var(const char *src_name)
 {
     for (var_entry_t *e = vars_top; e != NULL; e = e->prev)
@@ -118,6 +164,7 @@ STATIC const char *lookup_var(const char *src_name)
     return NULL;
 }
 
+// restores the saved scope by removing newer variable entries
 static void scope_restore(var_entry_t *saved)
 {
     while (vars_top != saved)
@@ -129,14 +176,16 @@ static void scope_restore(var_entry_t *saved)
     }
 }
 
+// empties list of variables and resets their counter
 STATIC void vars_reset(void)
 {
     scope_restore(NULL);
     var_counter = 0;
 }
 
-// param functions
+/* -----------------------PARAM FUNCTIONS------------------------ */
 
+// generates declerations of all parameters from left to right
 static bool declare_params(node_AST_t *param)
 {
     for (; param != NULL; param = param->next)
@@ -147,6 +196,7 @@ static bool declare_params(node_AST_t *param)
     return true;
 }
 
+// assigns arguments from the stack to parameters in reverse order
 static bool pop_params(node_AST_t *param)
 {
     if (param == NULL)
@@ -158,8 +208,10 @@ static bool pop_params(node_AST_t *param)
     return gen_name != NULL && emit_op1("POPS", gen_name);
 }
 
-// generate functions
+/* -----------------------GENERATE FUNCTIONS------------------------ */
 
+// AI-generated, adapted manually (Claude, #2, #3)
+// generates string literal including special characters and pushes it onto stack
 STATIC bool gen_string_literal(const char *s)
 {
     if (!dynamic_buffer_concat(&body, "PUSHS string@"))
@@ -184,6 +236,7 @@ STATIC bool gen_string_literal(const char *s)
     return dynamic_buffer_putchar(&body, '\n');
 }
 
+// generates literal based on what data type it is
 STATIC bool gen_literal(const literal_t *lit)
 {
     switch (lit->lit_type)
@@ -202,6 +255,7 @@ STATIC bool gen_literal(const literal_t *lit)
     return false;
 }
 
+// determines the data type of a node using semantic or literal information
 static datatype_t node_type(const node_AST_t *n)
 {
     if (n->semantic_type != NULL)
@@ -226,16 +280,19 @@ static datatype_t node_type(const node_AST_t *n)
     return DT_EMPTY;
 }
 
+// generates combining two strings and pushes it onto stack
 static bool gen_concat(void)
 {
     return emit("POPS GF@%tmp2") && emit("POPS GF@%tmp1") && emit("CONCAT GF@%tmp1 GF@%tmp1 GF@%tmp2") &&
            emit("PUSHS GF@%tmp1");
 }
 
+// functions added here for recursion
 STATIC bool gen_expr(node_AST_t *n);
 STATIC bool gen_stmt(node_AST_t *n, bool keep_value);
 STATIC bool gen_block(node_AST_t *block, bool want_value);
 
+// generates body based on if it's a block, single statement or empty
 static bool gen_body(node_AST_t *n, bool want_value)
 {
     if (n == NULL)
@@ -245,6 +302,8 @@ static bool gen_body(node_AST_t *n, bool want_value)
     return gen_stmt(n, want_value);
 }
 
+// AI-assisted: short-circuit && and || (Claude, #9)
+// generates && and || logic operators
 static bool gen_logic(node_AST_t *n)
 {
     node_AST_t *left  = n->as.bin_op.left;
@@ -261,6 +320,7 @@ static bool gen_logic(node_AST_t *n)
            emit_fmt("LABEL %s$%u$end", name, id);
 }
 
+// generates binary operations based on operator and data type of operands
 static bool gen_bin_op(node_AST_t *n)
 {
     if (n->as.bin_op.op_type == TT_BOOL_OPERATOR)
@@ -317,6 +377,7 @@ static bool gen_bin_op(node_AST_t *n)
     }
 }
 
+// generates evaluation and printing of the argument
 static bool gen_print(node_AST_t *call)
 {
     node_AST_t *arg = call->as.func_call.first_arg;
@@ -329,14 +390,14 @@ static bool gen_print(node_AST_t *call)
     return emit("POPS GF@%tmp1") && emit("WRITE GF@%tmp1") && emit("PUSHS nil@nil");
 }
 
-// Expects one value on the stack.
-// Replaces it with the result of the instruction.
+// applies an instruction to the value at the top of the stack
+// expects one value on the stack
 static bool gen_stack_builtin(const char *instr)
 {
     return emit("POPS GF@%tmp1") && emit_fmt("%s GF@%%tmp1 GF@%%tmp1", instr) && emit("PUSHS GF@%tmp1");
 }
 
-// argument, POPS, "<instr> tmp tmp", PUSHS
+// generates evaluation of arguments and execution of a simple built-in function
 static bool gen_simple_builtin(node_AST_t *call, const char *instr)
 {
     node_AST_t *arg = call->as.func_call.first_arg;
@@ -344,6 +405,7 @@ static bool gen_simple_builtin(node_AST_t *call, const char *instr)
     return arg != NULL && gen_expr(arg) && gen_stack_builtin(instr);
 }
 
+// generates evaluation of unary logic and arithmetic operators
 static bool gen_unary_op(node_AST_t *n)
 {
     node_AST_t *operand = n->as.unary_op.operand;
@@ -376,6 +438,7 @@ static bool gen_unary_op(node_AST_t *n)
     }
 }
 
+// generates conversion of the top of the stack to string based on data type
 static bool gen_stack_to_str(datatype_t type)
 {
     switch (type)
@@ -405,6 +468,7 @@ static bool gen_stack_to_str(datatype_t type)
     }
 }
 
+// generates evaluation of argument and it's conversion to string
 static bool gen_to_str(node_AST_t *call)
 {
     node_AST_t *arg = call->as.func_call.first_arg;
@@ -412,8 +476,8 @@ static bool gen_to_str(node_AST_t *call)
     return arg != NULL && gen_expr(arg) && gen_stack_to_str(node_type(arg));
 }
 
-// Expects a Double on the stack.
-// Leaves floor(value) as Double on the stack.
+// generates rounding down of a number
+// expects a Double on the stack, leaves floor(value) as Double on the stack
 static bool gen_floor(void)
 {
     unsigned id = ++label_counter;
@@ -433,6 +497,7 @@ static bool gen_floor(void)
            && emit_fmt("LABEL floor$%u$done", id) && emit("PUSHS GF@%tmp2");
 }
 
+// generates interpolated string by going through each of it's parts
 static bool gen_ips_string(node_AST_t *n)
 {
     if (n == NULL || n->type != AST_IPS_STRING)
@@ -470,6 +535,7 @@ static bool gen_ips_string(node_AST_t *n)
     return true;
 }
 
+// generates evaluation of the for loop conditionals and possibly skips ahead
 static bool gen_for_guards(node_AST_t *n, const for_context_t *ctx)
 {
     node_AST_t *guard = n->as.for_stmt.first_guard;
@@ -492,6 +558,8 @@ static bool gen_for_guards(node_AST_t *n, const for_context_t *ctx)
     return true;
 }
 
+// AI-assisted (ChatGPT, #12)
+// generates the condition for continuing the for loop based on the step and range
 static bool gen_for_condition(node_AST_t *n, const for_context_t *ctx)
 {
     // to or until
@@ -555,6 +623,8 @@ static bool gen_for_condition(node_AST_t *n, const for_context_t *ctx)
     return emit_fmt("LABEL for$%u$body", ctx->id);
 }
 
+// AI-generated (ChatGPT, #11)
+// generates initialization of iterator, end point and step of the for loop
 static bool gen_for_init(node_AST_t *n, for_context_t *ctx)
 {
     ctx->end  = declare_var("%for_end");
@@ -594,6 +664,8 @@ static bool gen_for_init(node_AST_t *n, for_context_t *ctx)
     return emit_op1("POPS", ctx->iter);
 }
 
+// AI-assisted: explained how to implement the CONTROL extension (ChatGPT, #13)
+// generates complete for loop and restores the scope of variables afterwards
 static bool gen_for(node_AST_t *n)
 {
     var_entry_t *saved_scope = vars_top;
@@ -611,6 +683,7 @@ static bool gen_for(node_AST_t *n)
     return ok;
 }
 
+// generates calling user and built-in functions while also managing their arguments
 static bool gen_call(node_AST_t *call)
 {
     const char *name = call->as.func_call.func_name.data;
@@ -648,6 +721,7 @@ static bool gen_call(node_AST_t *call)
            dynamic_buffer_concat(&body, "\n");
 }
 
+// returns string representation of basic data type from bit mask and possibly removes it
 static const char *datatype_next_to_str(datatype_t *type, bool remove)
 {
     if (DT_CONTAINS_DATATYPE(*type, DT_BOOL))
@@ -684,6 +758,7 @@ static const char *datatype_next_to_str(datatype_t *type, bool remove)
         return NULL;
 }
 
+// generates match construction including pattern comparisons, conditions and individual branches
 static bool gen_match(node_AST_t *match)
 {
     var_entry_t *saved_scope = vars_top;
@@ -884,6 +959,7 @@ err_exit:
     return false;
 }
 
+// generates a class instance represented by an array
 static bool gen_class_construct(node_AST_t *class_construct)
 {
     char *class_name = class_construct->as.class_construct.class_name.data;
@@ -918,6 +994,7 @@ static bool gen_class_construct(node_AST_t *class_construct)
     return true;
 }
 
+// retrieves a class attribute and pushes it's value onto the stack
 static bool gen_class_access(node_AST_t *class_acc)
 {
     if (!gen_expr(class_acc->as.class_access.expr))
@@ -935,6 +1012,7 @@ static bool gen_class_access(node_AST_t *class_acc)
     return true;
 }
 
+// generates expression evaluation based on the node type and puts the result on the stack
 STATIC bool gen_expr(node_AST_t *n)
 {
     switch (n->type)
@@ -947,7 +1025,6 @@ STATIC bool gen_expr(node_AST_t *n)
         if (gen_name == NULL)
             return false;
         return emit_op1("PUSHS", gen_name);
-        break;
     }
     case AST_BIN_OP:
         return gen_bin_op(n);
@@ -974,6 +1051,8 @@ STATIC bool gen_expr(node_AST_t *n)
     return true;
 }
 
+// AI-generated, adapted manually (Claude, #5, #7)
+// generates individual statements and based on keeping the value it either puts or doesn't put the result to the stack
 STATIC bool gen_stmt(node_AST_t *n, bool keep_value)
 {
     switch (n->type)
@@ -1055,7 +1134,7 @@ STATIC bool gen_stmt(node_AST_t *n, bool keep_value)
     }
 
     default:
-        // anything else is an expression used a command
+        // anything else is an expression used as statement
         if (!gen_expr(n))
             return false;
         return keep_value ? true : emit("POPS GF@%discard");
@@ -1065,6 +1144,8 @@ STATIC bool gen_stmt(node_AST_t *n, bool keep_value)
     return keep_value ? emit("PUSHS nil@nil") : true;
 }
 
+// AI-generated, adapted manually (Claude, #5)
+// generates sequence of statements in a block and makes sure to restore the scope afterwards
 STATIC bool gen_block(node_AST_t *block, bool want_value)
 {
     if (block == NULL || block->type != AST_BLOCK)
@@ -1090,6 +1171,8 @@ STATIC bool gen_block(node_AST_t *block, bool want_value)
     return ok;
 }
 
+// AI-generated, adapted manually (Claude, #6)
+// generates complete definition of a function including it's frame, parameters, local variables and body
 STATIC bool gen_function(node_AST_t *fn, FILE *out)
 {
     if (fn == NULL || fn->type != AST_FUN_DECL || out == NULL)
@@ -1136,6 +1219,7 @@ STATIC bool gen_function(node_AST_t *fn, FILE *out)
     return ok;
 }
 
+// AI-assisted: fixed-label builtin functions (readInt, readDouble, readLine, readBoolean, ord, subStr) (Claude, #8)
 // builtins with a fixed label; arguments come on the stack, the result is pushed back
 static const char BUILTINS_CODE[] = "LABEL fn$readInt\n"
                                     "READ GF@%tmp1 int\n"
@@ -1226,6 +1310,8 @@ static const char BUILTINS_CODE[] = "LABEL fn$readInt\n"
                                     "PUSHS GF@%tmp1\n"
                                     "RETURN\n";
 
+// AI-assisted: program skeleton, @main call, builtins emission (Claude, #6)
+// initializes the generator and creates the complete translated program
 bool generate_code(node_AST_t *program, FILE *out)
 {
     label_counter = 0;
