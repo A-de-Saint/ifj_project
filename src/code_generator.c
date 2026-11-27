@@ -1,8 +1,8 @@
 /**
  * @file code_generator.c
- * @author Michal Česal [xcesalm00], Antonín Hrnčíř [xhrncia00]
+ * @authors Michal Česal [xcesalm00], Antonín Hrnčíř [xhrncia00]
  * @brief File with definitions of functions that generate the final compiled code
- * @date 2026-10-07
+ * @date 2026-11-25
  */
 
 #ifdef UNIT_TEST
@@ -928,7 +928,6 @@ static bool gen_match(node_AST_t *match)
             guard = guard->next;
         }
 
-        //!! TODO resolve body
         if (!gen_body(branch->as.case_branch.body_expr, true))
             goto err_exit;
 
@@ -963,7 +962,6 @@ err_exit:
 // generates a class instance represented by an array
 static bool gen_class_construct(node_AST_t *class_construct)
 {
-    assert(class_construct->semantic_type != NULL); // TODO debug
     char *class_name = class_construct->as.class_construct.class_name.data;
     size_t arr_size  = class_construct->semantic_type->class_types.class_types[0].base_types.count;
     if (!emit_fmt("NEWARRAY GF@%%tmp1 int@%zu", arr_size + 1) ||       //+1 for tag

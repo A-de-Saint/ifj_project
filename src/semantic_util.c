@@ -11,7 +11,6 @@
 #include "semantic_analysis.h"
 #include "symtable.h"
 #include "util.h"
-#include <assert.h>
 #include <string.h>
 
 // extern functions
@@ -269,9 +268,6 @@ bool datatypes_are_compatible(semantic_datatype_t *target, semantic_datatype_t *
 
 bool semantic_datatype_input_classes(semantic_datatype_t *datatype, symtable_t symtable)
 {
-    // shouldnt happen
-    assert(!datatype->has_been_semantized); // TODO debug
-
     // if no classes present, no need to do anything
     if (datatype->class_types_count == 0)
     {
@@ -316,8 +312,7 @@ bool semantic_datatype_input_classes(semantic_datatype_t *datatype, symtable_t s
 
             // a case class in symtable should have a type that only contains its own datatype vector
             semantic_datatype_t *class_dt = class_st->datatype;
-            assert(class_dt->class_types_count == 1); // TODO debug
-            datatype_vector_t *dt_vec = &class_dt->class_types.class_types[0].base_types;
+            datatype_vector_t *dt_vec     = &class_dt->class_types.class_types[0].base_types;
 
             // this essentially copies the vector
             if (!ast_type_add_class_type(datatype, dt_vec, i))
@@ -530,7 +525,6 @@ symtable_element_t *find_member_func_in_symtable(dynamic_buffer_t *memb_id, symt
         // convert the memb_id string to toStr - just remove the 'ing'
         memb_id->size -= 3;
         memb_id->data[memb_id->size] = '\0';
-        assert(strcmp(memb_id->data, "toStr") == 0); // TODO debug
     }
     else if (dynamic_buffer_strcmp(memb_id, "length") == 0)
     {

@@ -2,7 +2,7 @@
  * @file semantic_analysis.h
  * @author Antonín Hrnčíř [xhrncia00]
  * @brief Header file for semantic analysis
- * @date 2026-10-07
+ * @date 2026-10-29
  */
 
 #ifndef IFJ26_SEMANTIC_ANALYSIS_H

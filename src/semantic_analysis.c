@@ -69,7 +69,6 @@ int semantic_analysis(node_AST_t *ast_head)
 
     // read program head
     node_AST_t *curr_node;
-    assert(ast_head->type == AST_PROGRAM); // TODO debug
 
     // start stack with 0 - the global stack id
     scope_stack_push(&scope_stack, 0);
@@ -132,8 +131,6 @@ int semantic_analysis(node_AST_t *ast_head)
             // set reference here
             fun_elem->fun_node = curr_node;
 
-            fun_elem->is_member_function = false;
-
             // also check that all parameters have an explicit type
             node_AST_t *par = curr_node->as.fun_decl.first_param;
             if (curr_node->as.fun_decl.is_main && par != NULL) // main with parameters
@@ -144,7 +141,6 @@ int semantic_analysis(node_AST_t *ast_head)
             }
             while (par != NULL)
             {
-                assert(par->type == AST_PARAM); // TODO debug
                 if (par->as.param.data_type == NULL)
                 {
                     err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
@@ -313,17 +309,12 @@ int semantic_analysis(node_AST_t *ast_head)
                 goto err_exit;
             }
 
-            // fun_elem will definitely be found, since it's already been added
-            assert(fun_elem != NULL); // TODO debug
-
             // if resolved, nothing to add to that
             if (fun_elem->fun_res_state == RS_RESOLVED)
             {
                 curr_node = curr_node->next;
                 continue;
             }
-
-            assert(fun_elem->fun_res_state != RS_RESOLVING); // should not happen // TODO debug
 
             semantic_datatype_t *tmp_dt = ast_type_create();
             if (tmp_dt == NULL)
@@ -515,8 +506,6 @@ bool input_standard_functions(symtable_t *symtab, node_AST_t **fun_nodes)
  */
 bool convert_extension(node_AST_t *ext_node)
 {
-    assert(ext_node->type == AST_EXTENSION); // TODO debug
-
     // basically, convert all functions like this:
     // extension (value: Int) def plus(other: Int) -> plus(value: Int, other: Int)
 
@@ -530,8 +519,6 @@ bool convert_extension(node_AST_t *ext_node)
     node_AST_t *fun = ext_node->as.extension.first_method;
     while (fun != NULL)
     {
-        assert(fun->type == AST_FUN_DECL); // TODO debug
-
         // add '*e' to function name (so that it is distictive from normal functions)
         if (!add_e_to_id(&fun->as.fun_decl.name))
             goto internal_err;
@@ -676,7 +663,6 @@ bool convert_type_rec(node_AST_t *node, symtable_t symtab)
             if (!semantic_datatype_input_classes(node->as.var_decl.declared_type, symtab))
                 return false;
         }
-        assert(node->as.var_decl.init_expr != NULL); // TODO debug
         if (!convert_type_rec(node->as.var_decl.init_expr, symtab))
             return false;
         break;
@@ -777,7 +763,6 @@ bool resolve_case_class(node_AST_t *class_node, symtable_t symtable)
 {
     // find in symtable
     symtable_element_t *class_el = symtable_find(symtable, class_node->as.case_class.name.data);
-    assert(class_el != NULL && class_el->type == STE_CASE_CLASS); // TODO debug
 
     if (class_el->fun_res_state == RS_RESOLVED)
         return true; // already done
@@ -888,7 +873,6 @@ bool resolve_type_alias(node_AST_t *alias_node, symtable_t symtable)
 {
     // find in symtable
     symtable_element_t *alias_el = symtable_find(symtable, alias_node->as.type_alias.alias_name.data);
-    assert(alias_el != NULL && alias_el->type == STE_TYPE_ALIAS); // TODO debug
 
     if (alias_el->fun_res_state == RS_RESOLVED)
         return true; // already done
@@ -925,8 +909,6 @@ bool resolve_type_alias(node_AST_t *alias_node, symtable_t symtable)
 bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, scope_stack_t *stack,
                       semantic_datatype_t *ret_val)
 {
-    assert(ste_function->fun_res_state != RS_RESOLVED); // TODO debug
-
     if (ste_function->fun_res_state == RS_RESOLVING)
     {
         err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
@@ -1064,10 +1046,7 @@ func_res_pass:
  */
 bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *stack, semantic_datatype_t *ret_dt)
 {
-    assert(block_p->type == AST_BLOCK); // TODO debug
     node_AST_t *curr_node = block_p->as.block.first_stmt;
-    assert(curr_node != NULL); // TODO remove - debug
-    assert(ret_dt != NULL);    // TODO remove - debug
 
     while (curr_node != NULL)
     {
@@ -1381,8 +1360,6 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
         case AST_RETURN:
             // all returns must be a subset of the function's return type
 
-            assert(resolving_func != NULL); // shouldn't happen after syntax //TODO debug
-
             // any return is invalid for an unexplicitly typed function
             if (resolving_func->as.fun_decl.ret_type == NULL)
             {
@@ -1654,7 +1631,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         // if unary NOT, must be bool
         if (expr->as.unary_op.op_type == TT_BOOL_OPERATOR)
         {
-            assert(expr->as.unary_op.bool_op == BOP_NOT); // TODO DEBUG
             if (!DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_BOOL))
             {
                 err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
@@ -1664,7 +1640,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         }
         else
         {
-            assert(expr->as.unary_op.op_type == TT_OPERATOR); // TODO debug
             datatype_t unwanted_types_mask = DT_UNIT | DT_BOOL | DT_STRING;
             if ((res_dt->base_type & unwanted_types_mask) != 0)
             {
@@ -1817,8 +1792,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
 
             expr->type = AST_CLASS_CONSTRUCT;
 
-            assert(func_st->datatype->class_types_count == 1); // TODO debug
-
             datatype_vector_t *arg_dt_vec = &func_st->datatype->class_types.class_types[0].base_types;
             node_AST_t *prev_arg          = NULL; // for correct casting
             node_AST_t *arg               = expr->as.class_construct.first_arg;
@@ -1943,7 +1916,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
 
         // in this case, it is needed to check if all parts of the IPS are resolvable, only then return true with string
         node_AST_t *ips_part = expr->as.ips_string.first_part;
-        assert(ips_part != NULL); // TODO debug
         while (ips_part != NULL)
         {
             // these can only be ips_text, identifier or a valid expression
@@ -1985,8 +1957,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             SEM_ERR("%s is not a variable", expr->as.ident.name.data);
             return false;
         }
-
-        assert(id_elem->datatype != NULL); // TODO debug
 
         // datatype_copy to res_dt
         semantic_datatype_clear(res_dt);
@@ -2112,8 +2082,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         node_AST_t *match_case = expr->as.match_stmt.first_case;
         while (match_case != NULL)
         {
-            assert(match_case->type == AST_CASE_BRANCH); // TODO debug
-
             // find the pattern
             switch (match_case->as.case_branch.pat_kind)
             {
@@ -2122,8 +2090,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                 // the literal type must be a subset of tested_dt
                 if (!resolve_expression(match_case->as.case_branch.pat_node, symtable, stack, tmp_dt))
                     goto match_err;
-
-                assert(tmp_dt->class_types_count == 0); // TODO debug
 
                 if (!datatype_is_subset(tested_dt, tmp_dt))
                 {
@@ -2179,7 +2145,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                     err_code = INTERNAL_ERROR;
                     goto match_err;
                 }
-                assert(val_el->type == STE_UNKNOWN); // TODO debug
                 val_el->type     = STE_VAL;
                 val_el->datatype = match_case->as.case_branch.pat_type;
 
@@ -2407,8 +2372,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             // if not found, it can still be an extension for this class
             if (!found)
                 goto amends; // make amends if you wanna pass
-
-            assert(expr->as.member_access.first_arg == NULL); // TODO debug
 
             // convert to AST_CLASS_ACCESS
 

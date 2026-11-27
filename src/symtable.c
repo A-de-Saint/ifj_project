@@ -1,8 +1,8 @@
 /**
  * @file symtable.c
- * @author TBD
+ * @author Antonín Hrnčíř, [xhrncia00]
  * @brief File with definitions of functions for table of symbols
- * @date 2026-10-07
+ * @date 2026-10-28
  */
 
 #include "symtable.h"
@@ -119,7 +119,6 @@ symtable_t symtable_init(size_t bucket_count)
     return symtab;
 }
 
-// TODO check if this is needed
 size_t symtable_size(symtable_t symtable)
 {
     if (symtable)
