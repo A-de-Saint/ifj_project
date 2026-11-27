@@ -12,7 +12,8 @@ LTXFLAGS = -interaction=batchmode -halt-on-error -output-directory=$(OBJ_DIR)
 SRC_DIR = src
 OBJ_DIR = obj
 TEST_DIR = tests
-UTEST_DIR = $(TEST_DIR)/unit_tests
+TEST_BUILD_DIR = $(TEST_DIR)/build
+TEST_SRCS = $(wildcard $(TEST_DIR)/unit_tests/*.cpp)
 DOC_DIR = doc
 DOC_MAIN = dokumentace.tex
 DOC_SRCS = $(wildcard $(DOC_DIR)/*.tex)
@@ -30,12 +31,11 @@ OBJS = $(patsubst $(SRC_DIR)/%.c, $(OBJ_DIR)/%.o, $(SRCS))
 # Target binary program
 TARGET_BIN = ifj26_compiler
 
-.PHONY: build all clean test utest format doc
+.PHONY: build all clean test format doc pack
 
 build: $(TARGET_BIN)
 
-#		   TODO  TODO        TODO
-all: build utest test format doc
+all: format build test doc pack
 
 # Check if clang-format is available, backup the sources and format them
 # Backup in case the formatter messes something up
@@ -59,6 +59,19 @@ doc: $(DOC_SRCS) | $(OBJ_DIR)
 	pdflatex $(LTXFLAGS) $(DOC_MAIN) $< >/dev/null || (cat $(OBJ_DIR)/dokumentace.log && exit 1)
 	pdflatex $(LTXFLAGS) $(DOC_MAIN) $< >/dev/null || (cat $(OBJ_DIR)/dokumentace.log && exit 1)
 	mv $(OBJ_DIR)/dokumentace.pdf .
+
+# Testing
+test: test_build
+	ctest --test-dir $(TEST_BUILD_DIR) --output-on-failure
+
+test_build: $(TEST_SRCS) $(TEST_DIR)/CMakeLists.txt
+	cmake -S $(TEST_DIR) -B $(TEST_BUILD_DIR)
+	cmake --build $(TEST_BUILD_DIR)
+
+# The final zip
+pack:
+	rm xhrncia00.zip
+	zip -r xhrncia00.zip Makefile rozdeleni rozsireni dokumentace.pdf src
 
 # Target binary rules
 $(TARGET_BIN): $(OBJS)

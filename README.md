@@ -1,11 +1,11 @@
 IFJ project 2026
 ----------------
-This project is under construction by:
+A project of a compiler of the language IFJ26, which is similar to Scala.
 
-xhrncia00
+The team:
+- xhrncia00
+- xcesaml00
+- xsedlaj00
+- xchladj00
 
-xcesaml00
-
-xsedlaj00
-
-xchladj00
+This has been a fun and a very painful run
