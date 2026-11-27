@@ -1,8 +1,8 @@
 /**
  * @file util.c
- * @author Michal Česal [xcesalm00]
+ * @authors Michal Česal [xcesalm00], Antonín Hrnčíř [xhrncia00]
  * @brief File for definitions of utility functions needed for this program
- * @date 2026-10-07
+ * @date 2026-10-28
  */
 
 #include "util.h"

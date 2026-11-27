@@ -1,0 +1,5 @@
+[eval:C]false true false true
+neg
+zero
+pos
+no-else-ok

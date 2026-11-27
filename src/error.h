@@ -13,7 +13,6 @@
 #include <stdlib.h>
 
 // definition of the program's name
-// TODO maybe could be defined in main or somewhere
 #define PROGRAM_NAME_STRING "ifj26_compiler"
 
 /* -----------------------LINE INFO---------------------------------- */

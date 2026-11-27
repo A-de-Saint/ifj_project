@@ -69,7 +69,6 @@ int semantic_analysis(node_AST_t *ast_head)
 
     // read program head
     node_AST_t *curr_node;
-    assert(ast_head->type == AST_PROGRAM); // TODO debug
 
     // start stack with 0 - the global stack id
     scope_stack_push(&scope_stack, 0);
@@ -132,8 +131,6 @@ int semantic_analysis(node_AST_t *ast_head)
             // set reference here
             fun_elem->fun_node = curr_node;
 
-            fun_elem->is_member_function = false;
-
             // also check that all parameters have an explicit type
             node_AST_t *par = curr_node->as.fun_decl.first_param;
             if (curr_node->as.fun_decl.is_main && par != NULL) // main with parameters
@@ -144,7 +141,6 @@ int semantic_analysis(node_AST_t *ast_head)
             }
             while (par != NULL)
             {
-                assert(par->type == AST_PARAM); // TODO debug
                 if (par->as.param.data_type == NULL)
                 {
                     err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
@@ -313,17 +309,12 @@ int semantic_analysis(node_AST_t *ast_head)
                 goto err_exit;
             }
 
-            // fun_elem will definitely be found, since it's already been added
-            assert(fun_elem != NULL); // TODO debug
-
             // if resolved, nothing to add to that
             if (fun_elem->fun_res_state == RS_RESOLVED)
             {
                 curr_node = curr_node->next;
                 continue;
             }
-
-            assert(fun_elem->fun_res_state != RS_RESOLVING); // should not happen // TODO debug
 
             semantic_datatype_t *tmp_dt = ast_type_create();
             if (tmp_dt == NULL)
@@ -345,6 +336,8 @@ int semantic_analysis(node_AST_t *ast_head)
                 ast_type_free(tmp_dt);
                 err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                 SEM_ERR("Main function must return Unit");
+                fprintf(stderr, "Actual return type: ");
+                print_datatype(tmp_dt);
                 goto err_exit;
             }
 
@@ -513,8 +506,6 @@ bool input_standard_functions(symtable_t *symtab, node_AST_t **fun_nodes)
  */
 bool convert_extension(node_AST_t *ext_node)
 {
-    assert(ext_node->type == AST_EXTENSION); // TODO debug
-
     // basically, convert all functions like this:
     // extension (value: Int) def plus(other: Int) -> plus(value: Int, other: Int)
 
@@ -528,8 +519,6 @@ bool convert_extension(node_AST_t *ext_node)
     node_AST_t *fun = ext_node->as.extension.first_method;
     while (fun != NULL)
     {
-        assert(fun->type == AST_FUN_DECL); // TODO debug
-
         // add '*e' to function name (so that it is distictive from normal functions)
         if (!add_e_to_id(&fun->as.fun_decl.name))
             goto internal_err;
@@ -674,7 +663,6 @@ bool convert_type_rec(node_AST_t *node, symtable_t symtab)
             if (!semantic_datatype_input_classes(node->as.var_decl.declared_type, symtab))
                 return false;
         }
-        assert(node->as.var_decl.init_expr != NULL); // TODO debug
         if (!convert_type_rec(node->as.var_decl.init_expr, symtab))
             return false;
         break;
@@ -775,7 +763,6 @@ bool resolve_case_class(node_AST_t *class_node, symtable_t symtable)
 {
     // find in symtable
     symtable_element_t *class_el = symtable_find(symtable, class_node->as.case_class.name.data);
-    assert(class_el != NULL && class_el->type == STE_CASE_CLASS); // TODO debug
 
     if (class_el->fun_res_state == RS_RESOLVED)
         return true; // already done
@@ -886,7 +873,6 @@ bool resolve_type_alias(node_AST_t *alias_node, symtable_t symtable)
 {
     // find in symtable
     symtable_element_t *alias_el = symtable_find(symtable, alias_node->as.type_alias.alias_name.data);
-    assert(alias_el != NULL && alias_el->type == STE_TYPE_ALIAS); // TODO debug
 
     if (alias_el->fun_res_state == RS_RESOLVED)
         return true; // already done
@@ -897,6 +883,9 @@ bool resolve_type_alias(node_AST_t *alias_node, symtable_t symtable)
         SEM_ERR("Cyclic dependency between class and type or two types");
         return false;
     }
+
+    // set to resolving to avoid cyclic dependency
+    alias_el->fun_res_state = RS_RESOLVED;
 
     if (!semantic_datatype_input_classes(alias_el->datatype, symtable))
         return false;
@@ -920,8 +909,6 @@ bool resolve_type_alias(node_AST_t *alias_node, symtable_t symtable)
 bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, scope_stack_t *stack,
                       semantic_datatype_t *ret_val)
 {
-    assert(ste_function->fun_res_state != RS_RESOLVED); // TODO debug
-
     if (ste_function->fun_res_state == RS_RESOLVING)
     {
         err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
@@ -1000,6 +987,7 @@ bool resolve_function(symtable_element_t *ste_function, symtable_t *symtable, sc
         {
             err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
             SEM_ERR("Function's declared return datatype does not match the actual return datatype");
+            print_datatypes_conflict(ste_function->datatype, ret_val, true);
             return false;
         }
 
@@ -1058,10 +1046,7 @@ func_res_pass:
  */
 bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *stack, semantic_datatype_t *ret_dt)
 {
-    assert(block_p->type == AST_BLOCK); // TODO debug
     node_AST_t *curr_node = block_p->as.block.first_stmt;
-    assert(curr_node != NULL); // TODO remove - debug
-    assert(ret_dt != NULL);    // TODO remove - debug
 
     while (curr_node != NULL)
     {
@@ -1112,7 +1097,8 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                 if (!datatypes_are_compatible(curr_node->as.var_decl.declared_type, ret_dt, &cast_needed))
                 {
                     err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
-                    SEM_ERR("Variable type does not match declared type: '%s'", curr_node->as.var_decl.name.data);
+                    SEM_ERR("Variable '%s': type does not match declared type", curr_node->as.var_decl.name.data);
+                    print_datatypes_conflict(curr_node->as.var_decl.declared_type, ret_dt, true);
                     return false;
                 }
 
@@ -1195,8 +1181,8 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
             if (!datatypes_are_compatible(var->datatype, ret_dt, &cast_need))
             {
                 err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
-                SEM_ERR("LHS and RHS datatypes don't match for given variable: '%s'",
-                        curr_node->as.assign.target_name.data);
+                SEM_ERR("Incompatible datatypes in assignment to variable '%s'", curr_node->as.assign.target_name.data);
+                print_datatypes_conflict(var->datatype, ret_dt, false);
                 return false;
             }
 
@@ -1236,6 +1222,8 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
             {
                 err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                 SEM_ERR("While condition must be of boolean datatype");
+                fprintf(stderr, "Note: Actual datatype: ");
+                print_datatype(ret_dt);
                 return false;
             }
             semantic_datatype_clear(ret_dt); // clear for next checks
@@ -1262,6 +1250,8 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
             {
                 err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                 SEM_ERR("'for' construct iterator start datatype must be of integer type");
+                fprintf(stderr, "Note: Actual datatype: ");
+                print_datatype(ret_dt);
                 return false;
             }
             semantic_datatype_clear(ret_dt);
@@ -1273,6 +1263,8 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
             {
                 err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                 SEM_ERR("'for' construct iterator end datatype must be of integer type");
+                fprintf(stderr, "Note: Actual datatype: ");
+                print_datatype(ret_dt);
                 return false;
             }
             semantic_datatype_clear(ret_dt); // clear for future checks
@@ -1286,6 +1278,8 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                 {
                     err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                     SEM_ERR("'for' construct iterator step datatype must be of integer type");
+                    fprintf(stderr, "Note: Actual datatype: ");
+                    print_datatype(ret_dt);
                     return false;
                 }
 
@@ -1343,6 +1337,8 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
                 {
                     err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                     SEM_ERR("'for' construct guard expression must be of boolean datatype");
+                    fprintf(stderr, "Note: Actual datatype: ");
+                    print_datatype(ret_dt);
                     return false;
                 }
                 semantic_datatype_clear(ret_dt); // clear for next checks
@@ -1363,8 +1359,6 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
 
         case AST_RETURN:
             // all returns must be a subset of the function's return type
-
-            assert(resolving_func != NULL); // shouldn't happen after syntax //TODO debug
 
             // any return is invalid for an unexplicitly typed function
             if (resolving_func->as.fun_decl.ret_type == NULL)
@@ -1405,6 +1399,7 @@ bool resolve_block(node_AST_t *block_p, symtable_t *symtable, scope_stack_t *sta
             {
                 err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                 SEM_ERR("Value of 'return' expression does not match the function's declared type");
+                print_datatypes_conflict(resolving_func->as.fun_decl.ret_type, ret_dt, true);
                 return false;
             }
 
@@ -1592,6 +1587,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
 
                 err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                 SEM_ERR("Cannot perform a binary operation on different datatypes");
+                print_datatypes_conflict(left_res_dt, res_dt, false);
                 goto ast_bin_err;
             }
         }
@@ -1635,7 +1631,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         // if unary NOT, must be bool
         if (expr->as.unary_op.op_type == TT_BOOL_OPERATOR)
         {
-            assert(expr->as.unary_op.bool_op == BOP_NOT); // TODO DEBUG
             if (!DT_ARE_SAME_DATATYPES(res_dt->base_type, DT_BOOL))
             {
                 err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
@@ -1645,7 +1640,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         }
         else
         {
-            assert(expr->as.unary_op.op_type == TT_OPERATOR); // TODO debug
             datatype_t unwanted_types_mask = DT_UNIT | DT_BOOL | DT_STRING;
             if ((res_dt->base_type & unwanted_types_mask) != 0)
             {
@@ -1706,7 +1700,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                 if (param_expr == NULL)
                 {
                     err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
-                    SEM_ERR("Unmatching parameter count in call of function: '%s'", expr->as.func_call.func_name.data);
+                    SEM_ERR("Unmatching argument count in call of function: '%s'", expr->as.func_call.func_name.data);
                     return false;
                 }
 
@@ -1719,8 +1713,9 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                 if (!datatypes_are_compatible(fun_param->as.param.data_type, res_dt, &needs_cast))
                 {
                     err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
-                    SEM_ERR("Unmatching parameter datatypes in call of function: '%s'",
+                    SEM_ERR("Unmatching argument datatypes in call of function: '%s'",
                             expr->as.func_call.func_name.data);
+                    print_datatypes_conflict(fun_param->as.param.data_type, res_dt, true);
                     return false;
                 }
 
@@ -1759,7 +1754,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             if (param_expr != NULL) // expected parameters ended, but expressions continue
             {
                 err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
-                SEM_ERR("Unmatching parameter count in call of function: '%s'", expr->as.func_call.func_name.data);
+                SEM_ERR("Unmatching argument count in call of function: '%s'", expr->as.func_call.func_name.data);
                 return false;
             }
 
@@ -1796,8 +1791,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             static_assert(sizeof(expr->as.func_call) == sizeof(expr->as.class_construct));
 
             expr->type = AST_CLASS_CONSTRUCT;
-
-            assert(func_st->datatype->class_types_count == 1); // TODO debug
 
             datatype_vector_t *arg_dt_vec = &func_st->datatype->class_types.class_types[0].base_types;
             node_AST_t *prev_arg          = NULL; // for correct casting
@@ -1923,7 +1916,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
 
         // in this case, it is needed to check if all parts of the IPS are resolvable, only then return true with string
         node_AST_t *ips_part = expr->as.ips_string.first_part;
-        assert(ips_part != NULL); // TODO debug
         while (ips_part != NULL)
         {
             // these can only be ips_text, identifier or a valid expression
@@ -1966,8 +1958,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             return false;
         }
 
-        assert(id_elem->datatype != NULL); // TODO debug
-
         // datatype_copy to res_dt
         semantic_datatype_clear(res_dt);
         bool cpy_res = semantic_datatype_copy(res_dt, id_elem->datatype);
@@ -1990,6 +1980,8 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         {
             err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
             SEM_ERR("'if' condition must be of type boolean");
+            fprintf(stderr, "Note: Actual datatype: ");
+            print_datatype(res_dt);
             return false;
         }
         semantic_datatype_clear(res_dt); // clear for next checks
@@ -2090,8 +2082,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         node_AST_t *match_case = expr->as.match_stmt.first_case;
         while (match_case != NULL)
         {
-            assert(match_case->type == AST_CASE_BRANCH); // TODO debug
-
             // find the pattern
             switch (match_case->as.case_branch.pat_kind)
             {
@@ -2101,12 +2091,10 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                 if (!resolve_expression(match_case->as.case_branch.pat_node, symtable, stack, tmp_dt))
                     goto match_err;
 
-                assert(tmp_dt->class_types_count == 0); // TODO debug
-
                 if (!datatype_is_subset(tested_dt, tmp_dt))
                 {
                     err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
-                    SEM_ERR("Unmatchable value found in match construct");
+                    SEM_ERR("Unmatchable value found in match construct (not contained in expression before 'match')");
                     goto match_err;
                 }
 
@@ -2157,7 +2145,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                     err_code = INTERNAL_ERROR;
                     goto match_err;
                 }
-                assert(val_el->type == STE_UNKNOWN); // TODO debug
                 val_el->type     = STE_VAL;
                 val_el->datatype = match_case->as.case_branch.pat_type;
 
@@ -2170,14 +2157,17 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                 if (class_el == NULL || class_el->type != STE_CASE_CLASS)
                 {
                     err_code = SEMANTIC_ERROR_UNDEFINED_USAGE;
-                    SEM_ERR("Match construct comparing to an undefined case class");
+                    SEM_ERR("Match construct comparing to an undefined case class: '%s'",
+                            match_case->as.case_branch.ident_name.data);
                     goto match_err;
                 }
                 // must be a subset
                 if (!datatype_is_subset(tested_dt, class_el->datatype))
                 {
                     err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
-                    SEM_ERR("Match construct compares to a case class that is not a part of the tested expression");
+                    SEM_ERR(
+                        "Match construct compares to a case class that is not a part of the tested expression: '%s'",
+                        match_case->as.case_branch.ident_name.data);
                     goto match_err;
                 }
 
@@ -2198,7 +2188,8 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                     if (par == NULL)
                     {
                         err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
-                        SEM_ERR("Match construct has an invalid argument count for case class deconstruction");
+                        SEM_ERR("Match construct has an invalid argument count for deconstruction of case class: '%s'",
+                                match_case->as.case_branch.ident_name.data);
                         goto match_err;
                     }
 
@@ -2229,7 +2220,8 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                     if (par_el->type != STE_UNKNOWN) // not the first one
                     {
                         err_code = SEMANTIC_ERROR_INVALID_REDEFINITION;
-                        SEM_ERR("Match construct reuses the same name for two parameters");
+                        SEM_ERR("Match construct reuses the same name for two parameters: '%s'",
+                                par->as.ident.name.data);
                         goto match_err;
                     }
                     par_el->type = STE_VAL;
@@ -2277,6 +2269,8 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
                 {
                     err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
                     SEM_ERR("Match construct's guard has an expression not resolving to the bool datatype");
+                    fprintf(stderr, "Note: Actual datatype: ");
+                    print_datatype(res_dt);
                     goto match_err;
                 }
                 semantic_datatype_clear(tmp_dt); // clear for next checks
@@ -2379,8 +2373,6 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
             if (!found)
                 goto amends; // make amends if you wanna pass
 
-            assert(expr->as.member_access.first_arg == NULL); // TODO debug
-
             // convert to AST_CLASS_ACCESS
 
             // free buffer (not needed anymore)
@@ -2427,7 +2419,7 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         // check if both have parentheses (or not)
         if (expr->as.member_access.has_parens != memb_func->fun_node->as.fun_decl.has_param_parens)
         {
-            err_code = SEMANTIC_ERROR_OTHER;
+            err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
             SEM_ERR("Meber function '%s' wrong parentheses usage", expr->as.member_access.member_name.data);
             return false;
         }
@@ -2437,9 +2429,10 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         if (!datatypes_are_compatible(memb_func->fun_node->as.fun_decl.first_param->as.param.data_type, res_dt,
                                       &cast_need))
         {
-            err_code = SEMANTIC_ERROR_INVALID_PARAMETERS;
+            err_code = SEMANTIC_ERROR_INVALID_DATATYPE;
             SEM_ERR("In call of member function '%s': wrong expression datatype",
                     expr->as.member_access.member_name.data);
+            print_datatypes_conflict(memb_func->fun_node->as.fun_decl.first_param->as.param.data_type, res_dt, true);
             return false;
         }
 
@@ -2468,6 +2461,9 @@ bool resolve_expression(node_AST_t *expr, symtable_t *symtable, scope_stack_t *s
         expr->type                   = AST_FUNC_CALL;
         expr->as.func_call.func_name = fun_name;
         expr->as.func_call.first_arg = args;
+
+        // clear res_dt before going to function resolution
+        semantic_datatype_clear(res_dt);
 
         // jump back to resolve function call
         goto func_call_resol;

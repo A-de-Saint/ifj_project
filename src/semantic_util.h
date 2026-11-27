@@ -262,3 +262,9 @@ symtable_element_t *find_member_func_in_symtable(dynamic_buffer_t *memb_id, symt
  * @pre body_node MUST be AST_BLOCK, otherwise UB
  */
 bool body_insert_cast(node_AST_t *body_node);
+
+/// @brief Prints error of conflicting types. If say_exp_act, "names" the datatypes "Expected" and "Actual"
+void print_datatypes_conflict(semantic_datatype_t *exp_type, semantic_datatype_t *act_type, bool say_exp_act);
+
+/// Prints type with no newline -> e. g. "Int | Bool | Point"
+void print_datatype(semantic_datatype_t *type);

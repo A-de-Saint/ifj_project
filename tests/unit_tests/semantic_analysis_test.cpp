@@ -1587,14 +1587,14 @@ TEST(SemanticExtKwTest, ParensMismatchOnExtensionMethodsIsError)
             n_fun("twice", {}, t_int(), n_block({n_bin(OP_MUL, n_id("v"), n_int(2))}), false, false),
         }),
         n_main(n_block({n_val("y", t_int(), n_member(n_int(5), "twice", /*has_parens=*/true))})),
-    }), ERR_OTHER, "x.twice() when defined without parens");
+    }), ERR_PARAMS, "x.twice() when defined without parens");
 
     EXPECT_SEM_ERR_DESC(n_prog({
         n_extension("v", t_int(), {
             n_fun("foo", {}, t_int(), n_block({n_id("v")}), false, true),
         }),
         n_main(n_block({n_val("y", t_int(), n_member(n_int(5), "foo", /*has_parens=*/false))})),
-    }), ERR_OTHER, "x.foo when defined with ()");
+    }), ERR_PARAMS, "x.foo when defined with ()");
 }
 
 TEST(SemanticExtKwTest, ExtensionReceiverIsImmutableIsError7)
@@ -1607,14 +1607,14 @@ TEST(SemanticExtKwTest, ExtensionReceiverIsImmutableIsError7)
     }), ERR_IMMUT);
 }
 
-TEST(SemanticExtKwTest, ExtensionCalledOnWrongReceiverTypeIsError5)
+TEST(SemanticExtKwTest, ExtensionCalledOnWrongReceiverTypeIsError6)
 {
     EXPECT_SEM_ERR(n_prog({
         n_extension("v", t_int(), {
             n_fun("twice", {}, t_int(), n_block({n_bin(OP_MUL, n_id("v"), n_int(2))}), false, false),
         }),
         n_main(n_block({n_val("y", t_int(), n_member(n_str("abc"), "twice", false))})),
-    }), ERR_PARAMS);
+    }), ERR_TYPE);
 }
 
 TEST(SemanticExtKwTest, DuplicateExtensionMethodForSameTypeIsError4)
